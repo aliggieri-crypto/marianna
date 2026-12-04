@@ -144,9 +144,8 @@ function calcolaSaldoTest_(personId, from, to, expectedIds) {
   const name = String(personRows[0][1] || '').trim();
   const rate = centsSaldoTest_(personRows[0][3]);
 
-  // Sonia: la tariffa non è stata ancora concordata, anche se la copia di
-  // prova contiene un valore. Non usare quel valore per autorizzare saldi.
-  const rateConfirmed = person !== 'sonia' && rate !== null && rate > 0;
+  // Tariffe di Sara e Sonia confermate nel foglio Persone dall'amministratore.
+  const rateConfirmed = rate !== null && rate > 0;
   const last = sheet.getLastRow();
   const raw = last > 1 ? sheet.getRange(2, 1, last - 1, 22).getValues() : [];
   const allPaidDetails = detail.getLastRow() > 1
