@@ -49,12 +49,29 @@
   .q-item{background:#fff;border:1px solid #e0e9e1;border-radius:9px;padding:12px}
   .q-item strong{display:block;font-size:18px}
   @media(max-width:700px){.q-stats,.q-flows{grid-template-columns:1fr}}
+
+  .app-nav{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;margin:14px 0 20px;padding:4px 0 12px;position:sticky;top:0;background:#f2f6f2;z-index:5}
+  .app-nav button{white-space:nowrap;flex:0 0 auto;padding:10px 16px;font-weight:600}
+  .app-nav button[aria-pressed="true"]{background:#234e40;color:#fff;border-color:#234e40}
+  [data-view][hidden]{display:none!important}
+  [data-view]{margin-top:16px}
+  @media(max-width:680px){main{padding:10px 12px 70px}.app-nav{margin:8px -12px 18px;padding:8px 12px;top:0}.app-nav button{padding:10px 12px}.card{padding:14px}header h1{font-size:23px}}
   </style>
 </head>
 <body>
 <header><h1>Marianna · approvazioni</h1><p>Pannello amministratore · archivio di test</p></header>
 <main>
 <div class="notice"><strong>Ambiente di prova.</strong> Tutte le operazioni modificano soltanto il foglio Google di test. I saldi Poste sono rilevazioni manuali, non trasferimenti bancari.</div>
+
+<nav id="appNav" class="app-nav" aria-label="Sezioni dell'amministrazione">
+<button type="button" data-tab="quadro" aria-pressed="true">Riepilogo</button>
+<button type="button" data-tab="prestazioni" aria-pressed="false">Prestazioni</button>
+<button type="button" data-tab="pagamenti" aria-pressed="false">Pagamenti</button>
+<button type="button" data-tab="spese" aria-pressed="false">Spese ed entrate</button>
+<button type="button" data-tab="liquidita" aria-pressed="false">Poste e contanti</button>
+<button type="button" data-tab="pensioni" aria-pressed="false">Pensioni</button>
+</nav>
+<section data-view="prestazioni" aria-label="Prestazioni registrate">
 <div class="toolbar">
 <label>Mostra <select id="filter"><option value="all">Tutte</option><option value="In attesa">In attesa</option><option value="Da verificare">Da verificare</option><option value="Approvato">Approvate</option><option value="Rifiutato">Rifiutate</option></select></label>
 <button id="reload" type="button" class="primary">Aggiorna elenco</button>
@@ -62,8 +79,9 @@
 <h2>Prestazioni registrate</h2>
 <p id="status" class="status" role="status" aria-live="polite">Caricamento…</p>
 <div id="items" class="list"></div>
+</section>
 
-<section class="settlement" aria-labelledby="titolo-saldi">
+<section class="settlement" data-view="pagamenti" aria-labelledby="titolo-saldi">
 <h2 id="titolo-saldi">Calcolo compensi e pagamenti</h2>
 <p class="status">Calcola le prestazioni approvate e non saldate per un periodo. Tutti gli importi sono di prova.</p>
 <div class="card">
@@ -79,7 +97,7 @@
 </div>
 </section>
 
-<section class="eco-section" aria-labelledby="economiaTitolo">
+<section class="eco-section" data-view="spese" aria-labelledby="economiaTitolo">
 <h2 id="economiaTitolo">Spese, entrate e conto Poste</h2>
 <p class="status">Archivio economico di prova. Registra soltanto operazioni fittizie fino alla messa in produzione.</p>
 <div class="card">
@@ -107,7 +125,7 @@
 
 
 
-<section class="eco-section" id="liquidita" aria-labelledby="liqTitolo">
+<section class="eco-section" data-view="liquidita" id="liquidita" aria-labelledby="liqTitolo">
 <h2 id="liqTitolo">Contanti e trasferimenti da Poste</h2>
 <p class="status">Un prelievo sposta denaro tra Poste e contanti: non costituisce una spesa. I saldi effettivi vengono rilevati separatamente.</p>
 <div class="card">
@@ -130,9 +148,17 @@
 <p id="liqEsito" class="status" role="status" aria-live="polite"></p>
 <p class="eco-caution">Un prelievo non va inserito anche come spesa. Il saldo Poste già rilevato non viene modificato automaticamente; per i contanti si può inserire una rilevazione reale della cassa. Quando le osservazioni non sono della stessa data, non viene presentato un patrimonio totale attendibile.</p>
 </div>
+
+<div class="card" style="margin-top:14px">
+<h3>Verifica dei saldi</h3>
+<p class="status">Confronto prudenziale tra rilevazioni e movimenti: se mancano informazioni, il sistema lo segnala senza inventare saldi.</p>
+<button type="button" class="primary" id="ricCalcola">Controlla la riconciliazione</button>
+<p id="ricStato" class="status" role="status" aria-live="polite"></p>
+<div id="ricRisultato"></div>
+</div>
 </section>
 
-<section class="eco-section" id="quadro" aria-labelledby="quadroTitolo">
+<section class="eco-section" data-view="quadro" id="quadro" aria-labelledby="quadroTitolo">
 <h2 id="quadroTitolo">Quadro economico di Marianna</h2>
 <p class="status">Situazione di prova: previsioni, movimenti registrati e saldo Poste rilevato sono dati distinti.</p>
 <div class="card">
@@ -146,7 +172,7 @@
 </div>
 </section>
 
-<section class="eco-section" aria-labelledby="pensioniTitolo">
+<section class="eco-section" data-view="pensioni" aria-labelledby="pensioniTitolo">
 <h2 id="pensioniTitolo">Pensioni mensili ricorrenti</h2>
 <p class="status">Inserisci una pensione una sola volta. Le mensilità previste sono calcolate automaticamente dalla decorrenza fino al mese corrente, con storico degli eventuali aumenti.</p>
 <div class="card">
@@ -629,6 +655,58 @@ $('#liqSalva').addEventListener('click',liqSave);
 $('#liqTabTrasferimento').addEventListener('click',()=>liqForm('trasferimento'));
 $('#liqTabContanti').addEventListener('click',()=>liqForm('contanti'));
 liqForm('trasferimento');liqLoad();
+
+const appViews=['quadro','prestazioni','pagamenti','spese','liquidita','pensioni'];
+function navigateApp(tab){
+ if(appViews.indexOf(tab)===-1)tab='quadro';
+ document.querySelectorAll('[data-view]').forEach(function(section){
+  section.hidden=section.getAttribute('data-view')!==tab;
+ });
+ document.querySelectorAll('#appNav button').forEach(function(btn){
+  btn.setAttribute('aria-pressed',String(btn.dataset.tab===tab));
+ });
+ if(tab==='quadro')quadroLoad();
+ if(tab==='liquidita')liqLoad();
+ if(tab==='pensioni')penLoad();
+ if(tab==='spese')ecoLoad();
+ window.scrollTo({top:0,behavior:'auto'});
+}
+document.querySelectorAll('#appNav button').forEach(function(b){
+ b.addEventListener('click',function(){navigateApp(b.dataset.tab)});
+});
+function ricRender(data){
+ const output=$('#ricRisultato');output.replaceChildren();
+ data.entries.forEach(function(r){
+  const card=node('div','summary');
+  card.append(node('h3','',r.source));
+  const statusText=r.status==='insufficient'?'Dati insufficienti':
+    r.status==='partial'?'Verifica parziale':r.status==='matched'?'Coerente':'Differenza da verificare';
+  card.append(node('strong','',statusText));
+  if(r.start&&r.end){
+   card.append(node('div','line','Rilevazioni: '+r.start.date+' ('+eur(r.start.cents)+') → '+
+       r.end.date+' ('+eur(r.end.cents)+')'));
+  }
+  if(r.expectedCents!==undefined){
+   card.append(node('div','line','Saldo atteso dai movimenti attribuiti: '+eur(r.expectedCents)));
+   if(r.status!=='partial')card.append(node('div','line','Differenza: '+eur(r.differenceCents)));
+  }
+  card.append(node('div','meta',r.reason));
+  (r.blockers||[]).forEach(function(x){card.append(node('div','warning',x))});
+  output.append(card);
+ });
+ output.append(node('div','eco-caution',data.note));
+ $('#ricStato').textContent='Verifica completata senza modificare i saldi.';
+}
+function ricLoad(){
+ const start=$('#liqDal').value,end=$('#liqAl').value;
+ if(!start||!end||start>end){$('#ricStato').textContent='Imposta un periodo valido.';return;}
+ $('#ricStato').textContent='Controllo in corso…';
+ google.script.run.withSuccessHandler(ricRender).withFailureHandler(function(e){
+  $('#ricStato').textContent='Errore: '+(e.message||e);
+ }).riconciliaLiquiditaTest(start,end);
+}
+$('#ricCalcola').addEventListener('click',ricLoad);
+navigateApp('quadro');
 
 load();
 </script>
