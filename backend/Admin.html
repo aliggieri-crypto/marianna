@@ -21,6 +21,14 @@
   .status{font-size:14px;color:#526b60;padding:10px 0;min-height:24px}.error{color:#a12727}
   .empty{color:#64776c;border:1px dashed #ccd8cf;background:white;padding:25px;border-radius:13px}
   @media(max-width:470px){header{padding:18px}main{padding:12px}.actions button{min-width:90px}}
+
+  .settlement{margin-top:24px}.settlement-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+  .settlement-form label{display:flex;flex-direction:column;gap:6px;color:#3e5a4a;font-size:14px}
+  .settlement-form input,.settlement-form select{min-width:0;width:100%;padding:11px;background:white}
+  .summary{border:1px solid #d5e5d8;border-radius:12px;padding:14px;background:#f7faf7;margin:12px 0}
+  .summary strong{font-size:22px;display:block;margin:6px 0}.summary .line{padding:7px 0;border-bottom:1px solid #e1ece3;font-size:14px}
+  .warning{background:#fff0d4;padding:12px;border-radius:10px;color:#774907;margin:12px 0}
+  @media(max-width:680px){.settlement-form{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
@@ -34,6 +42,22 @@
 <h2>Prestazioni registrate</h2>
 <p id="status" class="status" role="status" aria-live="polite">Caricamento…</p>
 <div id="items" class="list"></div>
+
+<section class="settlement" aria-labelledby="titolo-saldi">
+<h2 id="titolo-saldi">Calcolo compensi e pagamenti</h2>
+<p class="status">Calcola le prestazioni approvate e non saldate per un periodo. Tutti gli importi sono di prova.</p>
+<div class="card">
+<div class="settlement-form">
+<label>Persona incaricata<select id="saldoPersona"><option value="">Caricamento…</option></select></label>
+<label>Dal<input id="saldoDal" type="date"></label>
+<label>Al<input id="saldoAl" type="date"></label>
+</div>
+<button type="button" class="primary" id="saldoCalcola">Calcola importo</button>
+<p id="saldoStatus" class="status" aria-live="polite"></p>
+<div id="saldoRisultato"></div>
+<button type="button" id="saldoConferma" class="primary" hidden>Conferma pagamento di test</button>
+</div>
+</section>
 </main>
 <script>
 'use strict';
@@ -84,6 +108,70 @@ function changeState(p,next){
  .aggiornaStatoTest(p.id,next);
 }
 $('#reload').addEventListener('click',load);$('#filter').addEventListener('change',render);
+
+const eur=n=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(n/100);
+let saldoPreview=null;
+function statusSaldo(m,error){$('#saldoStatus').textContent=m;$('#saldoStatus').classList.toggle('error',!!error)}
+function disegnaSaldo(result){
+ saldoPreview=result;const target=$('#saldoRisultato');target.replaceChildren();
+ const summary=node('div','summary');
+ summary.append(node('div','',result.person+' · '+result.from+' / '+result.to));
+ summary.append(node('strong','',eur(result.totalCents)));
+ summary.append(node('div','',result.totalHours+' ore · '+result.items.length+' prestazioni liquidabili'));
+ result.items.forEach(function(p){
+  summary.append(node('div','line',p.date+' · '+p.start+'–'+p.end+' · '+eur(p.cents)));
+ });
+ target.append(summary);
+ if(result.blocked.length){
+  const box=node('div','warning','Attenzione: '+result.blocked.length+' prestazioni escluse per dati da verificare.');
+  result.blocked.forEach(function(x){box.append(node('div','',x.date+' · '+x.reason));});target.append(box);
+ }
+ const okay=result.items.length>0&&result.blocked.length===0;
+ $('#saldoConferma').hidden=!okay;
+ statusSaldo(okay?'Importo calcolato: verifica prima di confermare.': 'Nessun saldo confermabile per questa selezione.',!okay);
+}
+function getSaldo(){
+ if(busy)return;
+ const persona=$('#saldoPersona').value,dal=$('#saldoDal').value,al=$('#saldoAl').value;
+ if(!persona||!dal||!al||dal>al){statusSaldo('Seleziona persona e periodo validi.',true);return;}
+ $('#saldoConferma').hidden=true;saldoPreview=null;
+ statusSaldo('Calcolo in corso…');
+ google.script.run.withSuccessHandler(disegnaSaldo).withFailureHandler(function(err){
+  statusSaldo('Calcolo non riuscito: '+(err.message||err),true);
+ }).riepilogoSaldoTest(persona,dal,al);
+}
+function preparaPersone(){
+ google.script.run.withSuccessHandler(function(people){
+  const input=$('#saldoPersona');input.replaceChildren();
+  people.forEach(function(p){input.add(new Option(p.name,p.id))});
+  if(people.length===0)statusSaldo('Nessuna persona registrata.',true);
+ }).withFailureHandler(function(err){statusSaldo('Errore elenco persone: '+(err.message||err),true)}).elencoPersoneSaldoTest();
+}
+function confermaSaldo(){
+ const d=saldoPreview;
+ if(!d||!d.items.length||d.blocked.length)return;
+ if(!confirm('ATTENZIONE: registrare il pagamento DI PROVA di '+eur(d.totalCents)+' a '+d.person+'? Le prestazioni verranno contrassegnate come saldate.'))return;
+ $('#saldoConferma').hidden=true;$('#saldoCalcola').disabled=true;
+ statusSaldo('Registrazione del saldo di prova in corso…');
+ google.script.run.withSuccessHandler(function(res){
+  $('#saldoCalcola').disabled=false;saldoPreview=null;
+  $('#saldoRisultato').replaceChildren();statusSaldo('Pagamento di test registrato: '+eur(res.totalCents)+'. Prestazioni saldate: '+res.count);
+  load();
+ }).withFailureHandler(function(err){
+  $('#saldoCalcola').disabled=false;saldoPreview=null;$('#saldoRisultato').replaceChildren();
+  statusSaldo('Operazione non conclusa: '+(err.message||err)+'. Verifica il foglio e lo storico prima di riprovare.',true);
+ }).confermaPagamentoTest(d.personId,d.from,d.to,d.items.map(function(x){return x.id}),d.totalCents);
+}
+$('#saldoCalcola').addEventListener('click',getSaldo);
+$('#saldoConferma').addEventListener('click',confermaSaldo);
+['saldoPersona','saldoDal','saldoAl'].forEach(function(id){
+ $('#'+id).addEventListener('change',function(){
+  saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();
+ });
+});
+$('#saldoDal').value='2026-12-01';$('#saldoAl').value='2026-12-31';
+preparaPersone();
+
 load();
 </script>
 </body></html>
