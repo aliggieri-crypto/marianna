@@ -1,14 +1,15 @@
 /**
  * Marianna - endpoint pubblico per registrare prestazioni lavorative.
  *
- * NON ancora installato o distribuito. Copiare in un progetto Apps Script
- * amministrato dal proprietario del foglio soltanto dopo le verifiche.
+ * NON ancora installato o distribuito. Incollare l'intero file nel progetto
+ * Apps Script associato al NUOVO archivio Google Sheets.
  *
- * Script properties necessarie, da configurare su Apps Script (MAI in GitHub):
- * SPREADSHEET_ID    = identificativo privato del foglio
- * CODE_SALT         = stringa casuale segreta, almeno 32 caratteri
- * SARA_CODE_HASH    = sha256(CODE_SALT + ":" + codice di Sara)
- * SONIA_CODE_HASH   = sha256(CODE_SALT + ":" + codice di Sonia)
+ * Eseguire UNA SOLA VOLTA configuraAccessiPersonale() nell'editor del
+ * progetto associato: genera codici casuali e proprietà riservate, senza
+ * mettere alcun segreto su GitHub. I codici sono mostrati esclusivamente
+ * nel log dell'editor al momento dell'attivazione, da comunicare privatamente.
+ *
+ * Per la prima prova utilizzare uno spreadsheet di test, NON l'archivio reale.
  *
  * Distribuzione: web app, esegui come proprietario, accesso pubblico solo
  * per l'endpoint delle prestazioni. NON esporre azioni di amministrazione.
@@ -22,6 +23,63 @@ const MARIANNA = Object.freeze({
   allowedPeople: ['Sara', 'Sonia'],
   allowedActivities: ['Pulizie', 'Assistenza', 'Accompagnamento', 'Altro']
 });
+
+/**
+ * Configurazione iniziale da eseguire MANUALMENTE nell'editor del foglio.
+ * Non sovrascrive i codici esistenti: per cambiarli occorre una procedura
+ * di rigenerazione deliberata.
+ */
+function configuraAccessiPersonale() {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  if (!book || !book.getSheetByName(MARIANNA.sheet)) {
+    throw new Error('Apri Apps Script dalla copia di test del foglio Marianna.');
+  }
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('CODE_SALT') ||
+      props.getProperty('SARA_CODE_HASH') ||
+      props.getProperty('SONIA_CODE_HASH')) {
+    throw new Error('Accessi già configurati. Non rigenerare i codici.');
+  }
+  const salt = Utilities.getUuid() + Utilities.getUuid();
+  const sara = Utilities.getUuid().replace(/-/g, '') +
+    Utilities.getUuid().replace(/-/g, '');
+  const sonia = Utilities.getUuid().replace(/-/g, '') +
+    Utilities.getUuid().replace(/-/g, '');
+  props.setProperties({
+    'SPREADSHEET_ID': book.getId(),
+    'CODE_SALT': salt,
+    'SARA_CODE_HASH': digestHex_(salt + ':' + sara),
+    'SONIA_CODE_HASH': digestHex_(salt + ':' + sonia)
+  }, false);
+  console.log('Configurazione riuscita. Copia subito i codici in un luogo privato:');
+  console.log('Codice Sara: ' + sara);
+  console.log('Codice Sonia: ' + sonia);
+  console.log('Non pubblicare i codici, non inserirli su GitHub e non inviarli in chat.');
+}
+
+/** Controllo manuale di configurazione; non invia dati. */
+function verificaConfigurazione() {
+  const props = PropertiesService.getScriptProperties();
+  const sheetId = props.getProperty('SPREADSHEET_ID');
+  if (!sheetId) throw new Error('Manca SPREADSHEET_ID.');
+  const book = SpreadsheetApp.openById(sheetId);
+  const sheet = book.getSheetByName(MARIANNA.sheet);
+  if (!sheet) throw new Error('Manca la scheda Prestazioni.');
+  const header = sheet.getRange(1, 1, 1, 22).getDisplayValues()[0];
+  const required = [[0,'ID prestazione'],[2,'Data servizio'],
+    [4,'Persona'],[5,'Ora inizio'],[6,'Ora fine'],[14,'Stato verifica'],
+    [21,'Stato pagamento']];
+  for (const [index, title] of required) {
+    if (header[index] !== title) {
+      throw new Error('Colonna ' + (index + 1) + ': atteso ' + title);
+    }
+  }
+  if (!props.getProperty('SARA_CODE_HASH') ||
+      !props.getProperty('SONIA_CODE_HASH')) {
+    throw new Error('Codici del personale non configurati.');
+  }
+  console.log('Configurazione verificata. Nessun dato modificato.');
+}
 
 function doGet() {
   return HtmlService.createHtmlOutput(
@@ -76,6 +134,12 @@ function doPost(event) {
       const book = SpreadsheetApp.openById(sheetId);
       const sheet = book.getSheetByName(MARIANNA.sheet);
       if (!sheet) return pageResult_(false, 'Archivio non disponibile.');
+      const head = sheet.getRange(1, 1, 1, 22).getDisplayValues()[0];
+      if (head[0] !== 'ID prestazione' ||
+          head[2] !== 'Data servizio' ||
+          head[14] !== 'Stato verifica') {
+        return pageResult_(false, 'La struttura dell’archivio non è corretta.');
+      }
       const count = sheet.getLastRow();
       const existing = count > 1
         ? sheet.getRange(2, 1, count - 1, 7).getValues()
