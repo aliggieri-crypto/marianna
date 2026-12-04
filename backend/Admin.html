@@ -96,6 +96,37 @@
 <p class="eco-caution">Un prelievo di contanti dal conto non è una spesa in sé: registra le spese effettive una sola volta. Le pensioni previste non sono entrate ricevute. Gli importi degli arretrati sono compresi nel totale accreditato, non aggiunti una seconda volta. Il saldo Poste è quello rilevato manualmente e non viene ricavato da questi movimenti.</p>
 </div>
 </section>
+
+<section class="eco-section" aria-labelledby="pensioniTitolo">
+<h2 id="pensioniTitolo">Pensioni mensili ricorrenti</h2>
+<p class="status">Inserisci una pensione una sola volta. Le mensilità previste sono calcolate automaticamente dalla decorrenza fino al mese corrente, con storico degli eventuali aumenti.</p>
+<div class="card">
+<div class="eco-form">
+<label>Dal<input id="penDal" type="date" value="2026-01-01"></label>
+<label>Al<input id="penAl" type="date" value="2026-12-31"></label>
+</div>
+<button type="button" class="primary" id="penCalcola">Calcola pensioni previste</button>
+<p id="penMessaggio" class="status" role="status" aria-live="polite"></p>
+<div id="penRiepilogo"></div>
+</div>
+<div class="card" style="margin-top:14px">
+<h3>Imposta pensione o registra un aumento</h3>
+<div class="eco-tabs" role="group" aria-label="Tipo modifica pensione">
+<button type="button" id="penNuovaTab" aria-pressed="true">Nuova pensione</button>
+<button type="button" id="penVariaTab" aria-pressed="false">Variazione importo</button>
+</div>
+<div class="eco-form" id="penCampi">
+<label id="penTipoNuovo">Nome pensione<input type="text" id="penTipo" placeholder="Es. pensione di invalidità"></label>
+<label id="penTipoEsistente" hidden>Pensione da aggiornare<select id="penSeleziona"></select></label>
+<label>Importo mensile (€)<input type="text" id="penImporto" placeholder="Es. 750,00"></label>
+<label>Decorrenza (primo giorno del mese)<input type="date" id="penDecorrenza"></label>
+<label class="full">Note facoltative<textarea id="penNote" rows="2"></textarea></label>
+</div>
+<button type="button" class="primary" id="penSalva">Registra pensione di test</button>
+<p class="status" id="penEsito" role="status" aria-live="polite"></p>
+<p class="eco-caution">Questi sono soltanto importi mensili <strong>previsti</strong>. Non vengono aggiunti alle entrate ricevute né al saldo Poste. Per verificare gli accrediti effettivi si usa la sezione «Entrata ricevuta». Gli arretrati sono gestiti separatamente.</p>
+</div>
+</section>
 </main>
 <script>
 'use strict';
@@ -319,6 +350,90 @@ $('#ecoTabEntrata').addEventListener('click',()=>ecoShowForm('entrata'));
 $('#ecoTabPoste').addEventListener('click',()=>ecoShowForm('poste'));
 ecoShowForm('spesa');
 ecoLoad();
+
+let penMode='nuova',penBusy=false,penRequestId=null,penNames=[];
+function penTabs(mode){
+ penMode=mode;penRequestId=null;
+ $('#penNuovaTab').setAttribute('aria-pressed',String(mode==='nuova'));
+ $('#penVariaTab').setAttribute('aria-pressed',String(mode==='varia'));
+ $('#penTipoNuovo').hidden=mode!=='nuova';
+ $('#penTipoEsistente').hidden=mode!=='varia';
+ $('#penSalva').textContent=mode==='nuova'?'Registra pensione di test':'Registra variazione di test';
+ $('#penEsito').textContent='';
+}
+function penRender(r){
+ penNames=r.pensions.map(x=>x.type);
+ const select=$('#penSeleziona'),before=select.value;
+ select.replaceChildren();
+ penNames.forEach(x=>select.add(new Option(x,x)));
+ if(penNames.includes(before))select.value=before;
+ const out=$('#penRiepilogo');out.replaceChildren();
+ const summary=node('div','summary');
+ summary.append(node('span','','Totale pensioni previste nel periodo selezionato, fino al mese corrente'));
+ summary.append(node('strong','',eur(r.totalCents)));
+ summary.append(node('div','meta',r.months.length+' mesi compresi nel calcolo'));
+ out.append(summary);
+ if(!r.pensions.length){out.append(node('div','empty','Non è stata ancora configurata alcuna pensione.'));}
+ r.pensions.forEach(function(p){
+  const card=node('div','summary');
+  card.append(node('div','person',p.type));
+  card.append(node('strong','',eur(p.totalCents)));
+  p.segments.forEach(function(s){
+   card.append(node('div','line',eur(s.cents)+' al mese · dal '+s.from+
+    (s.to?' al '+s.to:' · in corso')));
+  });
+  out.append(card);
+ });
+ const perMonth=node('div','summary');
+ perMonth.append(node('h3','','Mensilità previste'));
+ if(!r.months.length)perMonth.append(node('p','','Nessun mese nel periodo selezionato.'));
+ r.months.slice(0,36).forEach(function(m){
+  perMonth.append(node('div','line',m.month+' · '+eur(m.cents)));
+ });
+ if(r.months.length>36)perMonth.append(node('p','','Sono mostrate soltanto le ultime 36 mensilità; il totale comprende tutti i mesi selezionati.'));
+ out.append(perMonth);
+ $('#penMessaggio').textContent='Calcolo aggiornato. Importi previsti, non accrediti verificati.';
+}
+function penLoad(){
+ const start=$('#penDal').value,end=$('#penAl').value;
+ if(!start||!end||start>end){$('#penMessaggio').textContent='Seleziona un periodo valido.';return;}
+ $('#penMessaggio').textContent='Calcolo delle mensilità…';
+ google.script.run.withSuccessHandler(penRender)
+ .withFailureHandler(e=>$('#penMessaggio').textContent='Errore: '+(e.message||e))
+ .elencoPensioniTest(start,end);
+}
+function penSave(){
+ if(penBusy)return;
+ const name=penMode==='nuova'?$('#penTipo').value:$('#penSeleziona').value;
+ const value=$('#penImporto').value,date=$('#penDecorrenza').value,notes=$('#penNote').value;
+ if(!name.trim()||!value.trim()||!date){
+  $('#penEsito').textContent='Compila pensione, importo e decorrenza.';return;
+ }
+ if(date.slice(8)!=='01'){
+  $('#penEsito').textContent='La decorrenza deve essere il primo giorno del mese.';return;
+ }
+ const id=penRequestId||('pen-'+crypto.randomUUID());penRequestId=id;
+ if(!confirm((penMode==='nuova'?'Creare una pensione':'Registrare la variazione')+
+  ' di TEST per «'+name+'», '+value+' € al mese dal '+date+'?'))return;
+ penBusy=true;$('#penSalva').disabled=true;$('#penEsito').textContent='Salvataggio in corso…';
+ const service=google.script.run.withSuccessHandler(function(result){
+  penBusy=false;$('#penSalva').disabled=false;
+  penRequestId=null;
+  $('#penEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Pensione di prova salvata.';
+  $('#penTipo').value='';$('#penImporto').value='';$('#penNote').value='';
+  penLoad();
+ }).withFailureHandler(function(e){
+  penBusy=false;$('#penSalva').disabled=false;
+  $('#penEsito').textContent='Operazione non confermata: '+(e.message||e)+'. Controlla prima di riprovare.';
+ });
+ if(penMode==='nuova')service.nuovaPensioneTest(id,name,value,date,notes);
+ else service.variaPensioneTest(id,name,value,date,notes);
+}
+$('#penCalcola').addEventListener('click',penLoad);
+$('#penNuovaTab').addEventListener('click',()=>penTabs('nuova'));
+$('#penVariaTab').addEventListener('click',()=>penTabs('varia'));
+$('#penSalva').addEventListener('click',penSave);
+penTabs('nuova');penLoad();
 
 load();
 </script>
