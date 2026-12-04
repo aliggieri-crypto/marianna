@@ -10,10 +10,16 @@ Il codice è stato predisposto nel repository `aliggieri-crypto/marianna`. La ve
 4. In **Esegui il deployment → Gestisci deployment**, selezionare il deployment attivo esistente, fare clic sulla matita, scegliere **Nuova versione**, lasciando **Esegui come: Me** e **Chi può accedere: Solo io**.
 5. Aprire il medesimo URL privato `/exec` e aggiornare la pagina.
 
+## Menu laterale e anteprime
+
+- Il menu è collocato **a sinistra**, con pulsante **☰** per aprirlo/chiuderlo e un pulsante **×** di chiusura.
+- Su desktop può restare aperto accanto al contenuto; su smartphone/tablet si apre sopra il contenuto e può essere chiuso cliccando lo sfondo o premendo **Esc**.
+- Nel selettore **Visualizzazione** in alto: **Automatica**, **Desktop**, **Tablet**, **Smartphone**. Le anteprime imitano la larghezza dei dispositivi: non modificano mai i dati, né sostituiscono la verifica su dispositivi veri.
+
 ## Verifiche
 
-- All'apertura compare il **Riepilogo** e una barra di navigazione con **Prestazioni**, **Pagamenti**, **Spese ed entrate**, **Poste e contanti**, **Pensioni**.
-- Su smartphone le schede possono essere fatte scorrere orizzontalmente; compare soltanto la sezione selezionata.
+- All'apertura compare il **Riepilogo** e un menu laterale apribile con **Prestazioni**, **Pagamenti**, **Spese ed entrate**, **Poste e contanti**, **Pensioni**.
+- Su smartphone e tablet il menu è a comparsa; compare soltanto la sezione selezionata. Provare le tre modalità del selettore di anteprima.
 - In **Poste e contanti** compare **Verifica dei saldi**. Con le rilevazioni fittizie attuali del **4 dicembre 2026** ci si aspetta **Dati insufficienti**, perché esiste un solo saldo Poste e un solo saldo contanti.
 - Un prelievo da Poste a contanti non diventa una spesa.
 - Nessuna verifica corregge o modifica i saldi o i movimenti.
