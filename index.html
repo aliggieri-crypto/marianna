@@ -30,7 +30,7 @@ button,.button-link{display:inline-flex;align-items:center;justify-content:cente
 <div class="status" role="status"><strong>Versione di preparazione.</strong> Gli invii non sono ancora attivi. Non inserire dati personali reali: stiamo completando il collegamento protetto a Google Sheets.</div>
 <div class="layout">
 <section class="card" aria-labelledby="titolo-prestazioni"><div class="symbol" aria-hidden="true">◷</div><h2 id="titolo-prestazioni">Registra una prestazione lavorativa</h2><p class="muted">Per Sara, Sonia e le altre persone incaricate. Non serve creare un account.</p>
-<form id="workForm" method="POST" target="_blank" accept-charset="UTF-8"><input type="text" name="website" value="" autocomplete="off" tabindex="-1" aria-hidden="true" style="position:absolute;left:-10000px;opacity:0" ><div class="field-grid">
+<form id="workForm" method="POST" target="_self" accept-charset="UTF-8"><input type="text" name="website" value="" autocomplete="off" tabindex="-1" aria-hidden="true" style="position:absolute;left:-10000px;opacity:0" ><div class="field-grid">
 <label>Persona incaricata<select name="persona" required><option value="">Seleziona</option><option>Sara</option><option>Sonia</option></select></label>
 <label>Data della prestazione<input type="date" name="data" required></label>
 <label>Ingresso<input type="time" name="ingresso" required></label>
@@ -70,7 +70,7 @@ button.setAttribute("aria-disabled","false");
 button.classList.remove("muted-button");
 button.textContent="Invia prestazione";
 code.disabled=false;
-help.textContent="Dopo l’invio si aprirà una pagina con l’esito. Ogni registrazione rimane in attesa di approvazione.";
+help.textContent="Dopo l’invio comparirà l’esito di Google in questa stessa scheda. Per tornare al modulo usa il pulsante Indietro del browser. Ogni registrazione rimane in attesa di approvazione.";
 form.addEventListener("submit",function(event){
  const data=new FormData(form);
  const begin=data.get("ingresso"),end=data.get("uscita");
