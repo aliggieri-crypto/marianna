@@ -1,38 +1,46 @@
 # Marianna
 
-Gestionale per le prestazioni lavorative e il bilancio personale.
+Applicazione per gestione economica e prestazioni lavorative. Repository **pubblico**: contiene soltanto interfacce dimostrative e sorgenti, non informazioni reali.
 
-## Stato attuale (versione di sviluppo)
+## Cosa è disponibile
 
-- `index.html`: **pagina pubblica** destinata alla registrazione delle prestazioni. Il modulo non invia ancora dati; il pulsante rimane disattivato finché non sarà configurato il backend.
-- `anteprima-amministratore.html`: dashboard **dimostrativa**, priva di dati reali. È pubblicamente visitabile: NON è un'area autenticata e non deve contenere alcuna informazione riservata.
-- `backend/Prestazioni.gs`: codice **non distribuito** per ricevere le prestazioni su Google Apps Script, con codice personale verificato lato server e blocco dei turni sovrapposti. La configurazione e i test sono ancora da effettuare.
+- `index.html` — pagina pubblica per Sara e Sonia, con modulo di registrazione **disattivato** finché il backend non è operativo.
+- `anteprima-amministratore.html` — dashboard di esempio **pubblica e con dati fittizi**; non è il login amministrativo.
+- `config.js` — contiene esclusivamente l'URL pubblico del backend, per ora vuoto. Mai inserire credenziali.
+- `backend/Prestazioni.gs` — codice di un servizio Apps Script **non ancora distribuito**. Accetta solo prestazioni lavorative, le registra «In attesa» e rifiuta orari sovrapposti.
 
-## Sicurezza
+## Attivazione controllata del backend
 
-Nessuna credenziale, codice personale, identificativo del foglio privato o dato finanziario reale va inserito nel repository GitHub pubblico.
+**Prima eseguire i test in una copia del foglio, non sull'archivio definitivo.**
 
-Il backend pubblico consente soltanto l'inserimento delle prestazioni. Approvazioni, cancellazioni, spese, bilanci, categorie e saldi **richiederanno un servizio separato autenticato con autorizzazioni verificate lato server**. Non basta nascondere le schermate nel browser.
+1. Dalla copia Google Sheets del nuovo archivio scegliere **Estensioni → Apps Script**.
+2. Sostituire integralmente il contenuto di `Codice.gs` con il contenuto del file `backend/Prestazioni.gs`. Non mettere il foglio in condivisione pubblica.
+3. Dall'editor eseguire `configuraAccessiPersonale`, concedere solo le autorizzazioni richieste e leggere il registro di esecuzione. Il codice genera due codici di accesso, che non devono essere copiati su GitHub o inviati in chat.
+4. Conservare i due codici in un luogo privato e comunicare ciascuno soltanto alla persona incaricata. Se vengono persi, serve una procedura deliberata di rigenerazione.
+5. Eseguire `verificaConfigurazione`; deve terminare senza errori.
+6. Pubblicare come **App web**, eseguita come proprietario, accessibile a **Chiunque**; tale scelta riguarda soltanto l'endpoint per registrare prestazioni. Non aggiungere qui operazioni amministrative.
+7. Testare con dati fittizi: codice errato, codice valido, orari coincidenti, sovrapposti e secondo turno separato, e verificare che la registrazione sia in stato «In attesa».
+8. Soltanto dopo il collaudo, inserire in `config.js` l'URL HTTPS fornito da Apps Script che termina con `/exec`. Questo URL **non è una credenziale segreta** e può essere pubblico. Il modulo GitHub Pages allora abiliterà l'invio con un normale form POST.
+9. Ripetere i controlli in un nuovo progetto Apps Script associato al foglio definitivo, utilizzando codici distinti da quelli di prova.
 
-### Configurazione futura del backend pubblico
+Il modulo apre una pagina di risposta del servizio Google in una nuova scheda. Non usa richieste AJAX che richiederebbero CORS.
 
-Le seguenti proprietà andranno impostate nelle impostazioni riservate del progetto Apps Script (mai nel codice pubblico):
+### Limitazioni e protezioni
 
-- `SPREADSHEET_ID` — identificativo privato del nuovo archivio
-- `CODE_SALT` — segreto casuale lungo almeno 32 caratteri
-- `SARA_CODE_HASH` e `SONIA_CODE_HASH` — hash SHA-256 dei codici personali con il salt
+I codici del personale sono credenziali condivise, **non un login forte**; se diffusi, un altro soggetto potrebbe usarli. Sono necessari anche approvazione umana di ogni prestazione, un monitoraggio degli abusi e una procedura di revoca. Non rendere operativo il modulo senza collaudo.
 
-I codici devono essere generati in maniera casuale e comunicati privatamente. Non vanno inviati in chat né inseriti nei sorgenti. Gli invii non saranno attivati prima dei test su un archivio di prova.
+Le funzionalità riservate **non sono disponibili**: spese, categorie, pensione, saldo Poste, approvazioni e liquidazioni richiederanno autenticazione e controlli server-side separati.
 
-Il modulo pubblico sarà un tradizionale invio HTML a un URL di web app Apps Script verificato. Questo evita di aggirare le restrizioni CORS con tecniche insicure. I pulsanti riservati resteranno inattivi finché non sarà disponibile un'autenticazione verificabile.
+La dashboard dimostrativa non sarà mai usata come area autentificata. Nessun dato personale, sanitario o finanziario deve essere caricato in questo repository pubblico.
 
-## Prossime attività
+## Stato
 
-1. Creare e configurare il progetto Apps Script associato al foglio nuovo, verificando la pubblicazione.
-2. Testare la ricezione di turni e il controllo anti-duplicato utilizzando dati fittizi.
-3. Definire e implementare l'autenticazione riservata, con permessi diversi fra amministratore e Marianna.
-4. Implementare le operazioni riservate, la liquidazione senza doppi conteggi e le dashboard.
-5. Importare lo storico del precedente foglio, previa verifica dei dati.
-6. Rifinire l'aspetto grafico in stile applicazione.
-
-**Non utilizzare il prototipo per registrazioni reali o per assumere decisioni sui saldi del conto.**
+- [x] Pagina pubblica separata dalla dashboard dimostrativa
+- [x] Sorgente del modulo e backend preparati
+- [x] Validazioni e controllo orari sovrapposti nel codice
+- [x] Procedura di inizializzazione privata dei codici personali
+- [ ] Installazione Apps Script collegato a un foglio di test
+- [ ] Test end-to-end degli invii
+- [ ] Attivazione sul foglio definitivo
+- [ ] Login e autorizzazioni per amministratore e Marianna
+- [ ] Approvazioni, pagamenti, bilanci e dashboard reali
