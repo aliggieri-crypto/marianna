@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="it">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+:root{font:15px/1.5 system-ui,-apple-system,sans-serif;color:#322a2b;background:#fcfaf5}
+*{box-sizing:border-box}body{margin:0}
+header{background:linear-gradient(112deg,#631422,#8e1f2f);color:#fff;border-bottom:3px solid #f0bc42;padding:17px 20px}
+header h1{font-size:23px;margin:0}header p{margin:4px 0 0;font-size:13px;opacity:.8}
+main{max-width:920px;margin:auto;padding:20px}
+.notice{background:#fff1c8;padding:13px;border-radius:13px;margin:12px 0}
+.card{background:#fff;border:1px solid #eadfd8;border-radius:18px;padding:20px;box-shadow:0 12px 34px #50181f12}
+h2{font-size:22px;margin-top:0}
+nav{display:flex;gap:8px;margin:15px 0;flex-wrap:wrap}
+button{font:inherit;border:1px solid #8e1f2f;border-radius:10px;padding:11px 16px;background:#8e1f2f;color:#fff;cursor:pointer}
+nav button{background:#fff9ed;color:#8e1f2f}
+nav button[aria-pressed=true]{background:#8e1f2f;color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid #f0bc42;outline-offset:3px}
+button:disabled{opacity:.5}
+label{display:flex;flex-direction:column;gap:6px;flex:1;min-width:175px}
+input{font:inherit;border-radius:10px;border:1px solid #d5c7c2;padding:10px}
+.filters{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:12px 0}
+.amount{font-size:30px;font-weight:800;color:#8e1f2f;margin:18px 0 0}
+.line{padding:12px 0;border-top:1px solid #eee4df}
+.meta{color:#766c69;font-size:13px}
+[data-panel][hidden]{display:none}
+@media(max-width:600px){main{padding:12px}.card{padding:15px}.filters{display:grid;grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><h1>Marianna · area personale</h1><p>Prova autenticata con account Google · accesso limitato</p></header>
+<main>
+<div class="notice">Prova in sola lettura: non è possibile approvare turni o registrare pagamenti da questa pagina.</div>
+<nav aria-label="Sezioni">
+<button type="button" id="tabSpese" aria-pressed="true">Spese</button>
+<button type="button" id="tabTurni" aria-pressed="false">Turni Sara e Sonia</button>
+</nav>
+<div class="card">
+<h2 id="heading">Spese registrate</h2>
+<div class="filters">
+<label>Dal<input id="start" type="date" value="2026-12-01"></label>
+<label>Al<input id="end" type="date" value="2026-12-31"></label>
+<button type="button" id="refresh">Aggiorna</button>
+</div>
+<p id="status" role="status" aria-live="polite"></p>
+<div id="summary" class="amount"></div>
+<div id="list"></div>
+</div>
+</main>
+<script>
+'use strict';
+const $=q=>document.querySelector(q);
+let tab='spese';
+const eur=c=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(c/100);
+const days=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
+function displayDate(s){
+ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+ if(!m)return s;
+ const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));
+ return days[d.getUTCDay()]+' '+m[3]+'-'+m[2]+'-'+m[1];
+}
+function addLine(text){
+ const d=document.createElement('div');d.className='line';d.textContent=text;$('#list').append(d);
+}
+function changeTab(next){
+ tab=next;
+ $('#tabSpese').setAttribute('aria-pressed',String(tab==='spese'));
+ $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
+ $('#heading').textContent=tab==='spese'?'Spese registrate':'Turni di Sara e Sonia';
+ refresh();
+}
+function refresh(){
+ const from=$('#start').value,to=$('#end').value;
+ if(!from||!to||from>to){$('#status').textContent='Seleziona un periodo valido.';return;}
+ $('#refresh').disabled=true;$('#list').replaceChildren();$('#summary').textContent='';
+ $('#status').textContent='Caricamento…';
+ google.script.run.withSuccessHandler(function(data){
+  $('#refresh').disabled=false;
+  if(tab==='spese'){
+   $('#summary').textContent=eur(data.totalCents);
+   data.entries.forEach(function(r){
+    addLine(displayDate(r.date)+' · '+r.category+' · '+r.description+' · '+
+      eur(r.cents)+' · '+r.source);
+   });
+  }else{
+   $('#summary').textContent=data.count+' turni';
+   data.entries.forEach(function(r){
+    addLine(displayDate(r.date)+' · '+r.person+' · '+r.start+'–'+r.end+
+      ' · '+r.activity+' · '+r.status+(r.paid==='Saldato'?' · Saldato':''));
+   });
+  }
+  if(!data.entries.length)addLine('Nessuna registrazione nel periodo.');
+  $('#status').textContent='Dati di prova aggiornati in sola lettura.'+
+    (data.extra?' Altri elementi non mostrati: '+data.extra+'.':'');
+ }).withFailureHandler(function(e){
+  $('#refresh').disabled=false;
+  $('#status').textContent='Errore: '+(e.message||e);
+ }).leggiDatiMariannaPonteTest(tab,from,to);
+}
+$('#tabSpese').addEventListener('click',()=>changeTab('spese'));
+$('#tabTurni').addEventListener('click',()=>changeTab('turni'));
+$('#refresh').addEventListener('click',refresh);
+refresh();
+</script>
+</body></html>
