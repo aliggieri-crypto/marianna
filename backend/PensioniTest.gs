@@ -138,8 +138,8 @@ function segmentiPensioni_(book){
     const start=isoDate_(r[3]),end=r[4]?isoDate_(r[4]):'';
     const name=String(r[1]||'').trim();
     const cents=centesimiLettura_(r[2]);
-    if(!validDateSaldoTest_(start)||start.slice(8)!=='01'||
-      (end&&!validDateSaldoTest_(end))||end&&end<start||
+    if(!validDatePensione_(start)||start.slice(8)!=='01'||
+      (end&&!validDatePensione_(end))||end&&end<start||
       !name||cents<=0)throw new Error('Riga pensione non valida: '+(i+2));
     items.push({id:String(r[0]),type:name,cents:cents,from:start,to:end,
       status:String(r[5]||''),row:i+2});
@@ -158,13 +158,20 @@ function segmentiPensioni_(book){
   return items;
 }
 
+function validDatePensione_(str){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(str||'')))return false;
+  const [y,m,d]=str.split('-').map(Number);
+  if(y<1900||y>2100)return false;
+  const test=new Date(Date.UTC(y,m-1,d));
+  return test.getUTCFullYear()===y&&test.getUTCMonth()===m-1&&test.getUTCDate()===d;
+}
 function aggiungiMese_(ym,delta){
   const y=Number(ym.slice(0,4)),m=Number(ym.slice(5,7));
   const d=new Date(Date.UTC(y,m-1+delta,1));
   return Utilities.formatDate(d,'UTC','yyyy-MM');
 }
 function verificaPeriodoPensioni_(from,to){
-  if(!validDateSaldoTest_(from)||!validDateSaldoTest_(to)||from>to)
+  if(!validDatePensione_(from)||!validDatePensione_(to)||from>to)
     throw new Error('Intervallo date non valido.');
 }
 function validaIdPensione_(id){
@@ -172,7 +179,7 @@ function validaIdPensione_(id){
     throw new Error('Identificativo pensione non valido.');
 }
 function inizioMesePensione_(str){
-  if(!validDateSaldoTest_(str)||str.slice(8)!=='01')
+  if(!validDatePensione_(str)||str.slice(8)!=='01')
     throw new Error('La decorrenza deve essere il primo giorno del mese.');
   return str;
 }
