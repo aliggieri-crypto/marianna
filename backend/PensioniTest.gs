@@ -147,7 +147,7 @@ function segmentiPensioni_(book){
   const ids=new Set();
   items.forEach(function(s){if(ids.has(s.id))throw new Error('ID pensione duplicato.');ids.add(s.id);});
   const byType={};
-  items.forEach(function(s){const k=s.type.toLocaleLowerCase('it-IT');(byType[k]??=[]).push(s);});
+  items.forEach(function(s){const k=s.type.toLocaleLowerCase('it-IT');if(!byType[k])byType[k]=[];byType[k].push(s);});
   Object.keys(byType).forEach(function(k){
     const segments=byType[k].sort(function(a,b){return a.from.localeCompare(b.from);});
     for(let i=1;i<segments.length;i++){
