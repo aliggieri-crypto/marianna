@@ -1,0 +1,184 @@
+/**
+ * Marianna - endpoint pubblico per registrare prestazioni lavorative.
+ *
+ * NON ancora installato o distribuito. Copiare in un progetto Apps Script
+ * amministrato dal proprietario del foglio soltanto dopo le verifiche.
+ *
+ * Script properties necessarie, da configurare su Apps Script (MAI in GitHub):
+ * SPREADSHEET_ID    = identificativo privato del foglio
+ * CODE_SALT         = stringa casuale segreta, almeno 32 caratteri
+ * SARA_CODE_HASH    = sha256(CODE_SALT + ":" + codice di Sara)
+ * SONIA_CODE_HASH   = sha256(CODE_SALT + ":" + codice di Sonia)
+ *
+ * Distribuzione: web app, esegui come proprietario, accesso pubblico solo
+ * per l'endpoint delle prestazioni. NON esporre azioni di amministrazione.
+ *
+ * La verifica dei compensi, l'approvazione e i pagamenti NON fanno parte
+ * di questo endpoint: saranno implementati con un backend autenticato.
+ */
+
+const MARIANNA = Object.freeze({
+  sheet: 'Prestazioni',
+  allowedPeople: ['Sara', 'Sonia'],
+  allowedActivities: ['Pulizie', 'Assistenza', 'Accompagnamento', 'Altro']
+});
+
+function doGet() {
+  return HtmlService.createHtmlOutput(
+    '<!doctype html><html lang="it"><meta charset="utf-8">' +
+    '<title>Servizio Marianna</title><p>Endpoint prestazioni attivo. ' +
+    'Apri il modulo sul sito Marianna.</p></html>'
+  ).setTitle('Servizio Marianna');
+}
+
+function doPost(event) {
+  try {
+    const p = (event && event.parameter) || {};
+    const props = PropertiesService.getScriptProperties();
+    const sheetId = props.getProperty('SPREADSHEET_ID');
+    const salt = props.getProperty('CODE_SALT');
+    if (!sheetId || !salt || salt.length < 32) {
+      return pageResult_(false, 'Servizio non ancora configurato.');
+    }
+
+    // Campo esca antispam, da aggiungere al modulo quando sarà operativo.
+    if (p.website) return pageResult_(false, 'Richiesta non valida.');
+
+    const person = String(p.persona || '').trim();
+    const date = String(p.data || '').trim();
+    const start = String(p.ingresso || '').trim();
+    const end = String(p.uscita || '').trim();
+    const activity = String(p.attivita || '').trim();
+    const note = String(p.note || '').trim().slice(0, 160);
+    const code = String(p.codice || '');
+
+    if (!MARIANNA.allowedPeople.includes(person) ||
+        !MARIANNA.allowedActivities.includes(activity) ||
+        !isValidIsoDate_(date) ||
+        !isValidClock_(start) ||
+        !isValidClock_(end) ||
+        minutes_(end) <= minutes_(start) ||
+        !code || code.length < 16 || code.length > 200) {
+      return pageResult_(false, 'Controlla i campi e riprova.');
+    }
+
+    const expected = props.getProperty(person.toUpperCase() + '_CODE_HASH');
+    const received = digestHex_(salt + ':' + code);
+    if (!expected || !sameHex_(expected, received)) {
+      return pageResult_(false, 'Codice personale non valido.');
+    }
+
+    const lock = LockService.getScriptLock();
+    if (!lock.tryLock(15000)) {
+      return pageResult_(false, 'Servizio occupato. Riprova.');
+    }
+    try {
+      const book = SpreadsheetApp.openById(sheetId);
+      const sheet = book.getSheetByName(MARIANNA.sheet);
+      if (!sheet) return pageResult_(false, 'Archivio non disponibile.');
+      const count = sheet.getLastRow();
+      const existing = count > 1
+        ? sheet.getRange(2, 1, count - 1, 7).getDisplayValues()
+        : [];
+
+      // Schema attuale: C=data servizio, E=persona, F/G=orari.
+      for (const row of existing) {
+        const oldDate = String(row[2] || '').trim();
+        const oldPerson = String(row[4] || '').trim();
+        const oldStart = String(row[5] || '').trim();
+        const oldEnd = String(row[6] || '').trim();
+        if (oldPerson !== person || oldDate !== date) continue;
+        if (!isValidClock_(oldStart) || !isValidClock_(oldEnd)) continue;
+        if (minutes_(start) < minutes_(oldEnd) &&
+            minutes_(end) > minutes_(oldStart)) {
+          return pageResult_(false,
+            'Esiste già una prestazione con orari sovrapposti. Contatta l’amministratore.');
+        }
+      }
+
+      const now = new Date();
+      const uid = Utilities.getUuid();
+      const hours = Math.round(((minutes_(end) - minutes_(start)) / 60) * 100) / 100;
+      // Non calcolare compensi finché l'amministratore non ha approvato,
+      // e finché tutte le tariffe (in particolare Sonia) non sono definite.
+      const fields = Array(22).fill('');
+      fields[0] = uid;
+      fields[1] = now;
+      fields[2] = date;
+      fields[3] = person.toLowerCase();
+      fields[4] = person;
+      fields[5] = start;
+      fields[6] = end;
+      fields[7] = hours;
+      fields[8] = activity;
+      fields[14] = 'In attesa';
+      fields[16] = 'Modulo pubblico';
+      fields[19] = safeSheetText_(note);
+      fields[21] = 'Non saldato';
+      sheet.appendRow(fields);
+      return pageResult_(true,
+        'Prestazione inviata. Rimane in attesa di verifica e approvazione.');
+    } finally {
+      lock.releaseLock();
+    }
+  } catch (error) {
+    console.error(error);
+    return pageResult_(false, 'Non è stato possibile registrare la prestazione.');
+  }
+}
+
+function minutes_(clock) {
+  const values = clock.split(':').map(Number);
+  return values[0] * 60 + values[1];
+}
+
+function isValidClock_(clock) {
+  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(clock)) return false;
+  return true;
+}
+
+function isValidIsoDate_(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const check = new Date(Date.UTC(y, m - 1, d));
+  return check.getUTCFullYear() === y &&
+    check.getUTCMonth() === m - 1 &&
+    check.getUTCDate() === d &&
+    y >= 2020 && y <= 2100;
+}
+
+function safeSheetText_(value) {
+  // Previene formule Sheets inserite come testo dall'esterno.
+  return /^[\s]*[=+@\-]/.test(value) ? "'" + value : value;
+}
+
+function digestHex_(input) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, input)
+    .map(function(byte) { return ('0' + (byte & 255).toString(16)).slice(-2); })
+    .join('');
+}
+
+function sameHex_(a, b) {
+  const x = String(a).toLowerCase();
+  const y = String(b).toLowerCase();
+  if (x.length !== 64 || y.length !== 64) return false;
+  let diff = 0;
+  for (let i = 0; i < 64; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+}
+
+function pageResult_(ok, message) {
+  const color = ok ? '#1b6039' : '#9d3434';
+  const safe = String(message).replace(/[&<>"']/g, function(c) {
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+  return HtmlService.createHtmlOutput(
+    '<!doctype html><html lang="it"><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<title>Esito registrazione</title>' +
+    '<style>body{font:18px system-ui;padding:40px 18px;max-width:560px;margin:auto}' +
+    'h1{color:' + color + '}</style>' +
+    '<h1>' + (ok ? 'Registrazione ricevuta' : 'Registrazione non riuscita') + '</h1>' +
+    '<p>' + safe + '</p><p>Puoi chiudere questa finestra.</p></html>'
+  ).setTitle('Marianna · registrazione');
+}
