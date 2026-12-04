@@ -5,7 +5,7 @@ Un aumento chiude il periodo precedente e ne apre un altro dal primo giorno del 
 
 ## Importo comunicato
 
-L'importo mensile **attuale** della pensione di Marianna è **768,29 €**. Non è stata ancora comunicata la **data di decorrenza di questo importo**: non attribuire automaticamente 768,29 € ai mesi precedenti. L'interfaccia propone solo un esempio, non una registrazione automatica.
+L'importo mensile **attuale** della pensione di Marianna è **768,29 €**. La decorrenza comunicata è **1° ottobre 2026**. Non attribuire automaticamente 768,29 € ai mesi precedenti. L'interfaccia precompila importo e data, senza registrare accrediti reali o pensioni in automatico. Per ottobre–dicembre 2026 il totale previsto è **2.304,87 €**.
 
 ## Installazione
 
