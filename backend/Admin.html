@@ -106,6 +106,32 @@
 </section>
 
 
+
+<section class="eco-section" id="liquidita" aria-labelledby="liqTitolo">
+<h2 id="liqTitolo">Contanti e trasferimenti da Poste</h2>
+<p class="status">Un prelievo sposta denaro tra Poste e contanti: non costituisce una spesa. I saldi effettivi vengono rilevati separatamente.</p>
+<div class="card">
+<div class="eco-form">
+<label>Dal<input id="liqDal" type="date" value="2026-12-01"></label>
+<label>Al<input id="liqAl" type="date" value="2026-12-31"></label>
+</div>
+<button type="button" class="primary" id="liqAggiorna">Aggiorna liquidità</button>
+<p id="liqStato" class="status" role="status" aria-live="polite"></p>
+<div id="liqRisultato"></div>
+</div>
+<div class="card" style="margin-top:14px">
+<h3>Nuova registrazione di test</h3>
+<div class="eco-tabs" role="group" aria-label="Tipo movimento">
+<button type="button" id="liqTabTrasferimento" aria-pressed="true">Prelievo o versamento</button>
+<button type="button" id="liqTabContanti" aria-pressed="false">Contanti rilevati</button>
+</div>
+<div class="eco-form" id="liqCampi"></div>
+<button type="button" class="primary" id="liqSalva">Registra operazione di test</button>
+<p id="liqEsito" class="status" role="status" aria-live="polite"></p>
+<p class="eco-caution">Un prelievo non va inserito anche come spesa. Il saldo Poste già rilevato non viene modificato automaticamente; per i contanti si può inserire una rilevazione reale della cassa. Quando le osservazioni non sono della stessa data, non viene presentato un patrimonio totale attendibile.</p>
+</div>
+</section>
+
 <section class="eco-section" id="quadro" aria-labelledby="quadroTitolo">
 <h2 id="quadroTitolo">Quadro economico di Marianna</h2>
 <p class="status">Situazione di prova: previsioni, movimenti registrati e saldo Poste rilevato sono dati distinti.</p>
@@ -282,6 +308,11 @@ function ecoShowForm(mode){
   area.append(ecoField('Categoria','ecoCategoria','select',ecoCategories));
   area.append(ecoField('Descrizione','ecoDescrizione','text',null,true));
   area.append(ecoField('Importo (€)','ecoImporto','text'));
+  area.append(ecoField('Pagato con','ecoFonte','select',[
+    {id:'Non specificato',name:'Non specificato'},
+    {id:'Poste',name:'Conto Poste'},
+    {id:'Contanti',name:'Contanti'}
+  ]));
  }else if(mode==='entrata'){
   area.append(ecoField('Tipologia (es. pensione)','ecoTipologia','text'));
   area.append(ecoField('Importo ricevuto (€)','ecoImporto','text'));
@@ -344,7 +375,7 @@ function ecoSave(){
  let method,args;
  if(ecoMode==='spesa'){
   method='registraSpesaTest';
-  args=[id,day,$('#ecoCategoria').value,$('#ecoDescrizione').value,amount,notes];
+  args=[id,day,$('#ecoCategoria').value,$('#ecoDescrizione').value,amount,notes,$('#ecoFonte').value];
  }else if(ecoMode==='entrata'){
   method='registraEntrataTest';
   args=[id,day,$('#ecoTipologia').value,amount,$('#ecoPeriodo').value,$('#ecoArretrati').value,notes];
@@ -508,6 +539,96 @@ function quadroLoad(){
 }
 $('#quadroAggiorna').addEventListener('click',quadroLoad);
 quadroLoad();
+
+let liqMode='trasferimento',liqSaving=false,liqRequestId=null;
+function liqForm(mode){
+ liqMode=mode;liqRequestId=null;
+ $('#liqTabTrasferimento').setAttribute('aria-pressed',String(mode==='trasferimento'));
+ $('#liqTabContanti').setAttribute('aria-pressed',String(mode==='contanti'));
+ const area=$('#liqCampi');area.replaceChildren();
+ area.append(ecoField('Data','liqData','date'));
+ if(mode==='trasferimento'){
+  area.append(ecoField('Direzione','liqDirezione','select',[
+   {id:'prelievo',name:'Prelievo: Poste → Contanti'},
+   {id:'versamento',name:'Versamento: Contanti → Poste'}
+  ]));
+  area.append(ecoField('Importo trasferito (€)','liqImporto','text'));
+ }else{
+  area.append(ecoField('Contanti contati (€)','liqImporto','text'));
+ }
+ area.append(ecoField('Note facoltative','liqNote','textarea',null,true));
+ $('#liqData').value=new Date().toLocaleDateString('sv-SE');
+ $('#liqEsito').textContent='';
+}
+function liqRender(d){
+ const output=$('#liqRisultato');output.replaceChildren();
+ const boxes=node('div','q-stats');
+ const box=function(label,info){
+  const el=node('div','q-stat');el.append(node('span','',label),node('strong','',info));return el;
+ };
+ boxes.append(
+  box('Saldo Poste rilevato',d.poste?eur(d.poste.cents)+' · '+d.poste.date:'Non rilevato'),
+  box('Contanti rilevati',d.cash?eur(d.cash.cents)+' · '+d.cash.date:'Non rilevati'),
+  box('Prelievi e versamenti',d.transfers.length+' movimenti')
+ );
+ output.append(boxes);
+ if(d.combinedObservedCents!==null)
+  output.append(node('div','summary','Somma delle due rilevazioni dello stesso giorno: '+eur(d.combinedObservedCents)+'. Non è una riconciliazione automatica.'));
+ const stat=node('div','q-flows');
+ [['Spese pagate con Poste',d.expensesBySource.Poste],
+  ['Spese pagate in contanti',d.expensesBySource.Contanti],
+  ['Spese con fonte non specificata',d.expensesBySource['Non specificato']]
+ ].forEach(function(pair){
+  const e=node('div','q-item');e.append(node('div','',pair[0]),node('strong','',eur(pair[1])));stat.append(e);
+ });output.append(stat);
+ const lines=node('div','summary');lines.append(node('h3','','Trasferimenti registrati nel periodo'));
+ if(!d.transfers.length)lines.append(node('p','','Nessun trasferimento registrato.'));
+ d.transfers.forEach(function(t){
+  lines.append(node('div','line',t.date+' · '+t.from+' → '+t.to+' · '+eur(t.cents)));
+ });
+ output.append(lines);
+ $('#liqStato').textContent='Riepilogo aggiornato. Saldi rilevati, non calcolati.';
+}
+function liqLoad(){
+ const start=$('#liqDal').value,end=$('#liqAl').value;
+ if(!start||!end||start>end){$('#liqStato').textContent='Seleziona un periodo valido.';return;}
+ $('#liqStato').textContent='Caricamento…';
+ google.script.run.withSuccessHandler(liqRender).withFailureHandler(function(e){
+  $('#liqStato').textContent='Errore: '+(e.message||e);
+ }).datiLiquiditaTest(start,end);
+}
+function liqSave(){
+ if(liqSaving)return;
+ const date=$('#liqData').value,amount=$('#liqImporto').value,note=$('#liqNote').value;
+ if(!date||!amount.trim()){$('#liqEsito').textContent='Inserisci data e importo.';return;}
+ const id=liqRequestId||('eco-'+crypto.randomUUID());liqRequestId=id;
+ let fn,args;
+ if(liqMode==='trasferimento'){
+  const prelievo=$('#liqDirezione').value==='prelievo';
+  fn='registraTrasferimentoTest';
+  args=[id,date,prelievo?'Poste':'Contanti',prelievo?'Contanti':'Poste',amount,note];
+ }else{
+  fn='registraSaldoContantiTest';args=[id,date,amount,note];
+ }
+ if(!confirm('Confermi la registrazione fittizia di '+amount+' € nell’archivio di TEST?'))return;
+ liqSaving=true;$('#liqSalva').disabled=true;$('#liqEsito').textContent='Registrazione in corso…';
+ const service=google.script.run.withSuccessHandler(function(result){
+  liqSaving=false;$('#liqSalva').disabled=false;
+  liqRequestId=null;liqForm(liqMode);
+  $('#liqEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Movimento di prova registrato.';
+  liqLoad();quadroLoad();
+ }).withFailureHandler(function(e){
+  liqSaving=false;$('#liqSalva').disabled=false;
+  $('#liqEsito').textContent='Operazione non confermata: '+(e.message||e)+'. Controlla prima di riprovare.';
+ });
+ if(fn==='registraTrasferimentoTest')service.registraTrasferimentoTest(...args);
+ else service.registraSaldoContantiTest(...args);
+}
+$('#liqAggiorna').addEventListener('click',liqLoad);
+$('#liqSalva').addEventListener('click',liqSave);
+$('#liqTabTrasferimento').addEventListener('click',()=>liqForm('trasferimento'));
+$('#liqTabContanti').addEventListener('click',()=>liqForm('contanti'));
+liqForm('trasferimento');liqLoad();
 
 load();
 </script>
