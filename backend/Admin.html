@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+  :root{font:16px/1.45 system-ui,-apple-system,sans-serif;color:#213b30;background:#f2f6f2}
+  *{box-sizing:border-box}body{margin:0}header{background:#234e40;color:#fff;padding:22px max(16px,calc((100vw - 1060px)/2))}
+  header h1{margin:0;font-size:27px}header p{margin:4px 0 0;opacity:.8}
+  main{padding:20px 16px 70px;max-width:1060px;margin:auto}h2{font-size:23px;margin:12px 0 0}
+  .notice{background:#fff0d4;border:1px solid #e8d8a9;border-radius:12px;padding:12px;margin:15px 0}
+  .toolbar{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin:20px 0}
+  .toolbar label{font-size:14px;display:flex;align-items:center;gap:8px}select,button{font:inherit;border:1px solid #c3d1c5;border-radius:10px;padding:10px;background:white}
+  button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}.primary{background:#234e40;color:white;border-color:#234e40}
+  .list{display:grid;gap:12px}.card{background:white;border:1px solid #e0e9e1;border-radius:16px;padding:17px}
+  .top{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.person{font-weight:750;font-size:19px}
+  .meta{font-size:14px;color:#577065;margin-top:8px}.pill{border-radius:30px;font-size:12px;padding:5px 9px;background:#e8efea}
+  .pill.approved{background:#dcefe1;color:#215839}.pill.check{background:#fff0cd;color:#87550c}.pill.rejected{background:#fce5e5;color:#8f3030}
+  .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.actions button{flex:1;min-width:120px}
+  .actions .approve{background:#e2f2e7}.actions .verify{background:#fff2d6}.actions .reject{background:#fce6e6}
+  .status{font-size:14px;color:#526b60;padding:10px 0;min-height:24px}.error{color:#a12727}
+  .empty{color:#64776c;border:1px dashed #ccd8cf;background:white;padding:25px;border-radius:13px}
+  @media(max-width:470px){header{padding:18px}main{padding:12px}.actions button{min-width:90px}}
+  </style>
+</head>
+<body>
+<header><h1>Marianna · approvazioni</h1><p>Pannello amministratore · archivio di test</p></header>
+<main>
+<div class="notice"><strong>Ambiente di prova.</strong> Le decisioni modificano soltanto il foglio Google di test. Non gestisce pagamenti, spese o dati del conto Poste.</div>
+<div class="toolbar">
+<label>Mostra <select id="filter"><option value="all">Tutte</option><option value="In attesa">In attesa</option><option value="Da verificare">Da verificare</option><option value="Approvato">Approvate</option><option value="Rifiutato">Rifiutate</option></select></label>
+<button id="reload" type="button" class="primary">Aggiorna elenco</button>
+</div>
+<h2>Prestazioni registrate</h2>
+<p id="status" class="status" role="status" aria-live="polite">Caricamento…</p>
+<div id="items" class="list"></div>
+</main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s);
+let rows=[],busy=false;
+const escapeSafe=s=>String(s??'');
+const statuses={'In attesa':'','Da verificare':'check','Approvato':'approved','Rifiutato':'rejected'};
+function node(tag,cls,value){
+ const e=document.createElement(tag);if(cls)e.className=cls;
+ if(value!==undefined)e.textContent=escapeSafe(value);return e;
+}
+function setStatus(message,error=false){$('#status').textContent=message;$('#status').classList.toggle('error',error)}
+function render(){
+ const filter=$('#filter').value,list=$('#items');list.replaceChildren();
+ const filtered=rows.filter(x=>filter==='all'||x.status===filter);
+ if(!filtered.length){list.append(node('p','empty','Non ci sono prestazioni in questa categoria.'));return;}
+ filtered.forEach(p=>{
+ const card=node('article','card');
+ const top=node('div','top'),name=node('div','person',p.person);
+ const pill=node('span','pill '+(statuses[p.status]||''),p.status);
+ top.append(name,pill);
+ const details=node('div','meta',p.date+' · '+p.start+'–'+p.end+' · '+p.hours+' ore · '+p.activity);
+ card.append(top,details);
+ if(p.note)card.append(node('div','meta','Note: '+p.note));
+ if(p.paid==='Saldato')card.append(node('div','meta','Prestazione saldata: modifica bloccata'));
+ const buttons=node('div','actions');
+ [['Approvato','Approva','approve'],['Da verificare','Da verificare','verify'],['Rifiutato','Rifiuta','reject']].forEach(([value,label,cls])=>{
+  const b=node('button',cls,label);b.type='button';
+  b.disabled=busy||p.status===value||p.paid==='Saldato';
+  b.onclick=()=>changeState(p,value);buttons.append(b);
+ });
+ card.append(buttons);list.append(card);
+ });
+}
+function setBusy(next){busy=next;$('#reload').disabled=busy;$('#filter').disabled=busy;render()}
+function load(){
+ setBusy(true);setStatus('Caricamento delle prestazioni…');
+ google.script.run.withSuccessHandler(function(result){
+  rows=result.rows||[];setBusy(false);setStatus(rows.length+' prestazioni nell’archivio di prova.');render();
+ }).withFailureHandler(function(err){setBusy(false);setStatus('Errore: '+(err.message||err),true)}).getPrestazioniTest();
+}
+function changeState(p,next){
+ if(busy)return;
+ if(!confirm('Confermi lo stato «'+next+'» per '+p.person+' del '+p.date+'?'))return;
+ setBusy(true);setStatus('Salvataggio in corso…');
+ google.script.run.withSuccessHandler(function(){load();})
+ .withFailureHandler(function(err){setBusy(false);setStatus('Operazione non riuscita: '+(err.message||err),true)})
+ .aggiornaStatoTest(p.id,next);
+}
+$('#reload').addEventListener('click',load);$('#filter').addEventListener('change',render);
+load();
+</script>
+</body></html>
