@@ -266,7 +266,11 @@ function ecoShow(result){
  });
  if(combined.length>30)lines.append(node('p','','Altri movimenti non mostrati: '+(combined.length-30)));
  target.append(lines);
- if(ecoMode==='spesa')ecoShowForm('spesa');
+ if(ecoMode==='spesa' && $('#ecoCategoria')){
+  const select=$('#ecoCategoria'),previous=select.value;
+  select.replaceChildren();ecoCategories.forEach(function(c){select.add(new Option(c.name,c.id));});
+  if(ecoCategories.some(function(c){return c.id===previous;}))select.value=previous;
+ }
  $('#ecoStato').textContent='Riepilogo aggiornato.';
 }
 function ecoLoad(){
