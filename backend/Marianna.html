@@ -17,8 +17,9 @@ label{display:flex;flex-direction:column;gap:6px;margin:12px 0;font-size:14px}
 input,select,textarea,button{font:inherit;border:1px solid #c3d1c5;border-radius:10px;padding:11px;width:100%;background:#fff}
 button{cursor:pointer;background:#234e40;color:#fff;border-color:#234e40}
 button:disabled{opacity:.55;cursor:wait}
-nav{display:flex;gap:8px;margin:16px 0}
-nav button{width:auto;flex:1;background:#e4efe8;color:#234e40}
+nav{display:flex;gap:8px;margin:16px 0;flex-wrap:wrap}
+#turniLista .movement button{width:auto;margin:5px 6px 0 0;padding:8px 10px;font-size:13px}
+nav button{width:auto;flex:1 1 155px;background:#e4efe8;color:#234e40}
 nav button[aria-pressed="true"]{background:#234e40;color:white}
 .amount{font-size:30px;font-weight:750;margin:8px 0}
 .movement{border-top:1px solid #e3ebe5;padding:11px 0}
@@ -35,6 +36,8 @@ nav button[aria-pressed="true"]{background:#234e40;color:white}
 <nav aria-label="Sezioni">
 <button id="tabRiepilogo" type="button" aria-pressed="true">Le spese</button>
 <button id="tabInserisci" type="button" aria-pressed="false">Nuova spesa</button>
+<button id="tabTurni" type="button" aria-pressed="false">Turni</button>
+<button id="tabPagamenti" type="button" aria-pressed="false">Pagamenti</button>
 </nav>
 <section id="riepilogo" aria-labelledby="titoloRiepilogo">
 <div class="card">
@@ -63,6 +66,30 @@ nav button[aria-pressed="true"]{background:#234e40;color:white}
 <p id="esito" class="status" role="status"></p>
 </div>
 </section>
+<section id="turni" aria-labelledby="titoloTurni" hidden>
+<div class="card">
+<h2 id="titoloTurni">Turni di Sara e Sonia</h2>
+<p class="small">Puoi approvare, rifiutare o chiedere una verifica. I turni già saldati non si possono modificare.</p>
+<div class="grid"><label>Dal<input id="turniDal" type="date" value="2026-12-01"></label>
+<label>Al<input id="turniAl" type="date" value="2026-12-31"></label></div>
+<button id="aggiornaTurni" type="button">Aggiorna i turni</button>
+<p id="turniStato" class="status" role="status"></p><div id="turniLista"></div>
+</div>
+</section>
+<section id="pagamenti" aria-labelledby="titoloPagamenti" hidden>
+<div class="card">
+<h2 id="titoloPagamenti">Pagamento Sara e Sonia</h2>
+<p class="small">Puoi saldare soltanto i turni approvati e non ancora pagati. Il pagamento è registrato una sola volta come uscita.</p>
+<label>Assistente<select id="pagPersona"><option value="sara">Sara</option><option value="sonia">Sonia</option></select></label>
+<div class="grid"><label>Dal<input id="pagDal" type="date" value="2026-12-01"></label>
+<label>Al<input id="pagAl" type="date" value="2026-12-31"></label></div>
+<button id="calcolaPag" type="button">Calcola il dovuto</button>
+<div id="pagPreview"></div>
+<label>Pagato con<select id="pagFonte"><option value="Contanti">Contanti</option><option value="Poste">Conto Poste</option></select></label>
+<button id="confermaPag" type="button" disabled>Conferma pagamento di prova</button>
+<p id="pagStato" class="status" role="status"></p>
+</div>
+</section>
 </main>
 <script>
 'use strict';
@@ -70,10 +97,14 @@ const $=s=>document.querySelector(s),eur=c=>new Intl.NumberFormat('it-IT',{style
 const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=String(text);return e;};
 let saving=false,requestId=null;
 function tab(name){
- const sum=name==='riepilogo';
- $('#riepilogo').hidden=!sum;$('#inserisci').hidden=sum;
- $('#tabRiepilogo').setAttribute('aria-pressed',String(sum));
- $('#tabInserisci').setAttribute('aria-pressed',String(!sum));
+ ['riepilogo','inserisci','turni','pagamenti'].forEach(function(n){
+  $('#'+n).hidden=n!==name;
+ });
+ [['tabRiepilogo','riepilogo'],['tabInserisci','inserisci'],['tabTurni','turni'],['tabPagamenti','pagamenti']].forEach(function(pair){
+  $('#'+pair[0]).setAttribute('aria-pressed',String(pair[1]===name));
+ });
+ if(name==='turni')loadTurni();
+ if(name==='pagamenti')calcolaPag();
 }
 function load(){
  const from=$('#dal').value,to=$('#al').value;
@@ -120,6 +151,86 @@ $('#tabRiepilogo').addEventListener('click',()=>tab('riepilogo'));
 $('#tabInserisci').addEventListener('click',()=>tab('inserisci'));
 $('#aggiorna').addEventListener('click',load);
 $('#salva').addEventListener('click',save);
+
+let pagPreview=null,pagRequestId=null,pagSaving=false;
+function loadTurni(){
+ const from=$('#turniDal').value,to=$('#turniAl').value;
+ if(!from||!to||from>to){$('#turniStato').textContent='Periodo non valido.';return;}
+ $('#turniStato').textContent='Caricamento…';
+ google.script.run.withSuccessHandler(function(rows){
+  const el=$('#turniLista');el.replaceChildren();
+  rows.forEach(function(r){
+   const line=node('div','');line.className='movement';
+   const label=node('div',r.date+' · '+r.person+' · '+r.start+'–'+r.end+
+      ' · '+r.activity+' · '+r.status+(r.paid==='Saldato'?' · Saldato':''));
+   line.append(label);
+   if(r.paid!=='Saldato'&&!r.paymentId){
+    [['Approvato','Approva'],['Da verificare','Da verificare'],['Rifiutato','Rifiuta']].forEach(function(pair){
+     if(r.status===pair[0])return;
+     const b=node('button',pair[1]);b.type='button';
+     b.addEventListener('click',function(){
+      if(!confirm('Confermi il passaggio a «'+pair[0]+'» per il turno di '+r.person+'?'))return;
+      b.disabled=true;$('#turniStato').textContent='Salvataggio…';
+      google.script.run.withSuccessHandler(function(){
+       $('#turniStato').textContent='Turno aggiornato.';loadTurni();
+      }).withFailureHandler(function(e){
+       b.disabled=false;$('#turniStato').textContent='Errore: '+(e.message||e);
+      }).aggiornaTurnoMariannaTest(r.id,pair[0]);
+     });line.append(b);
+    });
+   }
+   el.append(line);
+  });
+  if(!rows.length)el.append(node('p','Nessun turno in questo periodo.'));
+  $('#turniStato').textContent='Turni aggiornati.';
+ }).withFailureHandler(function(e){$('#turniStato').textContent='Errore: '+(e.message||e);})
+ .prestazioniMariannaTest(from,to);
+}
+function calcolaPag(){
+ const person=$('#pagPersona').value,from=$('#pagDal').value,to=$('#pagAl').value;
+ pagPreview=null;pagRequestId=null;$('#confermaPag').disabled=true;
+ $('#pagPreview').replaceChildren();$('#pagStato').textContent='Calcolo in corso…';
+ google.script.run.withSuccessHandler(function(r){
+  pagPreview=r;
+  const wrap=$('#pagPreview');
+  wrap.append(node('p',r.person+' · '+r.items.length+' turni · '+r.totalHours+
+   ' ore · totale '+eur(r.totalCents)));
+  r.items.forEach(function(item){
+   const el=node('div',item.date+' · '+item.start+'–'+item.end+
+    ' · '+eur(item.cents));el.className='movement';wrap.append(el);
+  });
+  if(r.blocked.length)wrap.append(node('p','Attenzione: '+r.blocked.length+
+   ' turni non liquidabili; chiarirli prima di pagare.'));
+  $('#confermaPag').disabled=!(r.items.length&&!r.blocked.length&&r.totalCents>0);
+  $('#pagStato').textContent='Anteprima aggiornata. Non è stato registrato alcun pagamento.';
+ }).withFailureHandler(function(e){$('#pagStato').textContent='Errore: '+(e.message||e);})
+ .riepilogoPagamentiMariannaTest(person,from,to);
+}
+function confermaPag(){
+ if(pagSaving||!pagPreview)return;
+ const r=pagPreview,source=$('#pagFonte').value;
+ if(!confirm('Confermi di aver effettivamente pagato '+r.person+' '+eur(r.totalCents)+
+   ' con '+source+'? L’operazione è registrata nell’archivio di TEST.'))return;
+ const id=pagRequestId||('mpay-'+crypto.randomUUID());pagRequestId=id;
+ pagSaving=true;$('#confermaPag').disabled=true;$('#pagStato').textContent='Registrazione in corso…';
+ google.script.run.withSuccessHandler(function(result){
+  pagSaving=false;pagRequestId=null;pagPreview=null;
+  $('#pagStato').textContent=result.duplicate?'Pagamento già registrato.':
+   'Pagamento di prova registrato: '+eur(result.totalCents)+'.';
+  $('#pagPreview').replaceChildren();
+  loadTurni();calcolaPag();
+ }).withFailureHandler(function(e){
+  pagSaving=false;$('#confermaPag').disabled=false;
+  $('#pagStato').textContent='Operazione da verificare prima di riprovare: '+(e.message||e);
+ }).confermaPagamentoMariannaTest(id,r.personId,r.from,r.to,
+   r.items.map(function(x){return x.id;}),r.totalCents,source);
+}
+$('#tabTurni').addEventListener('click',()=>tab('turni'));
+$('#tabPagamenti').addEventListener('click',()=>tab('pagamenti'));
+$('#aggiornaTurni').addEventListener('click',loadTurni);
+$('#calcolaPag').addEventListener('click',calcolaPag);
+$('#confermaPag').addEventListener('click',confermaPag);
+
 $('#data').value=new Date().toLocaleDateString('sv-SE');
 load();
 </script>
