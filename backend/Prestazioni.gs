@@ -78,15 +78,15 @@ function doPost(event) {
       if (!sheet) return pageResult_(false, 'Archivio non disponibile.');
       const count = sheet.getLastRow();
       const existing = count > 1
-        ? sheet.getRange(2, 1, count - 1, 7).getDisplayValues()
+        ? sheet.getRange(2, 1, count - 1, 7).getValues()
         : [];
 
       // Schema attuale: C=data servizio, E=persona, F/G=orari.
       for (const row of existing) {
-        const oldDate = String(row[2] || '').trim();
+        const oldDate = dateValue_(row[2]);
         const oldPerson = String(row[4] || '').trim();
-        const oldStart = String(row[5] || '').trim();
-        const oldEnd = String(row[6] || '').trim();
+        const oldStart = timeValue_(row[5]);
+        const oldEnd = timeValue_(row[6]);
         if (oldPerson !== person || oldDate !== date) continue;
         if (!isValidClock_(oldStart) || !isValidClock_(oldEnd)) continue;
         if (minutes_(start) < minutes_(oldEnd) &&
@@ -125,6 +125,27 @@ function doPost(event) {
     console.error(error);
     return pageResult_(false, 'Non è stato possibile registrare la prestazione.');
   }
+}
+
+function dateValue_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, 'Europe/Rome', 'yyyy-MM-dd');
+  }
+  const s = String(value || '').trim();
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
+    const [day, month, year] = s.split('/');
+    return year + '-' + month + '-' + day;
+  }
+  return s;
+}
+
+function timeValue_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, 'Europe/Rome', 'HH:mm');
+  }
+  const s = String(value || '').trim();
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(s);
+  return match ? match[1].padStart(2, '0') + ':' + match[2] : s;
 }
 
 function minutes_(clock) {
