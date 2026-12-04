@@ -1,31 +1,38 @@
 # Marianna
 
-Applicazione web per il bilancio personale e la registrazione delle prestazioni lavorative.
+Gestionale per le prestazioni lavorative e il bilancio personale.
 
-## Stato
+## Stato attuale (versione di sviluppo)
 
-**Prototipo dimostrativo non operativo**: l'interfaccia in `index.html` utilizza soltanto dati temporanei nel browser. Nessun dato viene conservato, letto o scritto su Google Sheets. Non inserire dati reali o sensibili.
-
-## Funzioni presenti nell'anteprima
-
-- Dashboard con spese e prestazioni simulate.
-- Inserimento di prestazioni di Sara e Sonia con avvisi su turni già inseriti nella stessa data.
-- Simulazione delle decisioni «Approvato», «Da verificare», «Rifiutato».
-- Inserimento di spese e categorie, comprese «Tasse» e «Consulenze».
-- Interfaccia dimostrativa della pensione ricorrente e del saldo Poste.
-
-## Da implementare prima dell'utilizzo reale
-
-- Autenticazione dell'amministratore e di Marianna, con verifica dei ruoli lato server.
-- Modulo pubblico del personale separato dalle schermate riservate, protezioni antiabuso e verifica di identità adeguata al caso d'uso.
-- Backend privato Google Apps Script, test del collegamento fra GitHub Pages e il backend, gestione sicura degli accessi e dei limiti del servizio.
-- Persistenza in Google Sheets, log delle modifiche, validazione dei turni e approvazioni server-side.
-- Calcolo affidabile di tariffe, rimborsi, pagamenti, bilanci e saldo stimato, senza duplicare spese, prelievi o accrediti.
-- Importazione verificata dei dati del precedente registro, senza alterare l'originale.
-- Test con dati fittizi, verifica accessibilità da cellulare e separazione dei permessi.
+- `index.html`: **pagina pubblica** destinata alla registrazione delle prestazioni. Il modulo non invia ancora dati; il pulsante rimane disattivato finché non sarà configurato il backend.
+- `anteprima-amministratore.html`: dashboard **dimostrativa**, priva di dati reali. È pubblicamente visitabile: NON è un'area autenticata e non deve contenere alcuna informazione riservata.
+- `backend/Prestazioni.gs`: codice **non distribuito** per ricevere le prestazioni su Google Apps Script, con codice personale verificato lato server e blocco dei turni sovrapposti. La configurazione e i test sono ancora da effettuare.
 
 ## Sicurezza
 
-Il repository è pubblico: **non caricare** dati personali, importi reali, identificativi dei fogli privati, credenziali, chiavi o token. GitHub Pages non protegge di per sé le sezioni dell'interfaccia. I dati finanziari resteranno nel Google Sheets privato, e nessuna operazione riservata sarà considerata sicura senza autorizzazione server-side.
+Nessuna credenziale, codice personale, identificativo del foglio privato o dato finanziario reale va inserito nel repository GitHub pubblico.
 
-Nessun URL GitHub Pages deve essere considerato un servizio pronto all'uso finché non sarà stato configurato, pubblicato e collaudato.
+Il backend pubblico consente soltanto l'inserimento delle prestazioni. Approvazioni, cancellazioni, spese, bilanci, categorie e saldi **richiederanno un servizio separato autenticato con autorizzazioni verificate lato server**. Non basta nascondere le schermate nel browser.
+
+### Configurazione futura del backend pubblico
+
+Le seguenti proprietà andranno impostate nelle impostazioni riservate del progetto Apps Script (mai nel codice pubblico):
+
+- `SPREADSHEET_ID` — identificativo privato del nuovo archivio
+- `CODE_SALT` — segreto casuale lungo almeno 32 caratteri
+- `SARA_CODE_HASH` e `SONIA_CODE_HASH` — hash SHA-256 dei codici personali con il salt
+
+I codici devono essere generati in maniera casuale e comunicati privatamente. Non vanno inviati in chat né inseriti nei sorgenti. Gli invii non saranno attivati prima dei test su un archivio di prova.
+
+Il modulo pubblico sarà un tradizionale invio HTML a un URL di web app Apps Script verificato. Questo evita di aggirare le restrizioni CORS con tecniche insicure. I pulsanti riservati resteranno inattivi finché non sarà disponibile un'autenticazione verificabile.
+
+## Prossime attività
+
+1. Creare e configurare il progetto Apps Script associato al foglio nuovo, verificando la pubblicazione.
+2. Testare la ricezione di turni e il controllo anti-duplicato utilizzando dati fittizi.
+3. Definire e implementare l'autenticazione riservata, con permessi diversi fra amministratore e Marianna.
+4. Implementare le operazioni riservate, la liquidazione senza doppi conteggi e le dashboard.
+5. Importare lo storico del precedente foglio, previa verifica dei dati.
+6. Rifinire l'aspetto grafico in stile applicazione.
+
+**Non utilizzare il prototipo per registrazioni reali o per assumere decisioni sui saldi del conto.**
