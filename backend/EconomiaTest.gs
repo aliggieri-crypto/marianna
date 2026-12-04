@@ -52,12 +52,16 @@ function datiEconomiciTest(from, to) {
   };
 }
 
-function registraSpesaTest(id, date, categoryId, description, amount, notes) {
+function registraSpesaTest(id, date, categoryId, description, amount, notes, source) {
   const who = checkAdmin_();
   validaIdEconomico_(id);validaGiornoEconomico_(date);
   const desc = testoEconomico_(description, 180, true);
   const note = testoEconomico_(notes, 400, false);
   const cents = parseImportoEconomico_(amount, false);
+  // Compatibilità con eventuali vecchie chiamate senza fonte pagamento.
+  const sourceValue = source === undefined ? 'Non specificato' : String(source||'').trim();
+  if (['Poste','Contanti','Non specificato'].indexOf(sourceValue) === -1)
+    throw new Error('Fonte del pagamento non valida.');
   if (!desc) throw new Error('Indica la descrizione della spesa.');
   const lock=LockService.getScriptLock();
   if (!lock.tryLock(15000)) throw new Error('Archivio occupato: riprova.');
@@ -75,12 +79,14 @@ function registraSpesaTest(id, date, categoryId, description, amount, notes) {
       // Un tentativo ripetuto con il medesimo identificativo non crea doppioni.
       const same=giornoEconomico_(prev[2])===date && String(prev[3])===String(category[1]) &&
         String(prev[4])===desc && centesimiLettura_(prev[5])===cents &&
-        String(prev[7]||'')===note;
+        String(prev[7]||'')===note && String(prev[8]||'Non specificato')===sourceValue;
       if(!same) throw new Error('Identificativo già usato per dati differenti.');
       return {id:id,duplicate:true};
     }
+    if(sheet.getRange(1,9).getDisplayValue()!=='Fonte pagamento')
+      throw new Error('Manca la colonna Fonte pagamento: esegui configuraLiquiditaTest.');
     const now=new Date();
-    sheet.appendRow([id,now,date,String(category[1]),desc,cents/100,who,note]);
+    sheet.appendRow([id,now,date,String(category[1]),desc,cents/100,who,note,sourceValue]);
     book.getSheetByName(ECON_TEST.audit).appendRow([
       now,'REGISTRA_SPESA_TEST',who,'amministratore',id,desc+' · '+(cents/100).toFixed(2)+' euro'
     ]);
