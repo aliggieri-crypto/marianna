@@ -6,13 +6,11 @@
  */
 function doGet() {
   const who = String(Session.getActiveUser().getEmail() || '').trim().toLowerCase();
-  const expected = 'marianna.liggieri79@gmail.com';
-  const admin = 'a.liggieri@gmail.com';
-  const role = who === expected ? 'Marianna (identità verificata)' :
-    who === admin ? 'Amministratore (identità verificata)' :
-    who ? 'Account diverso: nessun accesso al gestionale' :
-      'Identità non disponibile: accesso negato';
-  const status = (who === expected || who === admin) ? 'Riconosciuto' : 'Non autorizzato';
+  // Nessuna email privata nel repository pubblico.
+  // Questa pagina verifica che Google esponga l'identità, non i permessi.
+  const role = who ? 'Identità Google disponibile' :
+    'Identità Google non disponibile';
+  const status = who ? 'Identità rilevata' : 'Identità non disponibile';
   const safe = function(s) {
     return String(s).replace(/[&<>"']/g, function(c) {
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
@@ -33,7 +31,7 @@ function doGet() {
     '<main><p>Questa pagina verifica soltanto l’identità: non legge dati del gestionale.</p>'+
     '<p class="status"><strong>'+safe(status)+'</strong></p>'+
     '<p>Account rilevato: <strong>'+safe(who || 'non disponibile')+'</strong></p>'+
-    '<p>Ruolo riconosciuto: <strong>'+safe(role)+'</strong></p>'+
+    '<p>Esito diagnostico: <strong>'+safe(role)+'</strong></p>'+
     '<p>Non inserire dati personali, codici o password in questa pagina.</p>'+
     '</main></body></html>'
   ).setTitle('Marianna · diagnostica accesso')
