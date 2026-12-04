@@ -1,0 +1,61 @@
+/**
+ * Marianna — portale identità di TEST, senza accesso diretto allo spreadsheet.
+ * Apps Script separato: Esegui come «Utente che accede all'app web».
+ * Non installare insieme a MariannaPortalTest.gs (vecchio prototipo),
+ * che contiene un proprio doGet e accesso diretto ai fogli.
+ *
+ * Proprietà riservate del progetto:
+ *  PORTAL_USER_EMAIL, BRIDGE_SECRET, BRIDGE_URL
+ * Non usare come esecutore «Me».
+ */
+function doGet(){
+  verificaIdentitaPonte_();
+  return HtmlService.createHtmlOutputFromFile('PonteMarianna')
+    .setTitle('Marianna · accesso personale TEST')
+    .addMetaTag('viewport','width=device-width, initial-scale=1');
+}
+function verificaIdentitaPonte_(){
+  const props=PropertiesService.getScriptProperties();
+  const expected=String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();
+  const current=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
+  if(!expected||!current||current!==expected)
+    throw new Error('Accesso non autorizzato: seleziona l’account Google di Marianna.');
+  return current;
+}
+function leggiDatiMariannaPonteTest(kind,from,to){
+  const email=verificaIdentitaPonte_();
+  const map={spese:'riepilogoSpese',turni:'turniDaVerificare'};
+  if(!Object.prototype.hasOwnProperty.call(map,kind))
+    throw new Error('Operazione non autorizzata.');
+  const valid=function(s){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;
+    const a=s.split('-').map(Number),d=new Date(Date.UTC(a[0],a[1]-1,a[2]));
+    return d.getUTCFullYear()===a[0]&&d.getUTCMonth()===a[1]-1&&d.getUTCDate()===a[2];
+  };
+  if(!valid(from)||!valid(to)||from>to)throw new Error('Periodo non valido.');
+  const props=PropertiesService.getScriptProperties();
+  const url=String(props.getProperty('BRIDGE_URL')||'').trim();
+  const secret=String(props.getProperty('BRIDGE_SECRET')||'');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
+     secret.length<64)throw new Error('Servizio privato non configurato.');
+  const timestamp=Date.now(),nonce=Utilities.getUuid(),action=map[kind];
+  const data={from:from,to:to};
+  const signed=String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+  const signature=Utilities.computeHmacSha256Signature(signed,secret).map(function(x){
+    return ('0'+(x&255).toString(16)).slice(-2);
+  }).join('');
+  const response=UrlFetchApp.fetch(url,{
+    method:'post',contentType:'application/json',muteHttpExceptions:true,
+    payload:JSON.stringify({version:1,email:email,action:action,data:data,
+      timestamp:timestamp,nonce:nonce,signature:signature}),
+    followRedirects:true
+  });
+  if(response.getResponseCode()!==200)
+    throw new Error('Il servizio dati non è raggiungibile.');
+  let obj;
+  try{obj=JSON.parse(response.getContentText())}
+  catch(e){throw new Error('Risposta del servizio dati non valida.')}
+  if(!obj||obj.ok!==true||obj.test!==true)
+    throw new Error('Accesso ai dati negato dal servizio privato.');
+  return obj.data;
+}
