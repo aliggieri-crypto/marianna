@@ -27,6 +27,22 @@ function doGet() {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
+/**
+ * Eseguire prima del deployment. Non modifica alcun dato.
+ */
+function verificaAdminTest() {
+  const who = checkAdmin_();
+  const sheet = getPrestazioniSheet_();
+  const book = sheet.getParent();
+  if (!book.getSheetByName(ADMIN_TEST.audit)) {
+    throw new Error('Manca la scheda Audit.');
+  }
+  console.log('Configurazione amministratore di TEST verificata.');
+  console.log('Accesso autorizzato per: ' + who);
+  console.log('Archivio: ' + book.getName());
+  console.log('Registrazioni presenti: ' + Math.max(0, sheet.getLastRow() - 1));
+}
+
 function getPrestazioniTest() {
   const who = checkAdmin_();
   const sheet = getPrestazioniSheet_();
