@@ -286,7 +286,16 @@
 'use strict';
 const $=s=>document.querySelector(s);
 let rows=[],busy=false;
-const escapeSafe=s=>String(s??'');
+const giorniIt=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
+function dataIt(iso){
+ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+ if(!m)return iso;
+ const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));
+ if(d.getUTCFullYear()!==+m[1]||d.getUTCMonth()!==+m[2]-1||d.getUTCDate()!==+m[3])return iso;
+ return giorniIt[d.getUTCDay()]+' '+m[3]+'-'+m[2]+'-'+m[1];
+}
+function testoDateIt(s){return String(s).replace(/\b\d{4}-\d{2}-\d{2}\b/g,dataIt);}
+const escapeSafe=s=>testoDateIt(s??'');
 const statuses={'In attesa':'','Da verificare':'check','Approvato':'approved','Rifiutato':'rejected'};
 function node(tag,cls,value){
  const e=document.createElement(tag);if(cls)e.className=cls;
