@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="it">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+:root{font:16px/1.5 system-ui,-apple-system,sans-serif;color:#203b30;background:#f4f7f4}
+*{box-sizing:border-box}body{margin:0}
+header{background:#234e40;color:#fff;padding:20px 24px}
+header h1{font-size:24px;margin:0}header p{margin:3px 0 0;font-size:13px;opacity:.8}
+main{max-width:920px;margin:auto;padding:20px}
+.notice{background:#fff0d4;border-radius:12px;padding:12px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.card{background:#fff;border:1px solid #dfe9e1;border-radius:16px;padding:18px}
+.card h2{margin:0 0 12px;font-size:21px}
+label{display:flex;flex-direction:column;gap:6px;margin:12px 0;font-size:14px}
+input,select,textarea,button{font:inherit;border:1px solid #c3d1c5;border-radius:10px;padding:11px;width:100%;background:#fff}
+button{cursor:pointer;background:#234e40;color:#fff;border-color:#234e40}
+button:disabled{opacity:.55;cursor:wait}
+nav{display:flex;gap:8px;margin:16px 0}
+nav button{width:auto;flex:1;background:#e4efe8;color:#234e40}
+nav button[aria-pressed="true"]{background:#234e40;color:white}
+.amount{font-size:30px;font-weight:750;margin:8px 0}
+.movement{border-top:1px solid #e3ebe5;padding:11px 0}
+.small{font-size:13px;color:#597166}
+.status{min-height:20px;font-size:14px;color:#526b60;margin:12px 0}
+[hidden]{display:none!important}
+@media(max-width:650px){main{padding:12px}.grid{grid-template-columns:1fr}header{padding:14px}header h1{font-size:20px}}
+</style>
+</head>
+<body>
+<header><h1>Marianna · area personale</h1><p>Ambiente di prova · funzioni limitate</p></header>
+<main>
+<div class="notice">Questa è una versione di prova. Registra soltanto spese inventate: non usare importi reali.</div>
+<nav aria-label="Sezioni">
+<button id="tabRiepilogo" type="button" aria-pressed="true">Le spese</button>
+<button id="tabInserisci" type="button" aria-pressed="false">Nuova spesa</button>
+</nav>
+<section id="riepilogo" aria-labelledby="titoloRiepilogo">
+<div class="card">
+<h2 id="titoloRiepilogo">Riepilogo spese</h2>
+<div class="grid">
+<label>Dal<input id="dal" type="date" value="2026-12-01"></label>
+<label>Al<input id="al" type="date" value="2026-12-31"></label>
+</div>
+<button id="aggiorna" type="button">Aggiorna</button>
+<div id="totale" class="amount">—</div>
+<p class="small">Spese registrate nel periodo selezionato</p>
+<p id="stato" role="status" class="status"></p>
+<div id="movimenti"></div>
+</div>
+</section>
+<section id="inserisci" aria-labelledby="titoloSpesa" hidden>
+<div class="card">
+<h2 id="titoloSpesa">Registra una spesa</h2>
+<label>Data<input id="data" type="date" required></label>
+<label>Categoria<select id="categoria" required></select></label>
+<label>Descrizione<input id="descrizione" type="text" maxlength="180" required></label>
+<label>Importo in euro<input id="importo" type="text" inputmode="decimal" placeholder="Es. 25,50" required></label>
+<label>Pagato con<select id="fonte"><option value="Non specificato">Non specificato</option><option value="Contanti">Contanti</option><option value="Poste">Conto Poste</option></select></label>
+<label>Note (facoltative)<textarea id="note" maxlength="400"></textarea></label>
+<button id="salva" type="button">Registra spesa di prova</button>
+<p id="esito" class="status" role="status"></p>
+</div>
+</section>
+</main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),eur=c=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(c/100);
+const node=(tag,text)=>{const e=document.createElement(tag);e.textContent=String(text);return e;};
+let saving=false,requestId=null;
+function tab(name){
+ const sum=name==='riepilogo';
+ $('#riepilogo').hidden=!sum;$('#inserisci').hidden=sum;
+ $('#tabRiepilogo').setAttribute('aria-pressed',String(sum));
+ $('#tabInserisci').setAttribute('aria-pressed',String(!sum));
+}
+function load(){
+ const from=$('#dal').value,to=$('#al').value;
+ if(!from||!to||from>to){$('#stato').textContent='Periodo non valido.';return;}
+ $('#stato').textContent='Caricamento…';
+ google.script.run.withSuccessHandler(function(r){
+  if(r.role!=='marianna'){ $('#stato').textContent='Ruolo non autorizzato.';return;}
+  $('#totale').textContent=eur(r.expenseCents);
+  const el=$('#movimenti');el.replaceChildren();
+  r.expenses.forEach(function(p){
+   const line=node('div',p.date+' · '+p.category+' · '+p.description+' · '+eur(p.cents)+' · '+p.source);
+   line.className='movement';el.append(line);
+  });
+  if(!r.expenses.length)el.append(node('p','Nessuna spesa nel periodo.'));
+  if(r.extraExpenses)el.append(node('p','Altre spese non visualizzate: '+r.extraExpenses));
+  const select=$('#categoria'),before=select.value;
+  select.replaceChildren();
+  r.categories.forEach(function(c){select.add(new Option(c.name,c.id));});
+  if(r.categories.some(function(c){return c.id===before}))select.value=before;
+  $('#stato').textContent='Riepilogo aggiornato.';
+ }).withFailureHandler(function(e){
+  $('#stato').textContent='Errore: '+(e.message||e);
+ }).getPortaleMariannaTest(from,to);
+}
+function save(){
+ if(saving)return;
+ const date=$('#data').value,cat=$('#categoria').value,desc=$('#descrizione').value.trim();
+ const amount=$('#importo').value.trim(),source=$('#fonte').value,note=$('#note').value;
+ if(!date||!cat||!desc||!amount){$('#esito').textContent='Completa i campi richiesti.';return;}
+ const id=requestId||('mexp-'+crypto.randomUUID());requestId=id;
+ if(!confirm('Registrare una spesa DI PROVA di '+amount+' €?'))return;
+ saving=true;$('#salva').disabled=true;$('#esito').textContent='Salvataggio…';
+ google.script.run.withSuccessHandler(function(r){
+  saving=false;$('#salva').disabled=false;requestId=null;
+  $('#descrizione').value='';$('#importo').value='';$('#note').value='';
+  $('#esito').textContent=r.duplicate?'Spesa già registrata: nessun duplicato.':'Spesa di prova salvata.';
+  load();
+ }).withFailureHandler(function(e){
+  saving=false;$('#salva').disabled=false;
+  $('#esito').textContent='Operazione da verificare: '+(e.message||e);
+ }).salvaSpesaMariannaTest(id,date,cat,desc,amount,source,note);
+}
+$('#tabRiepilogo').addEventListener('click',()=>tab('riepilogo'));
+$('#tabInserisci').addEventListener('click',()=>tab('inserisci'));
+$('#aggiorna').addEventListener('click',load);
+$('#salva').addEventListener('click',save);
+$('#data').value=new Date().toLocaleDateString('sv-SE');
+load();
+</script>
+</body></html>
