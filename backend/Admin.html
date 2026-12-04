@@ -41,6 +41,14 @@
   .eco-stats strong{display:block;font-size:20px;margin-top:5px}
   .eco-caution{font-size:13px;color:#735012;background:#fff2d6;padding:12px;border-radius:10px}
   @media(max-width:680px){.eco-form,.eco-stats{grid-template-columns:1fr}}
+
+  .q-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+  .q-stat{padding:15px;background:#f3f7f3;border:1px solid #e0e9e1;border-radius:12px}
+  .q-stat strong{font-size:21px;display:block;padding-top:5px}
+  .q-stat small{color:#607569}.q-flows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+  .q-item{background:#fff;border:1px solid #e0e9e1;border-radius:9px;padding:12px}
+  .q-item strong{display:block;font-size:18px}
+  @media(max-width:700px){.q-stats,.q-flows{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
@@ -94,6 +102,21 @@
 <button type="button" class="primary" id="ecoSalva">Registra operazione di test</button>
 <p class="status" id="ecoEsito" role="status" aria-live="polite"></p>
 <p class="eco-caution">Un prelievo di contanti dal conto non è una spesa in sé: registra le spese effettive una sola volta. Le pensioni previste non sono entrate ricevute. Gli importi degli arretrati sono compresi nel totale accreditato, non aggiunti una seconda volta. Il saldo Poste è quello rilevato manualmente e non viene ricavato da questi movimenti.</p>
+</div>
+</section>
+
+
+<section class="eco-section" id="quadro" aria-labelledby="quadroTitolo">
+<h2 id="quadroTitolo">Quadro economico di Marianna</h2>
+<p class="status">Situazione di prova: previsioni, movimenti registrati e saldo Poste rilevato sono dati distinti.</p>
+<div class="card">
+<div class="eco-form">
+<label>Dal<input id="quadroDal" type="date" value="2026-10-01"></label>
+<label>Al<input id="quadroAl" type="date" value="2026-12-31"></label>
+</div>
+<button type="button" class="primary" id="quadroAggiorna">Aggiorna quadro economico</button>
+<p id="quadroStato" class="status" role="status" aria-live="polite"></p>
+<div id="quadroRisultato"></div>
 </div>
 </section>
 
@@ -434,6 +457,57 @@ $('#penNuovaTab').addEventListener('click',()=>penTabs('nuova'));
 $('#penVariaTab').addEventListener('click',()=>penTabs('varia'));
 $('#penSalva').addEventListener('click',penSave);
 penTabs('nuova');penLoad();
+
+function quadroBox(label,cents,subtitle){
+ const el=node('div','q-stat');
+ el.append(node('span','',label),node('strong','',cents===null?'Non rilevato':eur(cents)));
+ if(subtitle)el.append(node('small','',subtitle));
+ return el;
+}
+function quadroRender(data){
+ const output=$('#quadroRisultato');output.replaceChildren();
+ const summary=node('div','q-stats');
+ summary.append(
+  quadroBox('Pensioni previste',data.pensioniPrevisteCents,'Non sono accrediti verificati'),
+  quadroBox('Risultato dei movimenti registrati',data.netRecordedCents,'Entrate ricevute meno uscite registrate'),
+  quadroBox('Ultimo saldo Poste rilevato',data.poste?data.poste.cents:null,
+   data.poste?'Rilevato il '+data.poste.date+(data.posteBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione')
+ );
+ output.append(summary);
+ const flow=node('div','q-flows');
+ [
+  ['Entrate effettivamente registrate',data.incomeCents],
+  ['Spese registrate',data.expenseCents],
+  ['Compensi al personale già saldati',data.paidCents],
+  ['Totale uscite registrate',data.outgoingCents]
+ ].forEach(function(pair){
+  const el=node('div','q-item');
+  el.append(node('div','',pair[0]),node('strong','',eur(pair[1])));
+  flow.append(el);
+ });
+ output.append(flow);
+ output.append(node('div','eco-caution',data.note));
+ (data.warnings||[]).forEach(function(w){output.append(node('div','warning',w))});
+ const history=node('div','summary');
+ history.append(node('h3','','Movimenti del periodo (ultimi 100)'));
+ if(!data.movimenti.length)history.append(node('p','','Nessun movimento registrato nel periodo.'));
+ data.movimenti.forEach(function(m){
+  history.append(node('div','line',m.date+' · '+m.title+' · '+eur(m.cents)));
+ });
+ if(data.otherMovements)history.append(node('p','','Altri movimenti non mostrati: '+data.otherMovements));
+ output.append(history);
+ $('#quadroStato').textContent='Quadro aggiornato. Nessuna modifica ai dati.';
+}
+function quadroLoad(){
+ const from=$('#quadroDal').value,to=$('#quadroAl').value;
+ if(!from||!to||from>to){$('#quadroStato').textContent='Periodo non valido.';return;}
+ $('#quadroStato').textContent='Elaborazione del quadro economico…';
+ google.script.run.withSuccessHandler(quadroRender).withFailureHandler(function(e){
+  $('#quadroStato').textContent='Errore: '+(e.message||e);
+ }).quadroEconomicoTest(from,to);
+}
+$('#quadroAggiorna').addEventListener('click',quadroLoad);
+quadroLoad();
 
 load();
 </script>
