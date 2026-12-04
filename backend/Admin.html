@@ -29,12 +29,24 @@
   .summary strong{font-size:22px;display:block;margin:6px 0}.summary .line{padding:7px 0;border-bottom:1px solid #e1ece3;font-size:14px}
   .warning{background:#fff0d4;padding:12px;border-radius:10px;color:#774907;margin:12px 0}
   @media(max-width:680px){.settlement-form{grid-template-columns:1fr}}
+
+  .eco-section{margin-top:30px}.eco-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+  .eco-tabs button[aria-pressed="true"]{background:#234e40;color:#fff}
+  .eco-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+  .eco-form label{display:flex;flex-direction:column;gap:6px;font-size:14px;color:#365849}
+  .eco-form input,.eco-form select,.eco-form textarea{padding:10px;font:inherit;width:100%;border:1px solid #c3d1c5;border-radius:10px;background:white}
+  .eco-form .full{grid-column:1/-1}.eco-result{margin:12px 0}
+  .eco-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+  .eco-stats>div{background:#f2f7f3;border-radius:11px;padding:12px}
+  .eco-stats strong{display:block;font-size:20px;margin-top:5px}
+  .eco-caution{font-size:13px;color:#735012;background:#fff2d6;padding:12px;border-radius:10px}
+  @media(max-width:680px){.eco-form,.eco-stats{grid-template-columns:1fr}}
   </style>
 </head>
 <body>
 <header><h1>Marianna · approvazioni</h1><p>Pannello amministratore · archivio di test</p></header>
 <main>
-<div class="notice"><strong>Ambiente di prova.</strong> Le decisioni modificano soltanto il foglio Google di test. Non gestisce pagamenti, spese o dati del conto Poste.</div>
+<div class="notice"><strong>Ambiente di prova.</strong> Tutte le operazioni modificano soltanto il foglio Google di test. I saldi Poste sono rilevazioni manuali, non trasferimenti bancari.</div>
 <div class="toolbar">
 <label>Mostra <select id="filter"><option value="all">Tutte</option><option value="In attesa">In attesa</option><option value="Da verificare">Da verificare</option><option value="Approvato">Approvate</option><option value="Rifiutato">Rifiutate</option></select></label>
 <button id="reload" type="button" class="primary">Aggiorna elenco</button>
@@ -56,6 +68,32 @@
 <p id="saldoStatus" class="status" aria-live="polite"></p>
 <div id="saldoRisultato"></div>
 <button type="button" id="saldoConferma" class="primary" hidden>Conferma pagamento di test</button>
+</div>
+</section>
+
+<section class="eco-section" aria-labelledby="economiaTitolo">
+<h2 id="economiaTitolo">Spese, entrate e conto Poste</h2>
+<p class="status">Archivio economico di prova. Registra soltanto operazioni fittizie fino alla messa in produzione.</p>
+<div class="card">
+<div class="eco-form">
+<label>Dal<input id="ecoDal" type="date" value="2026-12-01"></label>
+<label>Al<input id="ecoAl" type="date" value="2026-12-31"></label>
+</div>
+<button type="button" class="primary" id="ecoAggiorna">Aggiorna riepilogo</button>
+<p id="ecoStato" class="status" role="status" aria-live="polite"></p>
+<div id="ecoRiepilogo"></div>
+</div>
+<div class="card" style="margin-top:14px">
+<h3>Nuova registrazione</h3>
+<div class="eco-tabs" role="group" aria-label="Tipo di operazione">
+<button type="button" id="ecoTabSpesa" aria-pressed="true">Spesa</button>
+<button type="button" id="ecoTabEntrata" aria-pressed="false">Entrata ricevuta</button>
+<button type="button" id="ecoTabPoste" aria-pressed="false">Saldo Poste rilevato</button>
+</div>
+<div class="eco-form" id="ecoCampi"></div>
+<button type="button" class="primary" id="ecoSalva">Registra operazione di test</button>
+<p class="status" id="ecoEsito" role="status" aria-live="polite"></p>
+<p class="eco-caution">Un prelievo di contanti dal conto non è una spesa in sé: registra le spese effettive una sola volta. Le pensioni previste non sono entrate ricevute. Gli importi degli arretrati sono compresi nel totale accreditato, non aggiunti una seconda volta. Il saldo Poste è quello rilevato manualmente e non viene ricavato da questi movimenti.</p>
 </div>
 </section>
 </main>
@@ -171,6 +209,112 @@ $('#saldoConferma').addEventListener('click',confermaSaldo);
 });
 $('#saldoDal').value='2026-12-01';$('#saldoAl').value='2026-12-31';
 preparaPersone();
+
+let ecoMode='spesa',ecoSaving=false,ecoRequestId=null,ecoCategories=[];
+const ecoField=(title,id,type,options,full=false)=>{
+ const label=node('label',full?'full':'',title),el=type==='select'?node('select'):type==='textarea'?node('textarea'):node('input');
+ el.id=id;if(type!=='select'&&type!=='textarea')el.type=type;
+ if(options)options.forEach(function(o){el.add(new Option(o.name,o.id))});
+ label.append(el);return label;
+};
+function ecoShowForm(mode){
+ ecoMode=mode;ecoRequestId=null;
+ ['spesa','entrata','poste'].forEach(function(k){
+  $('#ecoTab'+k[0].toUpperCase()+k.slice(1)).setAttribute('aria-pressed',String(k===mode));
+ });
+ const area=$('#ecoCampi');area.replaceChildren();
+ area.append(ecoField('Data','ecoData','date'));
+ if(mode==='spesa'){
+  area.append(ecoField('Categoria','ecoCategoria','select',ecoCategories));
+  area.append(ecoField('Descrizione','ecoDescrizione','text',null,true));
+  area.append(ecoField('Importo (€)','ecoImporto','text'));
+ }else if(mode==='entrata'){
+  area.append(ecoField('Tipologia (es. pensione)','ecoTipologia','text'));
+  area.append(ecoField('Importo ricevuto (€)','ecoImporto','text'));
+  area.append(ecoField('Periodo di riferimento (facoltativo)','ecoPeriodo','text'));
+  area.append(ecoField('Di cui arretrati (€; facoltativo)','ecoArretrati','text'));
+ }else{
+  area.append(ecoField('Saldo Poste effettivo (€)','ecoImporto','text',null,true));
+ }
+ area.append(ecoField('Note (facoltative)','ecoNote','textarea',null,true));
+ $('#ecoData').value=new Date().toLocaleDateString('sv-SE');
+ $('#ecoEsito').textContent='';
+}
+function ecoShow(result){
+ ecoCategories=result.categories||[];
+ const target=$('#ecoRiepilogo');target.replaceChildren();
+ const stats=node('div','eco-stats');
+ [['Entrate ricevute',result.incomeCents],['Spese registrate',result.expenseCents]].forEach(function(pair){
+  const b=node('div');b.append(node('span','',pair[0]),node('strong','',eur(pair[1])));stats.append(b);
+ });
+ const last=node('div');
+ last.append(node('span','','Ultimo saldo Poste rilevato'));
+ last.append(node('strong','',result.lastPoste?eur(result.lastPoste.cents):'Non registrato'));
+ if(result.lastPoste)last.append(node('div','meta','Al '+result.lastPoste.date));
+ stats.append(last);target.append(stats);
+ const x=node('div','eco-caution','Entrate e spese sono registrazioni distinte. Questo riepilogo non è un estratto conto e non considera automaticamente pagamenti al personale o prelievi: non sommare le uscite due volte.');
+ target.append(x);
+ const lines=node('div','summary');
+ lines.append(node('h3','','Movimenti del periodo'));
+ const combined=[
+  ...result.expenses.map(p=>({date:p.date,label:'Spesa · '+p.category+' · '+p.description,cents:-p.cents})),
+  ...result.income.map(p=>({date:p.date,label:'Entrata · '+p.kind,cents:p.cents}))
+ ].sort((a,b)=>b.date.localeCompare(a.date));
+ if(!combined.length)lines.append(node('p','','Nessun movimento nel periodo.'));
+ combined.slice(0,30).forEach(function(p){
+  lines.append(node('div','line',p.date+' · '+p.label+' · '+eur(p.cents)));
+ });
+ if(combined.length>30)lines.append(node('p','','Altri movimenti non mostrati: '+(combined.length-30)));
+ target.append(lines);
+ if(ecoMode==='spesa')ecoShowForm('spesa');
+ $('#ecoStato').textContent='Riepilogo aggiornato.';
+}
+function ecoLoad(){
+ const dal=$('#ecoDal').value,al=$('#ecoAl').value;
+ if(!dal||!al||dal>al){$('#ecoStato').textContent='Indica un periodo valido.';return;}
+ $('#ecoStato').textContent='Caricamento…';
+ google.script.run.withSuccessHandler(ecoShow)
+ .withFailureHandler(function(e){$('#ecoStato').textContent='Errore: '+(e.message||e);})
+ .datiEconomiciTest(dal,al);
+}
+function ecoSave(){
+ if(ecoSaving)return;
+ const day=$('#ecoData').value, amount=$('#ecoImporto').value;
+ if(!day||!amount.trim()){$('#ecoEsito').textContent='Indica data e importo.';return;}
+ const id=ecoRequestId||('eco-'+crypto.randomUUID());ecoRequestId=id;
+ const notes=$('#ecoNote').value;
+ let method,args;
+ if(ecoMode==='spesa'){
+  method='registraSpesaTest';
+  args=[id,day,$('#ecoCategoria').value,$('#ecoDescrizione').value,amount,notes];
+ }else if(ecoMode==='entrata'){
+  method='registraEntrataTest';
+  args=[id,day,$('#ecoTipologia').value,amount,$('#ecoPeriodo').value,$('#ecoArretrati').value,notes];
+ }else{
+  method='registraSaldoPosteTest';args=[id,day,amount,notes];
+ }
+ if(!confirm('Confermi la registrazione fittizia di '+amount+' € nel solo archivio TEST?'))return;
+ ecoSaving=true;$('#ecoSalva').disabled=true;$('#ecoEsito').textContent='Salvataggio in corso…';
+ const service=google.script.run.withSuccessHandler(function(result){
+  ecoSaving=false;$('#ecoSalva').disabled=false;
+  ecoRequestId=null;ecoShowForm(ecoMode);
+  $('#ecoEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Registrazione di prova salvata.';
+  ecoLoad();
+ }).withFailureHandler(function(e){
+  ecoSaving=false;$('#ecoSalva').disabled=false;
+  $('#ecoEsito').textContent='Operazione non confermata: '+(e.message||e)+'. Non reinserire senza controllare.';
+ });
+ if(method==='registraSpesaTest')service.registraSpesaTest(...args);
+ else if(method==='registraEntrataTest')service.registraEntrataTest(...args);
+ else service.registraSaldoPosteTest(...args);
+}
+$('#ecoAggiorna').addEventListener('click',ecoLoad);
+$('#ecoSalva').addEventListener('click',ecoSave);
+$('#ecoTabSpesa').addEventListener('click',()=>ecoShowForm('spesa'));
+$('#ecoTabEntrata').addEventListener('click',()=>ecoShowForm('entrata'));
+$('#ecoTabPoste').addEventListener('click',()=>ecoShowForm('poste'));
+ecoShowForm('spesa');
+ecoLoad();
 
 load();
 </script>
