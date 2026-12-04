@@ -60,6 +60,49 @@ body[data-preview="phone"] .grid{grid-template-columns:1fr}
 body[data-preview="phone"] .app-header{position:relative}body[data-preview="phone"] .app-header h1{font-size:16px}
 body[data-preview="phone"] .app-header p{display:none}
 body[data-preview="phone"] .preview-label{font-size:0}
+
+/* Design system giallorosso coerente con il pannello amministratore. */
+:root{--roma:#8e1f2f;--roma-dark:#54121e;--oro:#f0bc42;--oro-soft:#fff1c8;--cream:#fcfaf5;--ink:#322a2b;--muted:#756e69;--line:#eadfd8;--shadow:0 12px 34px rgba(80,24,31,.07);font:15px/1.53 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--cream)}
+body{background:radial-gradient(ellipse at 98% -22%,#fbecc7 0,transparent 46%),var(--cream)}
+.app-header{background:linear-gradient(112deg,#631422,#8e1f2f);box-shadow:0 5px 25px #39101b20;border-bottom:3px solid var(--oro)}
+.app-header h1{font-weight:750;letter-spacing:-.7px}
+.menu-toggle{border-color:#d09f87;color:#fff}
+.side{background:linear-gradient(#fff,#fdfbf8);border-right:1px solid var(--line)}
+.side-title{color:var(--roma)}.side nav button{border-radius:13px;font-size:14px;color:#675358;transition:background .15s,transform .15s}
+.side nav button:hover{background:#fbf0e2;transform:translateX(2px)}
+.side nav button[aria-pressed="true"]{background:#fceacc;color:var(--roma-dark);box-shadow:inset 4px 0 var(--roma)}
+main{padding-top:27px}
+.card{background:#fff;border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:22px}
+.card h2{font-size:clamp(22px,2.4vw,30px);letter-spacing:-.8px;line-height:1.2}
+.card h3{margin:0 0 6px;font-size:16px}
+.amount{font-size:clamp(26px,3vw,36px);color:var(--roma);font-weight:800;letter-spacing:-.7px}
+button{border-radius:12px;background:var(--roma);border-color:var(--roma);color:#fff;font-weight:650;min-height:44px}
+button:hover:not(:disabled){filter:brightness(.96)}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #dfa739;outline-offset:2px}
+#aggiorna,#calcolaPag,#aggiornaTurni{background:var(--roma)}
+#turniLista .movement button{background:#fff9ed;color:var(--roma);border:1px solid #efd6ab;font-weight:650}
+#turniLista .movement button:hover{background:#fceacc}
+input,select,textarea{border-color:#d8cbc6;background:#fff}
+.movement{border-top:1px solid #eee5de;padding:13px 0}
+.notice{background:#fff4d6;color:#64471c;border:1px solid #efdca5;border-radius:15px}
+.small,.status{color:var(--muted)}
+.bank-chart{display:grid;grid-template-columns:1.2fr 1fr;gap:14px;margin:20px 0}
+.bank-panel{background:#fffaf6;border:1px solid var(--line);border-radius:17px;padding:17px;min-width:0}
+.bank-bar-list{display:grid;gap:12px;margin:14px 0}
+.bank-bar-row{display:grid;grid-template-columns:minmax(0,100px) 1fr auto;gap:9px;align-items:center;font-size:12px}
+.bank-track{height:11px;background:#f0e6dd;border-radius:30px;overflow:hidden}
+.bank-fill{height:100%;border-radius:30px;background:var(--roma)}
+.bank-bar-row:nth-child(even) .bank-fill{background:var(--oro)}
+.bank-donut-wrap{display:flex;align-items:center;justify-content:center;gap:15px;flex-wrap:wrap}
+.bank-donut{height:140px;width:140px;position:relative;display:grid;place-items:center;border-radius:50%;background:#eee5df}
+.bank-donut:before{content:"";position:absolute;inset:23px;background:#fffaf6;border-radius:50%}
+.bank-donut span{position:relative;z-index:1;font-size:16px;font-weight:800;color:var(--roma)}
+.bank-legend{display:grid;gap:7px;font-size:12px}
+.bank-legend-item{display:flex;align-items:center;gap:7px}
+.bank-swatch{height:10px;width:10px;display:inline-block;border-radius:3px}
+.bank-note{font-size:12px;color:var(--muted);margin:10px 0 0}
+@media(max-width:780px){.bank-chart{grid-template-columns:1fr}}
+@media(max-width:480px){.card{padding:14px}.bank-bar-row{grid-template-columns:1fr auto}.bank-track{grid-column:1/-1;grid-row:2}.bank-donut{width:125px;height:125px}}
 </style>
 </head>
 <body>
@@ -87,6 +130,7 @@ body[data-preview="phone"] .preview-label{font-size:0}
 <button id="aggiorna" type="button">Aggiorna</button>
 <div id="totale" class="amount">—</div>
 <p class="small">Spese registrate nel periodo selezionato</p>
+<div id="speseGrafici" class="bank-chart" aria-label="Grafici delle spese"></div>
 <p id="stato" role="status" class="status"></p>
 <div id="movimenti"></div>
 </div>
@@ -178,7 +222,53 @@ function load(){
  $('#stato').textContent='Caricamento…';
  google.script.run.withSuccessHandler(function(r){
   if(r.role!=='marianna'){ $('#stato').textContent='Ruolo non autorizzato.';return;}
+
   $('#totale').textContent=eur(r.expenseCents);
+  const charts=$('#speseGrafici');charts.replaceChildren();
+  const totals=new Map();
+  r.expenses.forEach(function(e){totals.set(e.category,(totals.get(e.category)||0)+e.cents);});
+  const entries=[...totals.entries()].sort(function(a,b){return b[1]-a[1];}).slice(0,8);
+  const barCard=document.createElement('div');barCard.className='bank-panel';
+  barCard.append(node('h3','Spese per categoria'));
+  const barList=document.createElement('div');barList.className='bank-bar-list';
+  const max=Math.max(1,...entries.map(function(e){return e[1]}));
+  entries.forEach(function(e){
+   const line=document.createElement('div');line.className='bank-bar-row';
+   line.append(node('span',e[0]));
+   const track=document.createElement('div');track.className='bank-track';
+   const fill=document.createElement('div');fill.className='bank-fill';
+   fill.style.width=(e[1]/max*100)+'%';track.append(fill);
+   line.append(track,node('strong',eur(e[1])));barList.append(line);
+  });
+  if(!entries.length)barList.append(node('p','Nessuna spesa nel periodo.'));
+  barCard.append(barList);charts.append(barCard);
+  const donutCard=document.createElement('div');donutCard.className='bank-panel';
+  donutCard.append(node('h3','Ripartizione delle spese'));
+  const donutWrap=document.createElement('div');donutWrap.className='bank-donut-wrap';
+  const donut=document.createElement('div');donut.className='bank-donut';
+  const palette=['#8e1f2f','#f0bc42','#ba6b58','#9d828a','#d89b7b','#c4a372','#786066','#e6cb99'];
+  const top=entries.slice(0,5),sum=entries.reduce(function(a,b){return a+b[1]},0);
+  let stop=0;const segments=[];
+  top.forEach(function(e,i){
+    const end=stop+(sum?e[1]/sum*100:0);
+    segments.push(palette[i]+' '+stop+'% '+end+'%');stop=end;
+  });
+  if(stop<100&&sum)segments.push('#eadfd8 '+stop+'% 100%');
+  donut.style.background=sum?'conic-gradient('+segments.join(',')+')':'#eee5df';
+  donut.setAttribute('role','img');
+  donut.setAttribute('aria-label','Ripartizione delle spese per categoria');
+  donut.append(node('span',sum?eur(sum):'—'));
+  donutWrap.append(donut);
+  const legend=document.createElement('div');legend.className='bank-legend';
+  top.forEach(function(e,i){
+    const item=document.createElement('div');item.className='bank-legend-item';
+    const sw=document.createElement('span');sw.className='bank-swatch';sw.style.background=palette[i];
+    item.append(sw,node('span',e[0]));legend.append(item);
+  });
+  donutWrap.append(legend);donutCard.append(donutWrap);
+  donutCard.append(node('p','Il grafico rappresenta le spese caricate, non le prestazioni o i pagamenti del personale.'));
+  charts.append(donutCard);
+
   const el=$('#movimenti');el.replaceChildren();
   r.expenses.forEach(function(p){
    const line=node('div',p.date+' · '+p.category+' · '+p.description+' · '+eur(p.cents)+' · '+p.source);
