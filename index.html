@@ -30,16 +30,16 @@ button,.button-link{display:inline-flex;align-items:center;justify-content:cente
 <div class="status" role="status"><strong>Versione di preparazione.</strong> Gli invii non sono ancora attivi. Non inserire dati personali reali: stiamo completando il collegamento protetto a Google Sheets.</div>
 <div class="layout">
 <section class="card" aria-labelledby="titolo-prestazioni"><div class="symbol" aria-hidden="true">◷</div><h2 id="titolo-prestazioni">Registra una prestazione lavorativa</h2><p class="muted">Per Sara, Sonia e le altre persone incaricate. Non serve creare un account.</p>
-<form id="workForm"><div class="field-grid">
+<form id="workForm" method="POST" target="_blank" accept-charset="UTF-8"><input type="text" name="website" value="" autocomplete="off" tabindex="-1" aria-hidden="true" style="position:absolute;left:-10000px;opacity:0" ><div class="field-grid">
 <label>Persona incaricata<select name="persona" required><option value="">Seleziona</option><option>Sara</option><option>Sonia</option></select></label>
 <label>Data della prestazione<input type="date" name="data" required></label>
 <label>Ingresso<input type="time" name="ingresso" required></label>
 <label>Uscita<input type="time" name="uscita" required></label>
 <label>Attività<select name="attivita" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
-<label>Codice personale<input type="password" name="codice" autocomplete="off" placeholder="Sarà comunicato in seguito" disabled></label>
+<label>Codice personale<input id="workerCode" type="password" name="codice" autocomplete="off" minlength="16" maxlength="200" required placeholder="Il tuo codice personale" disabled></label>
 </div><label style="margin-top:14px">Note facoltative<input name="note" maxlength="160" placeholder="Eventuali osservazioni"></label>
-<button class="primary wide muted-button" type="submit" disabled aria-disabled="true">Invia prestazione · non ancora attivo</button>
-<p class="mini">Quando il modulo sarà collegato, ogni prestazione verrà inviata in attesa di approvazione. Nessun compenso sarà automaticamente autorizzato.</p>
+<button class="primary wide muted-button" id="submitWork" type="submit" disabled aria-disabled="true">Invia prestazione · non ancora attivo</button>
+<p id="workHelp" class="mini" aria-live="polite">Quando il modulo sarà collegato, ogni prestazione verrà inviata in attesa di approvazione. Nessun compenso sarà automaticamente autorizzato.</p>
 </form>
 </section>
 <section class="card" aria-labelledby="titolo-riservato"><div class="symbol" aria-hidden="true">▣</div><h2 id="titolo-riservato">Area riservata</h2><p class="muted">Per l'amministratore e Marianna: spese, pensione, saldo Poste, approvazioni e dashboard.</p>
@@ -53,4 +53,32 @@ button,.button-link{display:inline-flex;align-items:center;justify-content:cente
 </section>
 </div></main>
 <footer>Progetto Marianna · anteprima pubblica. Nessun dato economico reale è pubblicato sul sito.</footer>
-</body></html>
+<script src="./config.js"></script>
+<script>
+(function(){
+"use strict";
+const endpoint=window.MARIANNA_PUBLIC_ENDPOINT || "";
+const trusted=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(endpoint);
+const form=document.getElementById("workForm");
+const button=document.getElementById("submitWork");
+const code=document.getElementById("workerCode");
+const help=document.getElementById("workHelp");
+if(!trusted){help.textContent="Il servizio di registrazione non è ancora attivo. Non inserire dati reali.";return;}
+form.action=endpoint;
+button.disabled=false;
+button.setAttribute("aria-disabled","false");
+button.classList.remove("muted-button");
+button.textContent="Invia prestazione";
+code.disabled=false;
+help.textContent="Dopo l’invio si aprirà una pagina con l’esito. Ogni registrazione rimane in attesa di approvazione.";
+form.addEventListener("submit",function(event){
+ const data=new FormData(form);
+ const begin=data.get("ingresso"),end=data.get("uscita");
+ const toMin=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
+ if(!begin||!end||toMin(end)<=toMin(begin)){
+  event.preventDefault();alert("L’ora di uscita deve essere successiva all’ingresso.");return;
+ }
+ if(!confirm("Confermi la registrazione di questa prestazione?"))event.preventDefault();
+});
+})();
+</script></body></html>
