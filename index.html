@@ -58,6 +58,22 @@ body{background:#e8eeea}
 }
 @media(max-width:490px){.site-frame header .view-controls button span{display:none}.site-frame .grid{grid-template-columns:1fr}}
 
+
+/* Su schermi compatti il menu si apre come pannello sovrapposto */
+.site-frame.preview-phone .app-body:not(.sidebar-collapsed) .sidebar,
+.site-frame.preview-tablet .app-body:not(.sidebar-collapsed) .sidebar{position:relative;z-index:5;width:225px;box-shadow:8px 8px 25px #16382724}
+.site-frame.preview-phone .app-body:not(.sidebar-collapsed) .sidebar .nav-label,
+.site-frame.preview-tablet .app-body:not(.sidebar-collapsed) .sidebar .nav-label,
+.site-frame.preview-phone .app-body:not(.sidebar-collapsed) .sidebar .side-label,
+.site-frame.preview-tablet .app-body:not(.sidebar-collapsed) .sidebar .side-label{display:inline}
+.site-frame.preview-phone .app-body:not(.sidebar-collapsed) .sidebar nav button,
+.site-frame.preview-tablet .app-body:not(.sidebar-collapsed) .sidebar nav button{justify-content:flex-start;padding:12px}
+@media(max-width:720px){
+.site-frame:not(.preview-phone):not(.preview-tablet) .app-body:not(.sidebar-collapsed) .sidebar{position:relative;z-index:5;width:225px;box-shadow:8px 8px 25px #16382724}
+.site-frame:not(.preview-phone):not(.preview-tablet) .app-body:not(.sidebar-collapsed) .sidebar .nav-label,
+.site-frame:not(.preview-phone):not(.preview-tablet) .app-body:not(.sidebar-collapsed) .sidebar .side-label{display:inline}
+.site-frame:not(.preview-phone):not(.preview-tablet) .app-body:not(.sidebar-collapsed) .sidebar nav button{justify-content:flex-start;padding:12px}
+}
 </style></head>
 <body>
 <div class="site-frame" id="siteFrame">
@@ -96,8 +112,8 @@ document.querySelectorAll('#sideNav button').forEach(button=>button.onclick=()=>
 const appBody=document.querySelector('#appBody'),sidebarToggle=document.querySelector('#toggleSidebar');
 function updateSidebarExpanded(){sidebarToggle.setAttribute('aria-expanded',String(!appBody.classList.contains('sidebar-collapsed')))}
 sidebarToggle.onclick=()=>{appBody.classList.toggle('sidebar-collapsed');updateSidebarExpanded()};
-document.querySelectorAll('.view-button').forEach(b=>b.onclick=()=>{const frame=document.querySelector('#siteFrame');frame.classList.remove('preview-tablet','preview-phone');if(b.dataset.view!=='desktop')frame.classList.add('preview-'+b.dataset.view);document.querySelectorAll('.view-button').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b))});});
-updateSidebarExpanded();
+document.querySelectorAll('.view-button').forEach(b=>b.onclick=()=>{const frame=document.querySelector('#siteFrame');frame.classList.remove('preview-tablet','preview-phone');if(b.dataset.view!=='desktop')frame.classList.add('preview-'+b.dataset.view);appBody.classList.toggle('sidebar-collapsed',b.dataset.view!=='desktop'||window.innerWidth<=720);updateSidebarExpanded();document.querySelectorAll('.view-button').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b))});});
+if(window.innerWidth<=720){appBody.classList.add('sidebar-collapsed');updateSidebarExpanded()}
 $('#formPrestazione').onsubmit=e=>{e.preventDefault();const p=formData(e.target);if(mins(p.fine)<=mins(p.inizio))return alert('L’uscita deve essere successiva all’ingresso.');const same=services.filter(s=>s.persona===p.persona&&s.data===p.data);if(same.length){const overlap=same.some(s=>mins(p.inizio)<mins(s.fine)&&mins(p.fine)>mins(s.inizio));if(!confirm(overlap?'Orario sovrapposto a una prestazione registrata. Proseguire?':'Esiste già una prestazione in questa data. È un secondo turno distinto?'))return}services.push({...p,stato:'In attesa'});e.target.reset();$('#avviso').textContent='';draw();alert('Registrazione solo dimostrativa: nessun dato è stato inviato.')};
 function check(){const p=formData($('#formPrestazione'));$('#avviso').textContent=services.some(s=>s.persona===p.persona&&s.data===p.data)?'Attenzione: esiste una prestazione di questa persona nella data indicata. Verifica gli orari.':''}
 $('#formPrestazione').querySelectorAll('input,select').forEach(x=>x.addEventListener('change',check));
