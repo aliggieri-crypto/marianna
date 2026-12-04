@@ -56,21 +56,100 @@
   [data-view][hidden]{display:none!important}
   [data-view]{margin-top:16px}
   @media(max-width:680px){main{padding:10px 12px 70px}.app-nav{margin:8px -12px 18px;padding:8px 12px;top:0}.app-nav button{padding:10px 12px}.card{padding:14px}header h1{font-size:23px}}
+
+  /* Layout principale con menu laterale */
+  .app-header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 22px;position:sticky;top:0;z-index:20}
+  .app-header-left{display:flex;align-items:center;gap:12px;min-width:0}
+  .app-header h1{font-size:21px}.app-header p{font-size:13px}
+  .menu-toggle{font-size:23px;line-height:1;min-width:44px;min-height:44px;border:1px solid #618477;border-radius:10px;background:transparent;color:#fff}
+  .preview-picker{display:flex;align-items:center;gap:9px;white-space:nowrap;font-size:13px}
+  .preview-picker select{font-size:14px;min-height:40px;padding:7px 10px;color:#213b30}
+  .app-sidebar{position:fixed;top:74px;bottom:0;left:0;width:242px;background:#fff;border-right:1px solid #dce5df;padding:14px;overflow-y:auto;z-index:19;transition:transform .2s ease}
+  .sidebar-head{display:flex;align-items:center;justify-content:space-between;padding:5px 8px 15px}
+  .sidebar-head button{font-size:23px;padding:3px 11px;background:transparent;border:0}
+  .sidebar-nav{display:flex;flex-direction:column;gap:5px}
+  .sidebar-nav button{width:100%;text-align:left;border:0;background:transparent;padding:13px 12px;font-weight:600;display:flex;gap:10px;align-items:center}
+  .sidebar-nav button span{width:24px;text-align:center;font-size:19px}
+  .sidebar-nav button[aria-pressed="true"]{background:#e4efe8;color:#184d38}
+  .sidebar-caption{font-size:12px;color:#607569;padding:12px}
+  #appMain{max-width:none;margin:0 0 0 242px;padding:22px max(16px,calc((100vw - 1300px)/2)) 70px}
+  body.menu-closed .app-sidebar{transform:translateX(-105%)}
+  body.menu-closed #appMain{margin-left:0}
+  .menu-backdrop{position:fixed;inset:74px 0 0;background:#0b211b80;z-index:18}
+  .menu-backdrop[hidden]{display:none}
+  /* La sidebar diventa un pannello apribile sui touch device. */
+  @media(max-width:980px){
+    .app-sidebar{transform:translateX(-105%);box-shadow:8px 0 22px #19392a22}
+    body.menu-open .app-sidebar{transform:translateX(0)}
+    #appMain,body.menu-closed #appMain{margin-left:0;padding:16px 14px 60px}
+    .app-header{padding:10px 12px}
+    .app-header h1{font-size:18px}
+    .preview-picker{gap:4px}
+    .preview-picker select{max-width:145px}
+  }
+  @media(max-width:600px){
+    .app-header p{display:none}
+    .app-header h1{font-size:16px}
+    .preview-picker{font-size:0}
+    .preview-picker select{max-width:112px;font-size:12px}
+    .app-sidebar{top:64px;width:min(290px,86vw)}
+    .menu-backdrop{top:64px}
+    .eco-form,.q-stats,.q-flows,.settlement-form,.eco-stats{grid-template-columns:1fr}
+    .card{padding:14px}
+    .app-header{min-height:64px}
+  }
+  /* Le tre anteprime sono simulazioni di larghezza. Non cambiano i dati. */
+  body[data-preview="tablet"],body[data-preview="phone"]{max-width:820px;margin:0 auto;border-left:1px solid #d4dfd8;border-right:1px solid #d4dfd8;min-height:100vh}
+  body[data-preview="phone"]{max-width:410px}
+  body[data-preview="tablet"] #appMain,body[data-preview="phone"] #appMain{margin-left:0;padding:14px}
+  body[data-preview="tablet"] .app-sidebar,body[data-preview="phone"] .app-sidebar{transform:translateX(-105%);top:0;width:min(270px,85vw)}
+  body[data-preview="tablet"].menu-open .app-sidebar,body[data-preview="phone"].menu-open .app-sidebar{transform:translateX(0)}
+  body[data-preview="tablet"] .menu-backdrop,body[data-preview="phone"] .menu-backdrop{inset:0}
+  body[data-preview="tablet"] .app-header,body[data-preview="phone"] .app-header{padding:10px 12px;position:relative}
+  body[data-preview="tablet"] .eco-form,body[data-preview="tablet"] .q-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body[data-preview="phone"] .eco-form,body[data-preview="phone"] .q-stats,body[data-preview="phone"] .q-flows,body[data-preview="phone"] .settlement-form,body[data-preview="phone"] .eco-stats{grid-template-columns:1fr}
+  body[data-preview="phone"] .app-header h1{font-size:15px}
+  body[data-preview="phone"] .app-header p{display:none}
+  body[data-preview="phone"] .preview-picker{font-size:0}
+  body[data-preview="phone"] .preview-picker select{max-width:106px;font-size:12px}
+  body[data-preview="phone"] .card{padding:12px}
+  body[data-preview="desktop"]{max-width:none}
+  body[data-preview="desktop"] .app-sidebar{top:74px}
+  body[data-preview="desktop"]:not(.menu-closed) #appMain{margin-left:242px}
   </style>
 </head>
 <body>
-<header><h1>Marianna · approvazioni</h1><p>Pannello amministratore · archivio di test</p></header>
-<main>
+<header class="app-header">
+  <div class="app-header-left">
+    <button type="button" class="menu-toggle" id="menuToggle" aria-label="Apri o chiudi il menu laterale" aria-controls="appSidebar" aria-expanded="true">☰</button>
+    <div><h1>Marianna · amministrazione</h1><p>Ambiente di test · accesso riservato</p></div>
+  </div>
+  <label class="preview-picker">Visualizzazione
+    <select id="devicePreview" aria-label="Anteprima interfaccia">
+      <option value="auto">Automatica</option>
+      <option value="desktop">Desktop</option>
+      <option value="tablet">Tablet</option>
+      <option value="phone">Smartphone</option>
+    </select>
+  </label>
+</header>
+<div id="menuBackdrop" class="menu-backdrop" hidden></div>
+<aside id="appSidebar" class="app-sidebar" aria-label="Menu laterale">
+  <div class="sidebar-head"><strong>Menu</strong><button type="button" id="closeMenu" aria-label="Chiudi menu laterale">×</button></div>
+  <nav id="appNav" class="sidebar-nav" aria-label="Sezioni dell'amministrazione">
+    <button type="button" data-tab="quadro" aria-pressed="true"><span aria-hidden="true">▦</span> Riepilogo</button>
+    <button type="button" data-tab="prestazioni" aria-pressed="false"><span aria-hidden="true">◷</span> Prestazioni</button>
+    <button type="button" data-tab="pagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
+    <button type="button" data-tab="spese" aria-pressed="false"><span aria-hidden="true">≡</span> Spese ed entrate</button>
+    <button type="button" data-tab="liquidita" aria-pressed="false"><span aria-hidden="true">⇄</span> Poste e contanti</button>
+    <button type="button" data-tab="pensioni" aria-pressed="false"><span aria-hidden="true">▤</span> Pensioni</button>
+  </nav>
+  <p class="sidebar-caption">Solo archivio di prova</p>
+</aside>
+<main id="appMain">
 <div class="notice"><strong>Ambiente di prova.</strong> Tutte le operazioni modificano soltanto il foglio Google di test. I saldi Poste sono rilevazioni manuali, non trasferimenti bancari.</div>
 
-<nav id="appNav" class="app-nav" aria-label="Sezioni dell'amministrazione">
-<button type="button" data-tab="quadro" aria-pressed="true">Riepilogo</button>
-<button type="button" data-tab="prestazioni" aria-pressed="false">Prestazioni</button>
-<button type="button" data-tab="pagamenti" aria-pressed="false">Pagamenti</button>
-<button type="button" data-tab="spese" aria-pressed="false">Spese ed entrate</button>
-<button type="button" data-tab="liquidita" aria-pressed="false">Poste e contanti</button>
-<button type="button" data-tab="pensioni" aria-pressed="false">Pensioni</button>
-</nav>
+
 <section data-view="prestazioni" aria-label="Prestazioni registrate">
 <div class="toolbar">
 <label>Mostra <select id="filter"><option value="all">Tutte</option><option value="In attesa">In attesa</option><option value="Da verificare">Da verificare</option><option value="Approvato">Approvate</option><option value="Rifiutato">Rifiutate</option></select></label>
@@ -669,6 +748,7 @@ function navigateApp(tab){
  if(tab==='liquidita')liqLoad();
  if(tab==='pensioni')penLoad();
  if(tab==='spese')ecoLoad();
+ if(mobileNav())setSidebar(false);
  window.scrollTo({top:0,behavior:'auto'});
 }
 document.querySelectorAll('#appNav button').forEach(function(b){
@@ -706,6 +786,47 @@ function ricLoad(){
  }).riconciliaLiquiditaTest(start,end);
 }
 $('#ricCalcola').addEventListener('click',ricLoad);
+
+const sidebar=$('#appSidebar'),toggle=$('#menuToggle'),backdrop=$('#menuBackdrop');
+const mobileNav=()=>window.matchMedia('(max-width:980px)').matches||['tablet','phone'].includes(document.body.dataset.preview);
+function setSidebar(open){
+ const overlay=mobileNav();
+ document.body.classList.toggle('menu-open',overlay&&open);
+ document.body.classList.toggle('menu-closed',!overlay&&!open);
+ backdrop.hidden=!(overlay&&open);
+ toggle.setAttribute('aria-expanded',String(open));
+ toggle.setAttribute('aria-label',open?'Chiudi menu laterale':'Apri menu laterale');
+ if(overlay){
+  if(open)sidebar.querySelector('#closeMenu').focus();
+ }else{
+  document.body.classList.remove('menu-open');
+ }
+}
+function initLayout(){
+ const viewport=mobileNav();
+ setSidebar(!viewport);
+}
+toggle.addEventListener('click',function(){
+ const open=mobileNav()?document.body.classList.contains('menu-open'):
+  !document.body.classList.contains('menu-closed');
+ setSidebar(!open);
+});
+$('#closeMenu').addEventListener('click',function(){setSidebar(false);toggle.focus()});
+backdrop.addEventListener('click',function(){setSidebar(false);toggle.focus()});
+document.addEventListener('keydown',function(e){
+ if(e.key==='Escape'&&document.body.classList.contains('menu-open')){setSidebar(false);toggle.focus();}
+});
+$('#devicePreview').addEventListener('change',function(){
+ const value=this.value;
+ if(!['auto','desktop','tablet','phone'].includes(value))return;
+ document.body.dataset.preview=value;
+ initLayout();
+});
+window.addEventListener('resize',function(){
+ if(mobileNav()&&!document.body.classList.contains('menu-open'))setSidebar(false);
+});
+
+initLayout();
 navigateApp('quadro');
 
 load();
