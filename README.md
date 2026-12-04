@@ -33,6 +33,10 @@ Le funzionalità riservate **non sono disponibili**: spese, categorie, pensione,
 
 La dashboard dimostrativa non sarà mai usata come area autentificata. Nessun dato personale, sanitario o finanziario deve essere caricato in questo repository pubblico.
 
+## Approvazioni di test
+
+È disponibile un pannello amministrativo separato in `backend/AdminTest.gs` e `backend/Admin.html`, con una [guida di installazione](backend/ISTRUZIONI-APPROVAZIONI.md). Deve essere distribuito **solo per il proprietario** su un progetto Apps Script distinto da quello pubblico del personale. Non è ancora attivo.
+
 ## Stato
 
 - [x] Pagina pubblica separata dalla dashboard dimostrativa
@@ -42,5 +46,7 @@ La dashboard dimostrativa non sarà mai usata come area autentificata. Nessun da
 - [ ] Installazione Apps Script collegato a un foglio di test
 - [ ] Test end-to-end degli invii
 - [ ] Attivazione sul foglio definitivo
+- [x] Codice del pannello approvazioni di test, separato dal modulo pubblico
+- [ ] Deployment privato del pannello approvazioni di test
 - [ ] Login e autorizzazioni per amministratore e Marianna
 - [ ] Approvazioni, pagamenti, bilanci e dashboard reali
