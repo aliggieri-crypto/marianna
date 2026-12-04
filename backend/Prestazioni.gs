@@ -57,6 +57,36 @@ function configuraAccessiPersonale() {
   console.log('Non pubblicare i codici, non inserirli su GitHub e non inviarli in chat.');
 }
 
+
+/**
+ * Cambia i codici scelti dall'amministratore SOLO nella copia TEST.
+ * Inserire NUOVO_CODICE_SARA e NUOVO_CODICE_SONIA nelle proprietà script,
+ * eseguire questa funzione dall'editor e cancellare le due proprietà temporanee.
+ * PIN a quattro cifre: consentiti solo durante la sperimentazione con dati fittizi.
+ */
+function impostaCodiciSceltiTest() {
+  const props=PropertiesService.getScriptProperties();
+  const id=props.getProperty('SPREADSHEET_ID');
+  if(!id)throw new Error('Backend non configurato.');
+  const book=SpreadsheetApp.openById(id);
+  if(!/archivio test prestazioni/i.test(book.getName()))
+    throw new Error('PIN brevi vietati fuori dall\'archivio TEST.');
+  const sara=String(props.getProperty('NUOVO_CODICE_SARA')||'');
+  const sonia=String(props.getProperty('NUOVO_CODICE_SONIA')||'');
+  if(!/^\d{4}$/.test(sara)||!/^\d{4}$/.test(sonia)||sara===sonia)
+    throw new Error('Impostare due PIN di quattro cifre distinti.');
+  const salt=props.getProperty('CODE_SALT');
+  if(!salt||salt.length<32)throw new Error('Eseguire prima configuraAccessiPersonale.');
+  props.setProperties({
+   'SARA_CODE_HASH':digestHex_(salt+':'+sara),
+   'SONIA_CODE_HASH':digestHex_(salt+':'+sonia),
+   'ALLOW_SHORT_TEST_PINS':'true'
+  },false);
+  props.deleteProperty('NUOVO_CODICE_SARA');
+  props.deleteProperty('NUOVO_CODICE_SONIA');
+  console.log('PIN di prova aggiornati per Sara e Sonia; valori non riportati nel log.');
+}
+
 /** Controllo manuale di configurazione; non invia dati. */
 function verificaConfigurazione() {
   const props = PropertiesService.getScriptProperties();
@@ -116,7 +146,10 @@ function doPost(event) {
         !isValidClock_(start) ||
         !isValidClock_(end) ||
         minutes_(end) <= minutes_(start) ||
-        !code || code.length < 16 || code.length > 200) {
+        !code || code.length > 200 ||
+        !(code.length >= 16 || (code.length === 4 &&
+          props.getProperty('ALLOW_SHORT_TEST_PINS') === 'true' &&
+          /archivio test prestazioni/i.test(SpreadsheetApp.openById(sheetId).getName())))) {
       return pageResult_(false, 'Controlla i campi e riprova.');
     }
 
