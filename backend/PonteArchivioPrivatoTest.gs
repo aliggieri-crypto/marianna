@@ -148,18 +148,23 @@ function leggiSpesePonte_(input){
      head[6]!=='Totale liquidato (€)'||head[9]!=='Note'||head[10]!=='Fonte pagamento')
     throw new Error('Schema Pagamenti errato.');
   const last=pay.getLastRow(),rows=last>1?pay.getRange(2,1,last-1,11).getValues():[];
-  const seen=new Set();
+  const seen=new Set(),paidByPerson=new Map();
   rows.forEach(function(r){
     const id=String(r[0]||'').trim(),date=dataPonte_(r[1]);
     if(!id||date<d.from||date>d.to||String(r[9]||'').trim()!=='CONFERMATO_TEST')return;
     if(seen.has(id))throw new Error('ID pagamento duplicato: verificare archivio.');
     seen.add(id);
     const cents=denaroPonte_(r[6]);paidCents+=cents;
-    entries.push({kind:'payment',date:date,category:'Compensi assistenti',description:String(r[2]||''),
+    const person=String(r[2]||'').trim()||'Non specificato';
+    const key=person.toLocaleLowerCase('it-IT');
+    const prev=paidByPerson.get(key)||{person:person,cents:0};
+    prev.cents+=cents;paidByPerson.set(key,prev);
+    entries.push({kind:'payment',date:date,category:'Compensi assistenti',description:person,
       cents:cents,source:String(r[10]||'Non specificato')});
   });
   entries.sort(function(a,b){return b.date.localeCompare(a.date);});
   return {from:d.from,to:d.to,count:entries.length,expenseCents:expenseCents,paidCents:paidCents,
+    paidByPerson:Array.from(paidByPerson.values()).sort(function(a,b){return a.person.localeCompare(b.person,'it');}),
     totalCents:expenseCents+paidCents,entries:entries.slice(0,100),extra:Math.max(0,entries.length-100)};
 }
 function leggiTurniPonte_(input){
