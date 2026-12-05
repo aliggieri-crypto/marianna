@@ -112,8 +112,16 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
       if(String(row[9])!=='CONFERMATO_TEST'||
         String(row[7]).toLowerCase()!==String(email).toLowerCase()||
         String(row[10])!==source||denaroPonte_(row[6])!==cents||
-        String(row[3])!==period.from||String(row[4])!==period.to)
+        String(row[3])!==period.from||String(row[4])!==period.to||
+        String(row[2]).trim().toLowerCase()!==person)
         throw new Error('Pagamento da verificare manualmente.');
+      const alreadyDetails=detail.getLastRow()>1?
+        detail.getRange(2,1,detail.getLastRow()-1,4).getValues()
+          .filter(function(d){return String(d[0])===requestId;})
+          .map(function(d){return String(d[1]);}):[];
+      if(alreadyDetails.length!==p.ids.length ||
+        alreadyDetails.some(function(key){return p.ids.indexOf(key)<0;}))
+        throw new Error('Dettagli del pagamento non corrispondenti.');
       return {paymentId:requestId,duplicate:true,totalCents:cents,
         count:p.ids.length,source:source,test:true};
     }
@@ -184,10 +192,11 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
     const indexed=payRows.length+2;
     if(String(pays.getRange(indexed,1).getValue())!==requestId)
       throw new Error('Posizione pagamento variata: riconciliazione necessaria.');
-    pays.getRange(indexed,10).setValue('CONFERMATO_TEST');
     audit.appendRow([now,'CONFERMA_PAGAMENTO_TEST',email,role,requestId,
       preview.name+' · '+preview.items.length+' turni · '+
       (cents/100).toFixed(2)+' euro · '+source]);
+    // Solo dopo lo storico e tutte le allocazioni il pagamento è definitivo.
+    pays.getRange(indexed,10).setValue('CONFERMATO_TEST');
     return {paymentId:requestId,duplicate:false,count:preview.items.length,
       totalCents:cents,source:source,test:true};
   }finally{lock.releaseLock();}
