@@ -159,7 +159,7 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
  <div class="notice"><strong>Ambiente di prova.</strong> Puoi approvare o rifiutare i turni in attesa non saldati. Nella sezione Pagamenti puoi verificare i compensi e registrare pagamenti fittizi selezionando Poste o Contanti. Nessun trasferimento bancario viene effettuato.</div>
  <section id="budgetPanel" class="card budget-panel" aria-labelledby="budgetTitle">
   <h2 id="budgetTitle">Quanto posso ancora spendere?</h2>
-  <p class="page-subtitle">Budget basato sulla pensione effettivamente ricevuta e sulle uscite registrate. Non è il saldo del conto.</p>
+  <p class="page-subtitle">Budget calcolato automaticamente dalla pensione mensile prevista e dalle uscite registrate. Non è il saldo del conto.</p>
   <div id="budgetResult" role="status" aria-live="polite">Caricamento del budget…</div>
  </section>
  <section class="expense-form" id="expenseFormSection" aria-labelledby="expenseTitle" hidden>
@@ -348,50 +348,61 @@ function renderBudgetPersonale(data){
   area.append(heading);
   const primary=document.createElement('strong');primary.className='budget-big';
   const notice=document.createElement('p');notice.className='budget-explain';
-  if(m.status==='future'){
+  if(m.budgetBasis!=='planned'){
+   primary.textContent='Budget in aggiornamento';
+   notice.textContent='Il servizio del budget deve essere aggiornato. Riprova.';
+   area.classList.add('budget-unknown');
+  }else if(m.budgetStatus==='future'){
    primary.textContent='Mese non ancora iniziato';
    notice.textContent='Il budget non è ancora disponibile.';
-  }else if(!m.pensionRegistered){
+  }else if(m.budgetStatus==='pension_not_configured'){
    primary.textContent='Budget non disponibile';
-   notice.textContent='La pensione del mese non risulta ancora confermata. '+
+   notice.textContent='Non risulta una pensione configurata per questo mese. '+
     'Le spese registrate sono '+eur(m.outgoingCents)+'.';
    area.classList.add('budget-unknown');
   }else{
-   const remaining=Math.max(0,m.remainingCents||0);
-   primary.textContent=eur(remaining)+' ancora da spendere';
-   const spent=m.outgoingCents||0,pension=m.pensionReceivedCents||0;
+   const remaining=m.budgetRemainingCents;
+   primary.textContent=eur(remaining)+' di budget residuo previsto';
+   const spent=m.outgoingCents||0,pension=m.budgetBaseCents;
    const percentage=pension>0?Math.min(100,spent/pension*100):100;
    const track=document.createElement('div');track.className='budget-track';
    track.setAttribute('role','progressbar');track.setAttribute('aria-valuemin','0');
    track.setAttribute('aria-valuemax','100');
    track.setAttribute('aria-valuenow',String(Math.round(percentage)));
-   track.setAttribute('aria-label','Percentuale della pensione utilizzata');
+   track.setAttribute('aria-label','Percentuale del budget mensile utilizzata');
    const fill=document.createElement('div');fill.className='budget-fill';
    fill.style.width=percentage+'%';track.append(fill);
-   if(m.status==='over'){
+   if(m.budgetStatus==='over'){
     area.classList.add('budget-over');
-    notice.textContent='Budget superato di '+eur(m.overBudgetCents)+
+    notice.textContent='Budget superato di '+eur(m.budgetOverCents)+
      '. Evita altre spese e parlane con chi ti assiste.';
-   }else if(remaining<=pension*0.2){
+   }else if(m.budgetStatus==='exhausted'){
+    area.classList.add('budget-over');
+    notice.textContent='Hai esaurito il budget del mese. Controlla prima di fare altre spese.';
+   }else if(m.budgetStatus==='low'){
     area.classList.add('budget-low');
     notice.textContent='Attenzione: è rimasto poco budget fino alla prossima pensione.';
    }else{
-    notice.textContent='Hai ancora budget per questo mese. Controlla prima di spendere.';
+    notice.textContent='Hai ancora budget previsto per questo mese. Controlla prima di spendere.';
    }
    area.append(track);
    const detail=document.createElement('p');detail.className='budget-detail';
-   detail.textContent='Pensione ricevuta: '+eur(pension)+' · Spese e compensi: '+eur(spent);
+   detail.textContent='Pensione mensile prevista: '+eur(pension)+' · Spese e compensi: '+eur(spent);
    area.append(detail);
+   const confirmation=document.createElement('p');confirmation.className='budget-detail';
+   confirmation.textContent=m.pensionRegistered?
+    'Accrediti di pensione registrati (senza arretrati): '+eur(m.pensionReceivedCents)+'.':
+    'Accredito della pensione non ancora verificato.';
+   area.append(confirmation);
   }
   area.append(primary,notice);
   const next=document.createElement('p');next.className='budget-detail';
-  next.textContent='Prossima pensione prevista: '+displayDate(m.nextPensionDate)+
-    '. Non è un accredito già confermato.';
+  next.textContent='Inizio del prossimo mese di budget: '+displayDate(m.nextPensionDate)+'.';
   area.append(next);
   output.append(area);
  });
  const footer=document.createElement('p');footer.className='budget-detail';
- footer.textContent='Gli importi si basano sulle registrazioni disponibili. '+
+ footer.textContent='Il budget è una previsione, non una conferma del denaro disponibile sul conto. '+
   'Le spese non registrate e i compensi non ancora pagati non sono inclusi.';
  output.append(footer);
 }
