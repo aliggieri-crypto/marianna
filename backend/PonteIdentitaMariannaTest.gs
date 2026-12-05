@@ -179,7 +179,8 @@ function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,s
 /** Comunicazione firmata per le operazioni Spese. */
 function chiamaSpeseMariannaPonteTest_(action,data){
   const email=verificaIdentitaPonte_();
-  if(!['elencoCategorieSpeseTest','registraSpesaTest'].includes(action))
+  const registration=['opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action);
+  if(!['elencoCategorieSpeseTest','registraSpesaTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action))
     throw new Error('Operazione non autorizzata.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('BRIDGE_URL')||'').trim();
@@ -197,12 +198,12 @@ function chiamaSpeseMariannaPonteTest_(action,data){
       timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
   });
   if(response.getResponseCode()!==200)
-    throw new Error('Servizio spese non raggiungibile.');
+    throw new Error(registration?'Servizio prestazioni non raggiungibile.':'Servizio spese non raggiungibile.');
   let obj;
   try{obj=JSON.parse(response.getContentText());}
-  catch(e){throw new Error('Risposta servizio spese non valida.');}
+  catch(e){throw new Error(registration?'Risposta servizio prestazioni non valida.':'Risposta servizio spese non valida.');}
   if(!obj||obj.ok!==true||obj.test!==true||!obj.data)
-    throw new Error('Operazione spese non autorizzata o non conclusa. Verifica prima di riprovare.');
+    throw new Error(registration?'Registrazione non autorizzata o non conclusa. Verifica le prestazioni prima di riprovare.':'Operazione spese non autorizzata o non conclusa. Verifica prima di riprovare.');
   return obj.data;
 }
 function categorieSpeseMariannaPonteTest(){
@@ -225,4 +226,35 @@ function registraSpesaMariannaPonteTest(requestId,date,categoryId,description,am
     data.amountCents>100000000||!['Poste','Contanti'].includes(data.source))
     throw new Error('Compila correttamente tutti i campi della spesa.');
   return chiamaSpeseMariannaPonteTest_('registraSpesaTest',data);
+}
+
+/** Registrazione manuale nell'archivio TEST: identità verificata e controllo centrale. */
+function opzioniRegistrazionePrestazioneMariannaTest(){
+  const result=chiamaSpeseMariannaPonteTest_('opzioniRegistrazionePrestazioneTest',{});
+  if(result.test!==true||!Array.isArray(result.people)||
+     !result.people.every(function(p){return p&&['sara','sonia'].includes(p.id)&&
+       typeof p.name==='string'&&Number.isSafeInteger(p.forfaitCents)&&p.forfaitCents>=0;}))
+    throw new Error('Elenco assistenti non valido.');
+  return result;
+}
+function registraPrestazioneMariannaTest(id,person,date,start,end,activity,ticketCents,withForfait,notes){
+  verificaIdentitaPonte_();
+  const data={id:String(id||''),person:String(person||''),date:String(date||''),
+    start:String(start||''),end:String(end||''),activity:String(activity||''),
+    ticketCents:ticketCents,withForfait:withForfait,notes:String(notes||'').trim()};
+  const clock=/^([01]\d|2[0-3]):[0-5]\d$/;
+  if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(data.id)||
+     !['sara','sonia'].includes(data.person)||!/^\d{4}-\d{2}-\d{2}$/.test(data.date)||
+     !clock.test(data.start)||!clock.test(data.end)||data.start>=data.end||
+     !['Pulizie','Assistenza','Accompagnamento','Altro'].includes(data.activity)||
+     !Number.isSafeInteger(data.ticketCents)||data.ticketCents<0||data.ticketCents>100000||
+     typeof data.withForfait!=='boolean'||(data.withForfait&&data.activity!=='Accompagnamento')||
+     data.notes.length>160)
+    throw new Error('Controlla assistente, data, orari, attività e rimborsi.');
+  const result=chiamaSpeseMariannaPonteTest_('registraPrestazioneTest',data);
+  if(result.test!==true)throw new Error('Risposta registrazione non valida.');
+  if(result.conflict===true)return {test:true,conflict:true,message:String(result.message||'Prestazione già presente o sovrapposta. Nessuna nuova registrazione.')};
+  if(result.id!==data.id||typeof result.duplicate!=='boolean')
+    throw new Error('Registrazione non verificata. Controlla l’elenco prima di riprovare.');
+  return result;
 }
