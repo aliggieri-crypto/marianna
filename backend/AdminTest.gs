@@ -69,56 +69,11 @@ function getPrestazioniTest() {
   return { user: who, rows: result, test: true };
 }
 
-function aggiornaStatoTest(id, status) {
-  const who = checkAdmin_();
-  const key = String(id || '').trim();
-  const targetStatus = String(status || '').trim();
-  if (!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(key) ||
-      ADMIN_TEST.statuses.indexOf(targetStatus) === -1) {
-    throw new Error('Richiesta non valida.');
-  }
-
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(15000)) throw new Error('Archivio occupato, riprova.');
-  try {
-    const sheet = getPrestazioniSheet_();
-    const last = sheet.getLastRow();
-    if (last < 2) throw new Error('Prestazione non trovata.');
-    const ids = sheet.getRange(2, 1, last - 1, 1).getValues();
-    const matches = [];
-    ids.forEach(function(row, i) {
-      if (String(row[0]) === key) matches.push(i + 2);
-    });
-    if (matches.length !== 1) {
-      throw new Error(matches.length ? 'ID duplicato, operazione bloccata.' : 'Prestazione non trovata.');
-    }
-    const rowIndex = matches[0];
-    const current = sheet.getRange(rowIndex, 15).getValue();
-    const paid = String(sheet.getRange(rowIndex, 22).getValue()).trim();
-    if (paid === 'Saldato' || sheet.getRange(rowIndex, 21).getValue()) {
-      throw new Error('Prestazione già collegata a un saldo: non modificabile qui.');
-    }
-    if (!['In attesa', 'Approvato', 'Da verificare', 'Rifiutato'].includes(String(current))) {
-      throw new Error('Stato corrente non riconosciuto.');
-    }
-    if (String(current) === targetStatus) return { changed: false, status: targetStatus };
-
-    const book = sheet.getParent();
-    const audit = book.getSheetByName(ADMIN_TEST.audit);
-    if (!audit) throw new Error('Scheda Audit mancante. Modifica annullata.');
-    // Scrivere prima lo storico, poi il cambio di stato.
-    // Una modifica incompleta può essere riconciliata dall'Audit.
-    audit.appendRow([
-      new Date(), 'MODIFICA_STATO_PRESTAZIONE', who,
-      'amministratore', key, String(current) + ' → ' + targetStatus
-    ]);
-    sheet.getRange(rowIndex, 15).setValue(targetStatus);
-    sheet.getRange(rowIndex, 18).setValue(who);
-    sheet.getRange(rowIndex, 19).setValue(new Date());
-    return { changed: true, status: targetStatus };
-  } finally {
-    lock.releaseLock();
-  }
+function aggiornaStatoTest(id,status) {
+  checkAdmin_();
+  return chiamaPonteAdminTest_('adminAggiornaStatoTest',{
+    id:String(id||''),status:String(status||'')
+  });
 }
 
 function checkAdmin_() {
