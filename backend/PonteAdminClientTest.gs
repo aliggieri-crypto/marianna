@@ -7,7 +7,7 @@
  */
 function chiamaPonteAdminTest_(action,data){
   const who=checkAdmin_();
-  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest'].includes(action))
+  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest'].includes(action))
     throw new Error('Operazione non consentita.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('ADMIN_BRIDGE_URL')||'').trim();
@@ -133,4 +133,31 @@ function diagnosticaBudgetAdminTest(){
     (m.budgetBaseCents!==null&&m.projectedNetCents!==m.budgetBaseCents-m.outgoingCents-data.outstandingAll.totalCents))
     throw new Error('Risposta budget admin non coerente.');
   console.log('TEST OK: budget amministratore e compensi da saldare verificati. Nessun dato modificato.');
+}
+
+
+/** Richiede un singolo PDF TEST al ponte firmato. Nessun dato scritto o inviato. */
+function generaReportAdminTest(person,from,to,filter){
+  checkAdmin_();
+  person=String(person||'');from=String(from||'');to=String(to||'');filter=String(filter||'all');
+  if(!['sara','sonia'].includes(person)||!validDateSaldoTest_(from)||!validDateSaldoTest_(to)||
+    from>to||(Date.parse(to)-Date.parse(from))/86400000>366||
+    !['all','approved','pending','paid','unpaid','rejected'].includes(filter))
+    throw new Error('Seleziona assistente, periodo (massimo un anno) e stato validi.');
+  const report=chiamaPonteAdminTest_('adminReportPrestazioniTest',{person:person,from:from,to:to,filter:filter});
+  const filename='Prestazioni_'+(person==='sara'?'Sara':'Sonia')+'_'+from+'_'+to+'_TEST.pdf';
+  if(!report||report.test!==true||report.person!==person||report.filename!==filename||
+    report.mimeType!=='application/pdf'||typeof report.base64!=='string'||
+    !report.base64.startsWith('JVBERi0')||report.base64.length>10666668||
+    !Number.isSafeInteger(report.count)||report.count<0||report.count>500)
+    throw new Error('Risposta PDF non valida.');
+  return report;
+}
+/** Verifica il tragitto completo admin - ponte - PDF, senza log di dati personali. */
+function diagnosticaReportAdminTest(){
+  const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
+  ['sara','sonia'].forEach(function(person){
+    generaReportAdminTest(person,today.slice(0,7)+'-01',today,'all');
+  });
+  console.log('TEST OK: report PDF ricevuti dal ponte amministratore. Nessun dato modificato o inviato.');
 }
