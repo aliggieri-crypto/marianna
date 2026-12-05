@@ -129,3 +129,49 @@ function anteprimaPagamentoMariannaPonteTest(person,from,to){
     throw new Error('Anteprima non disponibile. Riprova.');
   return obj.data;
 }
+
+/**
+ * Conferma contabile TEST: l'account Google viene riverificato.
+ * Il servizio centrale ricalcola il totale e controlla i turni sotto lock.
+ * Un requestId stabile impedisce ripetizioni dopo timeout.
+ */
+function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,source){
+  const email=verificaIdentitaPonte_();
+  const data={
+    requestId:String(requestId||''),person:String(person||''),
+    from:String(from||''),to:String(to||''),ids:ids,
+    expectedCents:Number(cents),source:String(source||'')
+  };
+  if(!/^mpay-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(data.requestId)||
+     !['sara','sonia'].includes(data.person)||
+     !['Poste','Contanti'].includes(data.source)||
+     !/^\d{4}-\d{2}-\d{2}$/.test(data.from)||
+     !/^\d{4}-\d{2}-\d{2}$/.test(data.to)||
+     data.from>data.to||
+     !Array.isArray(data.ids)||data.ids.length<1||data.ids.length>40||
+     !Number.isSafeInteger(data.expectedCents)||data.expectedCents<=0)
+    throw new Error('Dati pagamento non validi.');
+  const props=PropertiesService.getScriptProperties();
+  const url=String(props.getProperty('BRIDGE_URL')||'').trim();
+  const secret=String(props.getProperty('BRIDGE_SECRET')||'');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
+     secret.length<64)throw new Error('Servizio privato non configurato.');
+  const timestamp=Date.now(),nonce=Utilities.getUuid(),action='confermaPagamentoTest';
+  const signed=String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+  const signature=Utilities.computeHmacSha256Signature(signed,secret).map(function(x){
+    return ('0'+(x&255).toString(16)).slice(-2);
+  }).join('');
+  const response=UrlFetchApp.fetch(url,{
+    method:'post',contentType:'application/json',muteHttpExceptions:true,
+    payload:JSON.stringify({version:1,email:email,action:action,data:data,
+      timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
+  });
+  if(response.getResponseCode()!==200)
+    throw new Error('Servizio pagamenti non raggiungibile. Controllare lo storico prima di riprovare.');
+  let obj;
+  try{obj=JSON.parse(response.getContentText())}
+  catch(e){throw new Error('Risposta servizio pagamenti non valida.');}
+  if(!obj||obj.ok!==true||obj.test!==true)
+    throw new Error('Pagamento non confermato. Verificare lo storico prima di riprovare.');
+  return obj.data;
+}
