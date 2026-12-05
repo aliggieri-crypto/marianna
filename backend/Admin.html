@@ -223,6 +223,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <div class="card">
 <div class="settlement-form">
 <label>Persona incaricata<select id="saldoPersona"><option value="">Caricamento…</option></select></label>
+<label>Fonte del pagamento<select id="saldoFonte"><option value="">Seleziona</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option></select></label>
 <label>Dal<input id="saldoDal" type="date"></label>
 <label>Al<input id="saldoAl" type="date"></label>
 </div>
@@ -439,7 +440,12 @@ function preparaPersone(){
 function confermaSaldo(){
  const d=saldoPreview;
  if(!d||!d.items.length||d.blocked.length)return;
- if(!confirm('ATTENZIONE: registrare il pagamento DI PROVA di '+eur(d.totalCents)+' a '+d.person+'? Le prestazioni verranno contrassegnate come saldate.'))return;
+ const fonte=$('#saldoFonte').value;
+ if(!['Poste','Contanti'].includes(fonte)){
+  statusSaldo('Seleziona prima Poste o Contanti.',true);return;
+ }
+ if(!confirm('ATTENZIONE: registrare il pagamento DI PROVA di '+eur(d.totalCents)+
+   ' a '+d.person+' da '+fonte+'? Le prestazioni verranno contrassegnate come saldate.'))return;
  $('#saldoConferma').hidden=true;$('#saldoCalcola').disabled=true;
  statusSaldo('Registrazione del saldo di prova in corso…');
  google.script.run.withSuccessHandler(function(res){
@@ -449,11 +455,11 @@ function confermaSaldo(){
  }).withFailureHandler(function(err){
   $('#saldoCalcola').disabled=false;saldoPreview=null;$('#saldoRisultato').replaceChildren();
   statusSaldo('Operazione non conclusa: '+(err.message||err)+'. Verifica il foglio e lo storico prima di riprovare.',true);
- }).confermaPagamentoTest(d.personId,d.from,d.to,d.items.map(function(x){return x.id}),d.totalCents);
+ }).confermaPagamentoTest(d.personId,d.from,d.to,d.items.map(function(x){return x.id}),d.totalCents,fonte);
 }
 $('#saldoCalcola').addEventListener('click',getSaldo);
 $('#saldoConferma').addEventListener('click',confermaSaldo);
-['saldoPersona','saldoDal','saldoAl'].forEach(function(id){
+['saldoPersona','saldoDal','saldoAl','saldoFonte'].forEach(function(id){
  $('#'+id).addEventListener('change',function(){
   saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();
  });
