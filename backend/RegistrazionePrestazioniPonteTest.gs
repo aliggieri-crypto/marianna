@@ -1,0 +1,126 @@
+/**
+ * Inserimento manuale delle prestazioni: solo archivio TEST.
+ * Installare nel ponte privato; chiamare esclusivamente da azione admin firmata.
+ * Lo stato iniziale resta In attesa, il saldo Non saldato.
+ */
+function validaRegistrazionePrestazioneAdminPonteTest_(p){
+  if(!p||Object.keys(p).sort().join(',')!=='activity,date,end,id,notes,person,start,ticketCents,withForfait')
+    throw new Error('Parametri registrazione non validi.');
+  const id=String(p.id||''),person=String(p.person||''),date=String(p.date||''),
+    start=String(p.start||''),end=String(p.end||''),activity=String(p.activity||''),
+    notes=String(p.notes||'').trim();
+  const ticket=p.ticketCents,withForfait=p.withForfait;
+  const minutes=function(s){const m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(s);return m?+m[1]*60+ +m[2]:null;};
+  const a=minutes(start),b=minutes(end);
+  controlloDatePonte_({from:date,to:date});
+  if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)||
+    !['sara','sonia'].includes(person)||+date.slice(0,4)<2020||+date.slice(0,4)>2100||
+    a===null||b===null||b<=a||!['Pulizie','Assistenza','Accompagnamento','Altro'].includes(activity)||
+    notes.length>160||!Number.isSafeInteger(ticket)||ticket<0||ticket>100000||
+    typeof withForfait!=='boolean'||(withForfait&&activity!=='Accompagnamento'))
+    throw new Error('Controlla assistente, data, orari, attività e rimborsi.');
+  return {id:id,person:person,date:date,start:start,end:end,activity:activity,
+    notes:notes,ticketCents:ticket,withForfait:withForfait,minutes:b-a};
+}
+function schedeRegistrazioneAdminPonteTest_(){
+  const book=archivioPonte_();
+  function sheet(name,head){
+    const sh=book.getSheetByName(name);
+    if(!sh)throw new Error('Scheda mancante: '+name);
+    const actual=sh.getRange(1,1,1,head.length).getDisplayValues()[0];
+    if(head.some(function(v,i){return v!==actual[i];}))throw new Error('Schema non valido: '+name);
+    return sh;
+  }
+  return {
+    shifts:sheet('Prestazioni',['ID prestazione','Data inserimento','Data servizio','ID persona','Persona',
+      'Ora inizio','Ora fine','Ore','Attività','Mezzo','Costo biglietti (€)','Forfait (€)',
+      'Compenso ore (€)','Totale (€)','Stato verifica','Segnalazione duplicato','Fonte registrazione',
+      'ID utente approvatore','Data approvazione','Note','ID saldo','Stato pagamento']),
+    people:sheet('Persone',['ID persona','Nome','Tipo attività','Tariffa oraria (€)','Attivo','Forfait accompagnamento (€)']),
+    audit:sheet('Audit',['Data e ora','Operazione','Identità verificata','Ruolo','ID oggetto','Dettaglio'])
+  };
+}
+function leggiPersoneRegistrazioneAdminPonteTest_(sheet){
+  const n=sheet.getLastRow(),rows=n>1?sheet.getRange(2,1,n-1,6).getValues():[];
+  const result=[];
+  ['sara','sonia'].forEach(function(id){
+    const matches=rows.filter(function(r){return String(r[0]||'').trim().toLowerCase()===id;});
+    if(matches.length!==1)throw new Error('Configurazione assistenti non univoca.');
+    const r=matches[0];
+    if(String(r[4]||'').trim().toLowerCase()!=='sì')return;
+    if(!String(r[1]||'').trim())throw new Error('Nome assistente non configurato.');
+    const forfait=denaroPonte_(r[5]);
+    result.push({id:id,name:String(r[1]).trim(),forfaitCents:forfait});
+  });
+  return result;
+}
+function opzioniRegistrazionePrestazioneAdminPonteTest_(){
+  return {test:true,people:leggiPersoneRegistrazioneAdminPonteTest_(schedeRegistrazioneAdminPonteTest_().people)};
+}
+function registraPrestazioneAdminPonteTest_(p,email){
+  const expected=String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
+  if(!expected||String(email||'').trim().toLowerCase()!==expected)throw new Error('Accesso non autorizzato.');
+  const v=validaRegistrazionePrestazioneAdminPonteTest_(p);
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
+  try{
+    const sheets=schedeRegistrazioneAdminPonteTest_(),sh=sheets.shifts;
+    const people=leggiPersoneRegistrazioneAdminPonteTest_(sheets.people);
+    const person=people.find(function(x){return x.id===v.person;});
+    if(!person)throw new Error('Assistente non attiva.');
+    if(v.withForfait&&person.forfaitCents<=0)throw new Error('Forfait non configurato.');
+    const extra=v.withForfait?person.forfaitCents:0;
+    const n=sh.getLastRow(),rows=n>1?sh.getRange(2,1,n-1,22).getValues():[];
+    const clock=function(x){
+      if(x instanceof Date)return Utilities.formatDate(x,'Europe/Rome','HH:mm');
+      const m=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(x||'').trim());
+      return m?m[1].padStart(2,'0')+':'+m[2]:null;
+    };
+    const safe=/^[\s]*[=+@\-]/.test(v.notes)?"'"+v.notes:v.notes;
+    const same=rows.filter(function(r){return String(r[0]||'')===v.id;});
+    const audit=sheets.audit,an=audit.getLastRow();
+    const auditRows=an>1?audit.getRange(2,1,an-1,6).getValues():[];
+    const previousAudit=auditRows.filter(function(r){return String(r[1])==='REGISTRA_PRESTAZIONE_TEST'&&String(r[4])===v.id;});
+    function writeAudit(){
+      if(previousAudit.length===0)audit.appendRow([new Date(),'REGISTRA_PRESTAZIONE_TEST',expected,
+        'amministratore',v.id,'Registrazione manuale (TEST)']);
+    }
+    if(same.length){
+      const r=same[0];
+      if(same.length!==1||String(r[16])!=='Admin manuale TEST'||
+        String(r[3])!==v.person||dataPonte_(r[2])!==v.date||clock(r[5])!==v.start||clock(r[6])!==v.end||
+        String(r[8])!==v.activity||denaroPonte_(r[10])!==v.ticketCents||denaroPonte_(r[11])!==extra||
+        ![v.notes,safe].includes(String(r[19]||''))||previousAudit.length>1)
+        throw new Error('Identificativo già utilizzato: verificare archivio.');
+      writeAudit();
+      return {test:true,duplicate:true,id:v.id};
+    }
+    if(previousAudit.length)throw new Error('Registrazione da riconciliare nello storico.');
+    const overlaps=rows.some(function(r){
+      if(String(r[3]||'').trim().toLowerCase()!==v.person||dataPonte_(r[2])!==v.date)return false;
+      const a=clock(r[5]),b=clock(r[6]);
+      return !a||!b||a>=b||v.start<b&&v.end>a;
+    });
+    if(overlaps)return {test:true,conflict:true,message:'Esiste già una prestazione della stessa assistente in questo intervallo, oppure un orario da verificare. Nessuna nuova registrazione.'};
+    const fields=[v.id,new Date(),v.date,v.person,person.name,v.start,v.end,
+      Math.round(v.minutes/60*100)/100,v.activity,'',v.ticketCents/100,extra/100,
+      '','','In attesa','','Admin manuale TEST','','',safe,'','Non saldato'];
+    sh.appendRow(fields);
+    SpreadsheetApp.flush();
+    writeAudit();
+    return {test:true,duplicate:false,id:v.id,hours:fields[7]};
+  }finally{lock.releaseLock();}
+}
+/** Test di sola lettura, nessuna prestazione fittizia aggiunta. */
+function diagnosticaRegistrazionePrestazioniAdminTest(){
+  const options=opzioniRegistrazionePrestazioneAdminPonteTest_();
+  if(!options.test||!options.people.length)throw new Error('Nessuna assistente attiva.');
+  const p={id:Utilities.getUuid(),person:options.people[0].id,date:'2026-01-15',start:'09:00',
+    end:'10:30',activity:'Assistenza',notes:'',ticketCents:0,withForfait:false};
+  if(validaRegistrazionePrestazioneAdminPonteTest_(p).minutes!==90)throw new Error('Calcolo ore errato.');
+  let rejected=false;
+  try{validaRegistrazionePrestazioneAdminPonteTest_(Object.assign({},p,{end:'08:00'}));}
+  catch(e){rejected=true;}
+  if(!rejected)throw new Error('Orari errati non rifiutati.');
+  console.log('TEST OK: archivio, assistenti e validazione registrazione manuale verificati. Nessun dato modificato.');
+}
