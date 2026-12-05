@@ -59,3 +59,40 @@ function leggiDatiMariannaPonteTest(kind,from,to){
     throw new Error('Accesso ai dati negato dal servizio privato.');
   return obj.data;
 }
+
+/**
+ * Conferma iniziale di un turno nell'archivio fittizio.
+ * L'utente viene riverificato server-side a ogni invocazione.
+ */
+function decidiTurnoMariannaPonteTest(id,expectedStatus,decision){
+  const email=verificaIdentitaPonte_();
+  const data={id:String(id||''),expectedStatus:String(expectedStatus||''),
+    decision:String(decision||'')};
+  if(!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(data.id)||
+    !['In attesa','Da verificare'].includes(data.expectedStatus)||
+    !['Approvato','Rifiutato'].includes(data.decision))
+    throw new Error('Scelta non valida.');
+  const props=PropertiesService.getScriptProperties();
+  const url=String(props.getProperty('BRIDGE_URL')||'').trim();
+  const secret=String(props.getProperty('BRIDGE_SECRET')||'');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
+     secret.length<64)throw new Error('Servizio privato non configurato.');
+  const timestamp=Date.now(),nonce=Utilities.getUuid(),action='decidiTurnoTest';
+  const signed=String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+  const signature=Utilities.computeHmacSha256Signature(signed,secret).map(function(x){
+    return ('0'+(x&255).toString(16)).slice(-2);
+  }).join('');
+  const response=UrlFetchApp.fetch(url,{
+    method:'post',contentType:'application/json',muteHttpExceptions:true,
+    payload:JSON.stringify({version:1,email:email,action:action,data:data,
+      timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
+  });
+  if(response.getResponseCode()!==200)
+    throw new Error('Il servizio dati non è raggiungibile.');
+  let obj;
+  try{obj=JSON.parse(response.getContentText())}
+  catch(e){throw new Error('Risposta del servizio dati non valida.')}
+  if(!obj||obj.ok!==true||obj.test!==true)
+    throw new Error('Operazione rifiutata. Ricarica i turni e verifica lo stato.');
+  return obj.data;
+}
