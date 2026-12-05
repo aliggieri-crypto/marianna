@@ -112,6 +112,20 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 .expense-form button{background:var(--roma);color:white;border:1px solid var(--roma);padding:10px 18px;margin-top:15px}
 #expenseStatus{font-size:14px;margin:12px 0 0;color:#675358}
 @media(max-width:600px){.expense-grid{grid-template-columns:1fr}.expense-form{padding:14px}}
+.budget-panel{margin-bottom:20px}
+.budget-month{border:1px solid var(--line);border-radius:16px;padding:18px;margin:12px 0;background:#f9fbf8}
+.budget-month h3{margin:0 0 12px;font-size:17px;text-transform:capitalize}
+.budget-big{display:block;font-size:clamp(22px,3vw,30px);margin:14px 0 8px;color:#245a3e}
+.budget-unknown .budget-big{color:#7d5e36}
+.budget-low{background:#fff5e5;border-color:#e4bd72}
+.budget-low .budget-big{color:#975d15}
+.budget-over{background:#fff0ee;border-color:#e5a5a2}
+.budget-over .budget-big{color:#a12727}
+.budget-explain{margin:8px 0;line-height:1.55}
+.budget-detail{font-size:13px;color:var(--muted);margin:8px 0}
+.budget-track{height:16px;border-radius:20px;background:#dce7dc;overflow:hidden}
+.budget-fill{height:100%;background:#c58d20;border-radius:20px}
+.budget-over .budget-fill{background:#bb4242}
 </style>
 </head>
 <body data-preview="auto">
@@ -132,17 +146,23 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 <aside id="appSidebar" class="app-sidebar" aria-label="Menu laterale">
  <div class="sidebar-head"><strong>Menu</strong><button type="button" id="closeMenu" aria-label="Chiudi menu laterale">×</button></div>
  <nav class="sidebar-nav" aria-label="Sezioni dell'area personale">
-  <button type="button" id="tabSpese" aria-pressed="true"><span aria-hidden="true">≡</span> Spese</button>
+  <button type="button" id="tabBudget" aria-pressed="true"><span aria-hidden="true">◉</span> Il mio budget</button>
+  <button type="button" id="tabSpese" aria-pressed="false"><span aria-hidden="true">≡</span> Spese</button>
   <button type="button" id="tabTurni" aria-pressed="false"><span aria-hidden="true">◷</span> Prestazioni</button>
   <button type="button" id="tabPagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
  </nav>
  <p class="sidebar-caption">Solo archivio di prova · ruolo Marianna</p>
 </aside>
 <main id="appMain">
- <h1 class="page-title" id="heading">Spese registrate</h1>
+ <h1 class="page-title" id="heading">Il mio budget mensile</h1>
  <p class="page-subtitle">Area personale · consulta le informazioni che ti riguardano</p>
  <div class="notice"><strong>Ambiente di prova.</strong> Puoi approvare o rifiutare i turni in attesa non saldati. Nella sezione Pagamenti puoi verificare i compensi e registrare pagamenti fittizi selezionando Poste o Contanti. Nessun trasferimento bancario viene effettuato.</div>
- <section class="expense-form" id="expenseFormSection" aria-labelledby="expenseTitle">
+ <section id="budgetPanel" class="card budget-panel" aria-labelledby="budgetTitle">
+  <h2 id="budgetTitle">Quanto posso ancora spendere?</h2>
+  <p class="page-subtitle">Budget basato sulla pensione effettivamente ricevuta e sulle uscite registrate. Non è il saldo del conto.</p>
+  <div id="budgetResult" role="status" aria-live="polite">Caricamento del budget…</div>
+ </section>
+ <section class="expense-form" id="expenseFormSection" aria-labelledby="expenseTitle" hidden>
   <h2 id="expenseTitle">Registra una spesa</h2>
   <p class="expense-help">Registrazione nell'archivio di prova. Compila i dati e controlla prima di confermare.</p>
   <form id="expenseForm">
@@ -179,7 +199,7 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 
 'use strict';
 const $=q=>document.querySelector(q);
-let tab='spese';
+let tab='budget';
 let requestSequence=0;
 let paymentRequest=null;
 let expenseRequest=null;
@@ -308,16 +328,87 @@ $('#expenseForm').addEventListener('submit',async function(ev){
    ' Verifica lo storico prima di riprovare.';
  }).registraSpesaMariannaPonteTest(expenseRequest.id,date,categoryId,description,cents,notes,source);
 });
+function renderBudgetPersonale(data){
+ const output=$('#budgetResult');output.replaceChildren();
+ if(!data||!Array.isArray(data.months)){
+  output.textContent='Impossibile leggere il budget.';return;
+ }
+ if(!data.months.length){
+  output.textContent='Nessun mese nel periodo selezionato.';return;
+ }
+ const currentMonth=data.asOf?data.asOf.slice(0,7):'';
+ const months=data.months.slice().sort(function(a,b){return b.month.localeCompare(a.month);});
+ months.forEach(function(m){
+  const area=document.createElement('section');
+  area.className='budget-month';
+  const heading=document.createElement('h3');
+  const label=new Date(Date.UTC(+m.month.slice(0,4),+m.month.slice(5,7)-1,1))
+   .toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'UTC'});
+  heading.textContent=label+(m.month===currentMonth?' · mese in corso':'');
+  area.append(heading);
+  const primary=document.createElement('strong');primary.className='budget-big';
+  const notice=document.createElement('p');notice.className='budget-explain';
+  if(m.status==='future'){
+   primary.textContent='Mese non ancora iniziato';
+   notice.textContent='Il budget non è ancora disponibile.';
+  }else if(!m.pensionRegistered){
+   primary.textContent='Budget non disponibile';
+   notice.textContent='La pensione del mese non risulta ancora confermata. '+
+    'Le spese registrate sono '+eur(m.outgoingCents)+'.';
+   area.classList.add('budget-unknown');
+  }else{
+   const remaining=Math.max(0,m.remainingCents||0);
+   primary.textContent=eur(remaining)+' ancora da spendere';
+   const spent=m.outgoingCents||0,pension=m.pensionReceivedCents||0;
+   const percentage=pension>0?Math.min(100,spent/pension*100):100;
+   const track=document.createElement('div');track.className='budget-track';
+   track.setAttribute('role','progressbar');track.setAttribute('aria-valuemin','0');
+   track.setAttribute('aria-valuemax','100');
+   track.setAttribute('aria-valuenow',String(Math.round(percentage)));
+   track.setAttribute('aria-label','Percentuale della pensione utilizzata');
+   const fill=document.createElement('div');fill.className='budget-fill';
+   fill.style.width=percentage+'%';track.append(fill);
+   if(m.status==='over'){
+    area.classList.add('budget-over');
+    notice.textContent='Budget superato di '+eur(m.overBudgetCents)+
+     '. Evita altre spese e parlane con chi ti assiste.';
+   }else if(remaining<=pension*0.2){
+    area.classList.add('budget-low');
+    notice.textContent='Attenzione: è rimasto poco budget fino alla prossima pensione.';
+   }else{
+    notice.textContent='Hai ancora budget per questo mese. Controlla prima di spendere.';
+   }
+   area.append(track);
+   const detail=document.createElement('p');detail.className='budget-detail';
+   detail.textContent='Pensione ricevuta: '+eur(pension)+' · Spese e compensi: '+eur(spent);
+   area.append(detail);
+  }
+  area.append(primary,notice);
+  const next=document.createElement('p');next.className='budget-detail';
+  next.textContent='Prossima pensione prevista: '+displayDate(m.nextPensionDate)+
+    '. Non è un accredito già confermato.';
+  area.append(next);
+  output.append(area);
+ });
+ const footer=document.createElement('p');footer.className='budget-detail';
+ footer.textContent='Gli importi si basano sulle registrazioni disponibili. '+
+  'Le spese non registrate e i compensi non ancora pagati non sono inclusi.';
+ output.append(footer);
+}
 function changeTab(next){
+ if(!['budget','spese','turni','pagamenti'].includes(next))return;
  tab=next;
  paymentRequest=null;
  if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
+ $('#tabBudget').setAttribute('aria-pressed',String(tab==='budget'));
  $('#tabSpese').setAttribute('aria-pressed',String(tab==='spese'));
  $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
  $('#tabPagamenti').setAttribute('aria-pressed',String(tab==='pagamenti'));
  $('#personLabel').hidden=tab!=='pagamenti';
  $('#expenseFormSection').hidden=tab!=='spese';
- $('#heading').textContent=tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':'Pagamenti delle assistenti';
+ $('#budgetPanel').hidden=tab!=='budget';
+ $('#heading').textContent=tab==='budget'?'Il mio budget mensile':
+  tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':'Pagamenti delle assistenti';
  refresh();
 }
 function refresh(){
@@ -327,6 +418,21 @@ function refresh(){
  if(!from||!to||from>to){$('#status').textContent='Seleziona un periodo valido.';return;}
  $('#refresh').disabled=true;$('#list').replaceChildren();$('#summary').textContent='';
  $('#status').textContent='Caricamento…';
+ if(requestedTab==='budget'){
+  $('#budgetResult').textContent='Caricamento del budget…';
+  google.script.run.withSuccessHandler(function(data){
+   if(currentRequest!==requestSequence||tab!=='budget')return;
+   $('#refresh').disabled=false;
+   $('#status').textContent='Budget aggiornato dai dati di prova.';
+   renderBudgetPersonale(data);
+  }).withFailureHandler(function(e){
+   if(currentRequest!==requestSequence||tab!=='budget')return;
+   $('#refresh').disabled=false;
+   $('#status').textContent='Errore: '+(e.message||e);
+   $('#budgetResult').textContent='Budget non disponibile. Riprova.';
+  }).leggiDatiMariannaPonteTest('budget',from,to);
+  return;
+ }
  if(requestedTab==='pagamenti'){
    google.script.run.withSuccessHandler(function(data){
      if(currentRequest!==requestSequence||tab!=='pagamenti')return;
@@ -492,6 +598,7 @@ backdrop.addEventListener('click',closeMenu);
 $('#devicePreview').addEventListener('change',function(){
  document.body.dataset.preview=this.value;setMenu(!isMobileMenu());
 });
+$('#tabBudget').addEventListener('click',()=>changeTab('budget'));
 $('#tabSpese').addEventListener('click',()=>changeTab('spese'));
 $('#tabTurni').addEventListener('click',()=>changeTab('turni'));
 $('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));
@@ -499,7 +606,7 @@ $('#person').addEventListener('change',()=>{if(tab==='pagamenti')refresh();});
 $('#refresh').addEventListener('click',refresh);
 $('#expenseDate').value=new Date().toLocaleDateString('en-CA');
 loadExpenseCategories();
-refresh();
+changeTab('budget');
 
 </script>
 </body></html>
