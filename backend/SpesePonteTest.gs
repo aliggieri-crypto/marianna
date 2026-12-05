@@ -11,7 +11,7 @@ function elencoCategorieSpesePonteTest_(){
   const sheet=book.getSheetByName('Categorie spese');
   if(!sheet)throw new Error('Categorie spese non disponibili.');
   const header=sheet.getRange(1,1,1,5).getDisplayValues()[0];
-  if(header[0]!=='ID categoria'||header[1]!=='Categoria')
+  if(header[0]!=='ID categoria'||header[1]!=='Nome categoria')
     throw new Error('Schema categorie non riconosciuto.');
   const rows=sheet.getLastRow()>1?
     sheet.getRange(2,1,sheet.getLastRow()-1,5).getValues():[];
