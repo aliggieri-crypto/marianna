@@ -24,7 +24,7 @@ function verificaIdentitaPonte_(){
 }
 function leggiDatiMariannaPonteTest(kind,from,to){
   const email=verificaIdentitaPonte_();
-  const map={spese:'riepilogoSpese',turni:'turniDaVerificare'};
+  const map={spese:'riepilogoSpese',turni:'turniDaVerificare',budget:'budgetMensileTest'};
   if(!Object.prototype.hasOwnProperty.call(map,kind))
     throw new Error('Operazione non autorizzata.');
   const valid=function(s){
