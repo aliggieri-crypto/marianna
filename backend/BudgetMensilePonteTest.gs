@@ -130,3 +130,16 @@ function budgetMensilePonteTest_(input) {
       'Un disavanzo non equivale a un prelievo effettivo dal conto.'
   };
 }
+
+/** Diagnostica temporanea: sola lettura, nessun importo o segreto nel log. */
+function diagnosticaBudgetTest() {
+  try {
+    const result = budgetMensilePonteTest_({from:'2026-12-01',to:'2026-12-31'});
+    if (!result || result.test !== true || !Array.isArray(result.months) || result.months.length !== 1) {
+      throw new Error('Risposta del motore budget non conforme.');
+    }
+    console.log('TEST OK: motore budget funzionante. Nessun dato modificato.');
+  } catch (e) {
+    console.error('ERRORE BUDGET: ' + String(e.message || e));
+  }
+}
