@@ -1,0 +1,35 @@
+/**
+ * Admin TEST — client del SOLO servizio centrale pagamenti e stati.
+ * File da aggiungere a Marianna – approvazioni TEST.
+ * Proprietà riservate: ADMIN_BRIDGE_URL, ADMIN_BRIDGE_SECRET,
+ * ADMIN_EMAIL. Mai pubblicare le chiavi.
+ * Richiede checkAdmin_() da AdminTest.gs.
+ */
+function chiamaPonteAdminTest_(action,data){
+  const who=checkAdmin_();
+  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest'].includes(action))
+    throw new Error('Operazione non consentita.');
+  const props=PropertiesService.getScriptProperties();
+  const url=String(props.getProperty('ADMIN_BRIDGE_URL')||'').trim();
+  const key=String(props.getProperty('ADMIN_BRIDGE_SECRET')||'');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
+     key.length<64)throw new Error('Servizio pagamenti admin non configurato.');
+  const timestamp=Date.now(),nonce=Utilities.getUuid();
+  const signed=String(timestamp)+'\n'+nonce+'\n'+who+'\n'+action+'\n'+JSON.stringify(data);
+  const signature=Utilities.computeHmacSha256Signature(signed,key).map(function(x){
+    return ('0'+(x&255).toString(16)).slice(-2);
+  }).join('');
+  const response=UrlFetchApp.fetch(url,{
+    method:'post',contentType:'application/json',muteHttpExceptions:true,
+    payload:JSON.stringify({version:1,email:who,action:action,data:data,
+      timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
+  });
+  if(response.getResponseCode()!==200)
+    throw new Error('Servizio centrale non raggiungibile.');
+  let obj;
+  try{obj=JSON.parse(response.getContentText());}
+  catch(e){throw new Error('Risposta servizio centrale non leggibile.');}
+  if(!obj||obj.ok!==true||obj.test!==true)
+    throw new Error('Operazione rifiutata dal servizio centrale. Controlla il registro prima di riprovare.');
+  return obj.data;
+}
