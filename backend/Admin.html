@@ -696,6 +696,7 @@ function quadroRender(data){
   ['Entrate effettivamente registrate',data.incomeCents],
   ['Spese registrate',data.expenseCents],
   ['Compensi al personale già saldati',data.paidCents],
+  ['Compensi al personale da saldare',data.outstanding?data.outstanding.totalCents:0],
   ['Totale uscite registrate',data.outgoingCents]
  ].forEach(function(pair){
   const el=node('div','q-item');
@@ -703,6 +704,28 @@ function quadroRender(data){
   flow.append(el);
  });
  output.append(flow);
+ if(data.outstanding){
+  const pending=node('div','summary');
+  pending.append(node('h3','','Dettaglio compensi da saldare'));
+  pending.append(node('p','meta','Sono conteggiate soltanto le prestazioni approvate, non ancora saldate e con importo calcolabile. Non sono incluse nel totale delle uscite già registrate.'));
+  if(!data.outstanding.people.length){
+   pending.append(node('p','','Nessun compenso da saldare calcolabile nel periodo.'));
+  }else{
+   data.outstanding.people.forEach(function(person){
+    const line=node('div','line');
+    line.append(node('strong','',person.name+' · '+eur(person.cents)));
+    line.append(node('div','',person.items+' prestazioni approvate da saldare'));
+    if(person.blocked)line.append(node('div','warning',person.blocked+
+      ' prestazioni da verificare: importo non incluso nel totale.'));
+    pending.append(line);
+   });
+  }
+  if(data.outstanding.blockedCount){
+   pending.append(node('div','warning','Attenzione: '+data.outstanding.blockedCount+
+    ' prestazioni approvate non sono quantificabili o presentano anomalie. Il totale da saldare potrebbe essere incompleto.'));
+  }
+  output.append(pending);
+ }
  // Distinzione esplicita tra saldi osservati e movimenti senza fonte.
  const distinction=node('div','summary');
  distinction.append(node('h3','','Saldi rilevati e movimenti da chiarire'));
