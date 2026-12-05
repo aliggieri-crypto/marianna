@@ -51,3 +51,18 @@ function verificaConfigurazionePonteAdminTest(){
   console.log(JSON.stringify(report));
   return report;
 }
+
+/**
+ * Riparazione una tantum della URL nel SOLO progetto amministrativo TEST.
+ * Non stampa indirizzi/chiavi e non modifica il segreto.
+ */
+function ripristinaUrlPonteAdminTest(){
+  checkAdmin_();
+  const url='https://script.google.com/macros/s/AKfycbwBk7nT0NKw06LStBExjnO_D7n8Q_Kwl9Y0ygktSH5GpMczKTAyJuwKS8dEF0EG-7g/exec';
+  PropertiesService.getScriptProperties().setProperty('ADMIN_BRIDGE_URL',url);
+  const check=verificaConfigurazionePonteAdminTest();
+  if(!check.urlPresente||!check.urlFormatoCorretto)
+    throw new Error('Impostazione indirizzo non riuscita.');
+  console.log('Indirizzo del ponte configurato correttamente.');
+  return {ok:true};
+}
