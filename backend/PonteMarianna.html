@@ -112,9 +112,9 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 .expense-form button{background:var(--roma);color:white;border:1px solid var(--roma);padding:10px 18px;margin-top:15px}
 #expenseStatus{font-size:14px;margin:12px 0 0;color:#675358}
 @media(max-width:600px){.expense-grid{grid-template-columns:1fr}.expense-form{padding:14px}}
-.budget-panel{margin-bottom:20px}
+.budget-panel{margin-top:20px;margin-bottom:20px}
 .budget-month{border:1px solid var(--line);border-radius:16px;padding:18px;margin:12px 0;background:#f9fbf8}
-.budget-month h3{margin:0 0 12px;font-size:17px;text-transform:capitalize}
+.budget-month h3{margin:0 0 12px;font-size:17px;text-transform:none}
 .budget-big{display:block;font-size:clamp(22px,3vw,30px);margin:14px 0 8px;color:#245a3e}
 .budget-unknown .budget-big{color:#7d5e36}
 .budget-low{background:#fff5e5;border-color:#e4bd72}
@@ -157,11 +157,6 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
  <h1 class="page-title" id="heading">Il mio budget mensile</h1>
  <p class="page-subtitle">Area personale · consulta le informazioni che ti riguardano</p>
  <div class="notice"><strong>Ambiente di prova.</strong> Puoi approvare o rifiutare i turni in attesa non saldati. Nella sezione Pagamenti puoi verificare i compensi e registrare pagamenti fittizi selezionando Poste o Contanti. Nessun trasferimento bancario viene effettuato.</div>
- <section id="budgetPanel" class="card budget-panel" aria-labelledby="budgetTitle">
-  <h2 id="budgetTitle">Quanto posso ancora spendere?</h2>
-  <p class="page-subtitle">Budget calcolato automaticamente dalla pensione mensile prevista e dalle uscite registrate. Non è il saldo del conto.</p>
-  <div id="budgetResult" role="status" aria-live="polite">Caricamento del budget…</div>
- </section>
  <section class="expense-form" id="expenseFormSection" aria-labelledby="expenseTitle" hidden>
   <h2 id="expenseTitle">Registra una spesa</h2>
   <p class="expense-help">Registrazione nell'archivio di prova. Compila i dati e controlla prima di confermare.</p>
@@ -186,13 +181,18 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
      <option value="sara">Sara</option><option value="sonia">Sonia</option>
     </select>
    </label>
-   <label>Dal<input id="start" type="date" value="2026-12-01"></label>
-   <label>Al<input id="end" type="date" value="2026-12-31"></label>
+   <label>Dal<input id="start" type="date"></label>
+   <label>Al<input id="end" type="date"></label>
    <button type="button" id="refresh">Aggiorna</button>
   </div>
   <p id="status" role="status" aria-live="polite"></p>
   <div id="summary" class="amount"></div>
   <div id="list"></div>
+ </section>
+ <section id="budgetPanel" class="card budget-panel" aria-labelledby="budgetTitle">
+  <h2 id="budgetTitle">Quanto posso ancora spendere?</h2>
+  <p class="page-subtitle">Budget calcolato automaticamente dalla pensione mensile prevista e dalle uscite registrate. Non è il saldo del conto.</p>
+  <div id="budgetResult" role="status" aria-live="polite">Caricamento del budget…</div>
  </section>
 </main>
 <script>
@@ -320,7 +320,7 @@ $('#expenseForm').addEventListener('submit',async function(ev){
  google.script.run.withSuccessHandler(function(result){
   expenseRequest=null;button.disabled=false;
   $('#expenseStatus').textContent='Spesa di prova registrata: '+eur(result.totalCents)+'.';
-  $('#expenseForm').reset();$('#expenseDate').value=new Date().toLocaleDateString('en-CA');
+  $('#expenseForm').reset();$('#expenseDate').value=periodoMeseCorrenteRoma(new Date()).today;
   refresh();
  }).withFailureHandler(function(e){
   button.disabled=false;
@@ -344,7 +344,9 @@ function renderBudgetPersonale(data){
   const heading=document.createElement('h3');
   const label=new Date(Date.UTC(+m.month.slice(0,4),+m.month.slice(5,7)-1,1))
    .toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'UTC'});
-  heading.textContent=label+(m.month===currentMonth?' · mese in corso':'');
+  const past=!!currentMonth&&m.month<currentMonth;
+  heading.textContent=label.charAt(0).toUpperCase()+label.slice(1)+
+   (m.month===currentMonth?' · mese in corso':past?' · mese concluso':'');
   area.append(heading);
   const primary=document.createElement('strong');primary.className='budget-big';
   const notice=document.createElement('p');notice.className='budget-explain';
@@ -362,7 +364,7 @@ function renderBudgetPersonale(data){
    area.classList.add('budget-unknown');
   }else{
    const remaining=m.budgetRemainingCents;
-   primary.textContent=eur(remaining)+' di budget residuo previsto';
+   primary.textContent=eur(remaining)+(past?' di budget residuo a fine mese':' di budget residuo previsto');
    const spent=m.outgoingCents||0,pension=m.budgetBaseCents;
    const percentage=pension>0?Math.min(100,spent/pension*100):100;
    const track=document.createElement('div');track.className='budget-track';
@@ -375,15 +377,15 @@ function renderBudgetPersonale(data){
    if(m.budgetStatus==='over'){
     area.classList.add('budget-over');
     notice.textContent='Budget superato di '+eur(m.budgetOverCents)+
-     '. Evita altre spese e parlane con chi ti assiste.';
+     (past?' nel mese concluso.':'. Evita altre spese e parlane con chi ti assiste.');
    }else if(m.budgetStatus==='exhausted'){
     area.classList.add('budget-over');
-    notice.textContent='Hai esaurito il budget del mese. Controlla prima di fare altre spese.';
+    notice.textContent=past?'Il budget del mese è stato esaurito.':'Hai esaurito il budget del mese. Controlla prima di fare altre spese.';
    }else if(m.budgetStatus==='low'){
     area.classList.add('budget-low');
-    notice.textContent='Attenzione: è rimasto poco budget fino alla prossima pensione.';
+    notice.textContent=past?'Il mese si è concluso con poco budget residuo.':'Attenzione: è rimasto poco budget fino alla prossima pensione.';
    }else{
-    notice.textContent='Hai ancora budget previsto per questo mese. Controlla prima di spendere.';
+    notice.textContent=past?'Riepilogo del mese concluso. Il residuo non si aggiunge al budget del mese corrente.':'Hai ancora budget previsto per questo mese. Controlla prima di spendere.';
    }
    area.append(track);
    const detail=document.createElement('p');detail.className='budget-detail';
@@ -396,9 +398,11 @@ function renderBudgetPersonale(data){
    area.append(confirmation);
   }
   area.append(primary,notice);
-  const next=document.createElement('p');next.className='budget-detail';
-  next.textContent='Inizio del prossimo mese di budget: '+displayDate(m.nextPensionDate)+'.';
-  area.append(next);
+  if(m.month===currentMonth){
+   const next=document.createElement('p');next.className='budget-detail';
+   next.textContent='Inizio del prossimo mese di budget: '+displayDate(m.nextPensionDate)+'.';
+   area.append(next);
+  }
   output.append(area);
  });
  const footer=document.createElement('p');footer.className='budget-detail';
@@ -615,7 +619,17 @@ $('#tabTurni').addEventListener('click',()=>changeTab('turni'));
 $('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));
 $('#person').addEventListener('change',()=>{if(tab==='pagamenti')refresh();});
 $('#refresh').addEventListener('click',refresh);
-$('#expenseDate').value=new Date().toLocaleDateString('en-CA');
+function periodoMeseCorrenteRoma(now){
+ const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
+ const get=type=>parts.find(p=>p.type===type).value;
+ const year=get('year'),month=get('month'),day=get('day');
+ const last=String(new Date(Date.UTC(Number(year),Number(month),0)).getUTCDate()).padStart(2,'0');
+ return {from:year+'-'+month+'-01',to:year+'-'+month+'-'+last,today:year+'-'+month+'-'+day};
+}
+const initialPeriod=periodoMeseCorrenteRoma(new Date());
+$('#start').value=initialPeriod.from;
+$('#end').value=initialPeriod.to;
+$('#expenseDate').value=initialPeriod.today;
 loadExpenseCategories();
 changeTab('budget');
 
