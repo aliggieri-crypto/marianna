@@ -101,6 +101,17 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 .payment-dialog-approve{background:var(--roma);border:1px solid var(--roma);color:white}
 @media(max-width:480px){.payment-dialog{padding:20px}.payment-dialog-actions button{flex:1}}
 
+.expense-form{margin:0 0 22px;padding:20px;border:1px solid #efdbad;border-radius:18px;background:#fffdfa}
+.expense-form h2{margin-bottom:5px}
+.expense-form .expense-help{font-size:13px;color:var(--muted);margin:0 0 15px}
+.expense-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.expense-grid label{display:flex;flex-direction:column;gap:6px;color:#675358;font-size:14px}
+.expense-grid input,.expense-grid select,.expense-grid textarea{border:1px solid #d5c7c2;border-radius:10px;padding:10px;min-height:44px;background:white;color:var(--ink);width:100%;font:inherit}
+.expense-grid textarea{min-height:72px;resize:vertical}
+.expense-grid .wide{grid-column:1/-1}
+.expense-form button{background:var(--roma);color:white;border:1px solid var(--roma);padding:10px 18px;margin-top:15px}
+#expenseStatus{font-size:14px;margin:12px 0 0;color:#675358}
+@media(max-width:600px){.expense-grid{grid-template-columns:1fr}.expense-form{padding:14px}}
 </style>
 </head>
 <body data-preview="auto">
@@ -131,6 +142,22 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
  <h1 class="page-title" id="heading">Spese registrate</h1>
  <p class="page-subtitle">Area personale · consulta le informazioni che ti riguardano</p>
  <div class="notice"><strong>Ambiente di prova.</strong> Puoi approvare o rifiutare i turni in attesa non saldati. Nella sezione Pagamenti puoi verificare i compensi e registrare pagamenti fittizi selezionando Poste o Contanti. Nessun trasferimento bancario viene effettuato.</div>
+ <section class="expense-form" id="expenseFormSection" aria-labelledby="expenseTitle">
+  <h2 id="expenseTitle">Registra una spesa</h2>
+  <p class="expense-help">Registrazione nell'archivio di prova. Compila i dati e controlla prima di confermare.</p>
+  <form id="expenseForm">
+   <div class="expense-grid">
+    <label>Data della spesa<input type="date" id="expenseDate" required></label>
+    <label>Importo in euro<input type="number" id="expenseAmount" min="0.01" max="1000000" step="0.01" placeholder="Es. 12,50" required></label>
+    <label class="wide">Categoria<select id="expenseCategory" required><option value="">Caricamento categorie…</option></select></label>
+    <label class="wide">Descrizione<input id="expenseDescription" maxlength="180" required placeholder="Es. Farmacia"></label>
+    <label>Fonte del pagamento<select id="expenseSource" required><option value="">Seleziona</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option></select></label>
+    <label class="wide">Note (facoltative)<textarea id="expenseNotes" maxlength="400" placeholder="Eventuali dettagli"></textarea></label>
+   </div>
+   <button id="expenseSubmit" type="submit" disabled>Registrazione non ancora abilitata</button>
+   <p id="expenseStatus" role="status" aria-live="polite">Verifica delle categorie in corso…</p>
+  </form>
+ </section>
  <section class="card" aria-label="Dati archivio">
   <h2>Periodo di consultazione</h2>
   <div class="filters">
@@ -155,6 +182,9 @@ const $=q=>document.querySelector(q);
 let tab='spese';
 let requestSequence=0;
 let paymentRequest=null;
+let expenseRequest=null;
+let expensesCanRegister=false;
+
 
 /** Finestra interna: evita l'intestazione del dominio mostrata da Chrome
  * nei popup nativi, senza modificare la conferma esplicita dell'utente.
@@ -217,6 +247,67 @@ function displayDate(s){
 function addLine(text){
  const d=document.createElement('div');d.className='line';d.textContent=text;$('#list').append(d);
 }
+function loadExpenseCategories(){
+ const select=$('#expenseCategory'),button=$('#expenseSubmit');
+ button.disabled=true;select.replaceChildren(new Option('Caricamento categorie…',''));
+ $('#expenseStatus').textContent='Caricamento delle categorie dall’archivio di prova…';
+ google.script.run.withSuccessHandler(function(data){
+  if(!data||!Array.isArray(data.categories)){
+   $('#expenseStatus').textContent='Impossibile leggere le categorie.';return;
+  }
+  select.replaceChildren(new Option('Seleziona una categoria',''));
+  data.categories.forEach(function(r){
+   if(r&&r.id&&r.name)select.add(new Option(r.name,r.id));
+  });
+  expensesCanRegister=data.canRegister===true;
+  button.disabled=!expensesCanRegister||!data.categories.length;
+  button.textContent=expensesCanRegister?'Registra spesa di prova':'Registrazione non ancora abilitata';
+  $('#expenseStatus').textContent=expensesCanRegister?
+   'Le spese vengono registrate esclusivamente nell’archivio di prova.':
+   'Modulo pronto. La registrazione è ancora disattivata: non verrà salvata alcuna spesa.';
+ }).withFailureHandler(function(e){
+  expensesCanRegister=false;button.disabled=true;
+  $('#expenseStatus').textContent='Categorie non disponibili: '+(e.message||e);
+ }).categorieSpeseMariannaPonteTest();
+}
+function expenseCents(raw){
+ const value=Number(String(raw||'').trim().replace(',','.'));
+ if(!Number.isFinite(value)||value<=0||value>1000000||
+    Math.abs(value*100-Math.round(value*100))>0.00001)return null;
+ return Math.round(value*100);
+}
+$('#expenseForm').addEventListener('submit',async function(ev){
+ ev.preventDefault();
+ if(!expensesCanRegister){$('#expenseStatus').textContent='Registrazione non ancora abilitata.';return;}
+ const date=$('#expenseDate').value,categoryId=$('#expenseCategory').value,
+ description=$('#expenseDescription').value.trim(),notes=$('#expenseNotes').value.trim(),
+ source=$('#expenseSource').value,cents=expenseCents($('#expenseAmount').value);
+ if(!date||!categoryId||!description||cents===null||!['Poste','Contanti'].includes(source)){
+  $('#expenseStatus').textContent='Compila data, importo, categoria, descrizione e fonte.';return;
+ }
+ if(!window.crypto||typeof window.crypto.randomUUID!=='function'){
+  $('#expenseStatus').textContent='Identificativo sicuro non disponibile.';return;
+ }
+ const key=[date,categoryId,description,cents,notes,source].join('|');
+ if(expenseRequest&&expenseRequest.key!==key)expenseRequest=null;
+ const categoryText=$('#expenseCategory').selectedOptions[0].textContent;
+ if(!await chiediConfermaPagamento('Confermi la registrazione DI PROVA della spesa di '+
+  eur(cents)+' del '+displayDate(date)+' per '+categoryText+
+  ', pagata con '+source+'?'))return;
+ if(!expenseRequest)expenseRequest={key:key,id:'mexp-'+window.crypto.randomUUID()};
+ const button=$('#expenseSubmit');button.disabled=true;
+ $('#expenseStatus').textContent='Registrazione in corso…';
+ google.script.run.withSuccessHandler(function(result){
+  expenseRequest=null;button.disabled=false;
+  $('#expenseStatus').textContent='Spesa di prova registrata: '+eur(result.totalCents)+'.';
+  $('#expenseForm').reset();$('#expenseDate').value=new Date().toLocaleDateString('en-CA');
+  refresh();
+ }).withFailureHandler(function(e){
+  button.disabled=false;
+  $('#expenseStatus').textContent='Esito non confermato: '+(e.message||e)+
+   ' Verifica lo storico prima di riprovare.';
+ }).registraSpesaMariannaPonteTest(expenseRequest.id,date,categoryId,description,cents,notes,source);
+});
 function changeTab(next){
  tab=next;
  paymentRequest=null;
@@ -225,6 +316,7 @@ function changeTab(next){
  $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
  $('#tabPagamenti').setAttribute('aria-pressed',String(tab==='pagamenti'));
  $('#personLabel').hidden=tab!=='pagamenti';
+ $('#expenseFormSection').hidden=tab!=='spese';
  $('#heading').textContent=tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':'Pagamenti delle assistenti';
  refresh();
 }
@@ -405,6 +497,8 @@ $('#tabTurni').addEventListener('click',()=>changeTab('turni'));
 $('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));
 $('#person').addEventListener('change',()=>{if(tab==='pagamenti')refresh();});
 $('#refresh').addEventListener('click',refresh);
+$('#expenseDate').value=new Date().toLocaleDateString('en-CA');
+loadExpenseCategories();
 refresh();
 
 </script>
