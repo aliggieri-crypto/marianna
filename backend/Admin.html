@@ -414,7 +414,7 @@ function changeState(p,next){
 $('#reload').addEventListener('click',load);$('#filter').addEventListener('change',render);
 
 const eur=n=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(n/100);
-let saldoPreview=null;
+let saldoPreview=null,saldoPeopleLoaded=false;
 function statusSaldo(m,error){$('#saldoStatus').textContent=m;$('#saldoStatus').classList.toggle('error',!!error)}
 function disegnaSaldo(result){
  saldoPreview=result;const target=$('#saldoRisultato');target.replaceChildren();
@@ -446,8 +446,10 @@ function getSaldo(){
 }
 function preparaPersone(){
  google.script.run.withSuccessHandler(function(people){
-  const input=$('#saldoPersona');input.replaceChildren();
+  const input=$('#saldoPersona'),previous=input.value;input.replaceChildren();
   people.forEach(function(p){input.add(new Option(p.name,p.id))});
+  if(people.some(p=>p.id===previous))input.value=previous;
+  saldoPeopleLoaded=true;
   if(people.length===0)statusSaldo('Nessuna persona registrata.',true);
  }).withFailureHandler(function(err){statusSaldo('Errore elenco persone: '+(err.message||err),true)}).elencoPersoneSaldoTest();
 }
@@ -479,7 +481,6 @@ $('#saldoConferma').addEventListener('click',confermaSaldo);
  });
 });
 $('#saldoDal').value='2026-12-01';$('#saldoAl').value='2026-12-31';
-preparaPersone();
 
 let ecoMode='spesa',ecoSaving=false,ecoRequestId=null,ecoCategories=[];
 const ecoField=(title,id,type,options,full=false)=>{
@@ -601,7 +602,6 @@ $('#ecoTabSpesa').addEventListener('click',()=>ecoShowForm('spesa'));
 $('#ecoTabEntrata').addEventListener('click',()=>ecoShowForm('entrata'));
 $('#ecoTabPoste').addEventListener('click',()=>ecoShowForm('poste'));
 ecoShowForm('spesa');
-ecoLoad();
 
 let penMode='nuova',penBusy=false,penRequestId=null,penNames=[];
 function penTabs(mode){
@@ -685,7 +685,7 @@ $('#penCalcola').addEventListener('click',penLoad);
 $('#penNuovaTab').addEventListener('click',()=>penTabs('nuova'));
 $('#penVariaTab').addEventListener('click',()=>penTabs('varia'));
 $('#penSalva').addEventListener('click',penSave);
-penTabs('nuova');penLoad();
+penTabs('nuova');
 
 function quadroBox(label,cents,subtitle){
  const el=node('div','q-stat');
@@ -850,7 +850,6 @@ function quadroLoad(){
  }).quadroEconomicoTest(from,to);
 }
 $('#quadroAggiorna').addEventListener('click',quadroLoad);
-quadroLoad();
 
 let liqMode='trasferimento',liqSaving=false,liqRequestId=null;
 function liqForm(mode){
@@ -981,7 +980,7 @@ $('#liqAggiorna').addEventListener('click',liqLoad);
 $('#liqSalva').addEventListener('click',liqSave);
 $('#liqTabTrasferimento').addEventListener('click',()=>liqForm('trasferimento'));
 $('#liqTabContanti').addEventListener('click',()=>liqForm('contanti'));
-liqForm('trasferimento');liqLoad();
+liqForm('trasferimento');
 
 let budgetAdminRequest=0;
 function initBudgetAdminPeriod(){
@@ -1038,15 +1037,38 @@ function budgetAdminRender(data){
 }
 function budgetAdminLoad(){
  const request=++budgetAdminRequest,from=$('#budgetAdminDal').value,to=$('#budgetAdminAl').value;
- const status=$('#budgetAdminStato');$('#budgetAdminRisultato').replaceChildren();
- if(!from||!to||from>to){status.textContent='Seleziona un periodo valido.';return;}
- status.textContent='Caricamento del budget…';
- google.script.run.withSuccessHandler(function(data){
+ const status=$('#budgetAdminStato'),button=$('#budgetAdminAggiorna'),output=$('#budgetAdminRisultato');
+ output.replaceChildren();
+ if(!from||!to||from>to){button.disabled=false;status.textContent='Seleziona un periodo valido.';return;}
+ status.textContent='Caricamento del budget…';button.disabled=true;
+ const timer=setTimeout(function(){
   if(request!==budgetAdminRequest)return;
-  try{budgetAdminRender(data);}catch(e){status.textContent='Risposta del budget non valida.';}
- }).withFailureHandler(function(e){
-  if(request===budgetAdminRequest)status.textContent='Errore: '+(e.message||e);
- }).leggiBudgetAdminTest(from,to);
+  button.disabled=false;
+  status.textContent='Il servizio non ha ancora risposto. Premi Aggiorna budget per riprovare.';
+ },30000);
+ function finish(){
+  clearTimeout(timer);
+  if(request!==budgetAdminRequest)return false;
+  button.disabled=false;return true;
+ }
+ function failure(e){
+  if(!finish())return;
+  status.textContent='Errore del servizio budget: '+String(e&&e.message?e.message:e||'risposta non disponibile');
+ }
+ try{
+  const service=google.script.run.withSuccessHandler(function(data){
+   if(!finish())return;
+   try{budgetAdminRender(data);}catch(e){
+    output.replaceChildren();
+    status.textContent='Errore di visualizzazione del budget: '+String(e.message||e);
+   }
+  }).withFailureHandler(failure);
+  if(typeof service.leggiBudgetAdminTest!=='function'){
+   failure(new Error('Funzione budget non disponibile nel deployment. Verificare che PonteAdminClientTest.gs sia salvato e incluso nella versione pubblicata.'));
+   return;
+  }
+  service.leggiBudgetAdminTest(from,to);
+ }catch(e){failure(e);}
 }
 $('#budgetAdminAggiorna').addEventListener('click',budgetAdminLoad);
 initBudgetAdminPeriod();
@@ -1061,6 +1083,8 @@ function navigateApp(tab){
  });
  if(tab==='quadro')quadroLoad();
  if(tab==='budget')budgetAdminLoad();
+ if(tab==='prestazioni'&&!busy)load();
+ if(tab==='pagamenti'&&!saldoPeopleLoaded)preparaPersone();
  if(tab==='liquidita')liqLoad();
  if(tab==='pensioni')penLoad();
  if(tab==='spese')ecoLoad();
@@ -1144,7 +1168,5 @@ window.addEventListener('resize',function(){
 
 initLayout();
 navigateApp('quadro');
-
-load();
 </script>
 </body></html>
