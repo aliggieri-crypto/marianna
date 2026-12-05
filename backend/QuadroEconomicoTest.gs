@@ -8,6 +8,27 @@ function quadroEconomicoTest(from,to){
   verificaPeriodoEconomico_(from,to);
   const book=getPrestazioniSheet_().getParent();
   const pensioni=elencoPensioniTest(from,to);
+  // Riusiamo le stesse regole del riepilogo pagamenti: solo prestazioni
+  // approvate, non saldate e con importi calcolabili. Le voci bloccate
+  // restano separate: non vanno conteggiate come zero da pagare.
+  const persons=elencoPersoneSaldoTest();
+  const outstanding={totalCents:0,itemCount:0,blockedCount:0,people:[]};
+  persons.forEach(function(person){
+    const summary=calcolaSaldoTest_(person.id,from,to,null);
+    outstanding.totalCents+=summary.totalCents;
+    outstanding.itemCount+=summary.items.length;
+    outstanding.blockedCount+=summary.blocked.length;
+    if(summary.items.length||summary.blocked.length){
+      outstanding.people.push({
+        name:summary.person,
+        cents:summary.totalCents,
+        items:summary.items.length,
+        blocked:summary.blocked.length
+      });
+    }
+  });
+  if(!Number.isSafeInteger(outstanding.totalCents))
+    throw new Error('Totale compensi da saldare non valido.');
   const entrate=leggiTabEconomica_(book,'Entrate ricevute',7);
   const spese=leggiTabEconomica_(book,'Spese',9);
   const pagamenti=leggiTabEconomica_(book,'Pagamenti',11);
@@ -68,6 +89,7 @@ function quadroEconomicoTest(from,to){
     pensioniPerMese:pensioni.months,
     incomeCents:incomeCents,expenseCents:expenseCents,
     paidCents:paidCents,outgoingCents:expenseCents+paidCents,
+    outstanding:outstanding,
     netRecordedCents:incomeCents-expenseCents-paidCents,
     poste:poste,
     posteBeforePeriod:!!isBeforePeriod,
