@@ -53,45 +53,31 @@ function datiEconomiciTest(from, to) {
 }
 
 function registraSpesaTest(id, date, categoryId, description, amount, notes, source) {
-  const who = checkAdmin_();
-  validaIdEconomico_(id);validaGiornoEconomico_(date);
+  // Unico punto di scrittura: ponte centrale, condiviso con il portale Marianna.
+  // Evita scritture simultanee tramite lock indipendenti in progetti diversi.
+  checkAdmin_();
+  if (!/^mexp-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(String(id||'')))
+    throw new Error('Identificativo della spesa non valido: aggiorna il pannello amministratore.');
+  validaGiornoEconomico_(date);
   const desc = testoEconomico_(description, 180, true);
   const note = testoEconomico_(notes, 400, false);
   const cents = parseImportoEconomico_(amount, false);
-  // Compatibilità con eventuali vecchie chiamate senza fonte pagamento.
-  const sourceValue = source === undefined ? 'Non specificato' : String(source||'').trim();
-  if (['Poste','Contanti','Non specificato'].indexOf(sourceValue) === -1)
-    throw new Error('Fonte del pagamento non valida.');
+  const sourceValue = String(source||'').trim();
   if (!desc) throw new Error('Indica la descrizione della spesa.');
-  const lock=LockService.getScriptLock();
-  if (!lock.tryLock(15000)) throw new Error('Archivio occupato: riprova.');
-  try {
-    const book=getPrestazioniSheet_().getParent();
-    const categories=leggiTabEconomica_(book,ECON_TEST.categories,5);
-    const category=categories.find(function(r){
-      return String(r[0])===String(categoryId) &&
-        String(r[2]).trim().toLowerCase()==='sì';
-    });
-    if(!category) throw new Error('Categoria non attiva o inesistente.');
-    const sheet=book.getSheetByName(ECON_TEST.expenses);
-    const prev=cercaIdEconomico_(sheet,id);
-    if(prev) {
-      // Un tentativo ripetuto con il medesimo identificativo non crea doppioni.
-      const same=giornoEconomico_(prev[2])===date && String(prev[3])===String(category[1]) &&
-        String(prev[4])===desc && centesimiLettura_(prev[5])===cents &&
-        String(prev[7]||'')===note && String(prev[8]||'Non specificato')===sourceValue;
-      if(!same) throw new Error('Identificativo già usato per dati differenti.');
-      return {id:id,duplicate:true};
-    }
-    if(sheet.getRange(1,9).getDisplayValue()!=='Fonte pagamento')
-      throw new Error('Manca la colonna Fonte pagamento: esegui configuraLiquiditaTest.');
-    const now=new Date();
-    sheet.appendRow([id,now,date,String(category[1]),desc,cents/100,who,note,sourceValue]);
-    book.getSheetByName(ECON_TEST.audit).appendRow([
-      now,'REGISTRA_SPESA_TEST',who,'amministratore',id,desc+' · '+(cents/100).toFixed(2)+' euro'
-    ]);
-    return {id:id,duplicate:false};
-  }finally{lock.releaseLock();}
+  if (['Poste','Contanti'].indexOf(sourceValue) === -1)
+    throw new Error('Seleziona Poste oppure Contanti.');
+  if (!String(categoryId||'').trim() || String(categoryId).length>100)
+    throw new Error('Seleziona una categoria valida.');
+  const result = chiamaPonteAdminTest_('adminRegistraSpesaTest',{
+    requestId:String(id),
+    date:String(date),
+    categoryId:String(categoryId),
+    description:desc,
+    amountCents:cents,
+    notes:note,
+    source:sourceValue
+  });
+  return {id:result.id,duplicate:result.duplicate===true};
 }
 
 function registraEntrataTest(id, date, kind, amount, period, arrears, notes) {
