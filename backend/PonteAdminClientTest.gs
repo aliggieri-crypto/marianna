@@ -33,3 +33,21 @@ function chiamaPonteAdminTest_(action,data){
     throw new Error('Operazione rifiutata dal servizio centrale. Controlla il registro prima di riprovare.');
   return obj.data;
 }
+
+/** Diagnostica locale: NON stampa URL, identità o segreti. */
+function verificaConfigurazionePonteAdminTest(){
+  const props=PropertiesService.getScriptProperties();
+  const rawUrl=String(props.getProperty('ADMIN_BRIDGE_URL')||'');
+  const rawSecret=String(props.getProperty('ADMIN_BRIDGE_SECRET')||'');
+  const url=rawUrl.trim();
+  const report={
+    urlPresente:rawUrl.length>0,
+    urlFormatoCorretto:/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url),
+    urlHaSpaziEsterni:rawUrl!==url,
+    chiavePresente:rawSecret.length>0,
+    chiaveLunghezzaValida:rawSecret.length>=64,
+    chiaveHaSpaziEsterni:rawSecret!==rawSecret.trim()
+  };
+  console.log(JSON.stringify(report));
+  return report;
+}
