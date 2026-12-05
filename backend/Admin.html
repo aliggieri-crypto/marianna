@@ -195,6 +195,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
   <div class="sidebar-head"><strong>Menu</strong><button type="button" id="closeMenu" aria-label="Chiudi menu laterale">×</button></div>
   <nav id="appNav" class="sidebar-nav" aria-label="Sezioni dell'amministrazione">
     <button type="button" data-tab="quadro" aria-pressed="true"><span aria-hidden="true">▦</span> Riepilogo</button>
+    <button type="button" data-tab="budget" aria-pressed="false"><span aria-hidden="true">◉</span> Budget mensile</button>
     <button type="button" data-tab="prestazioni" aria-pressed="false"><span aria-hidden="true">◷</span> Prestazioni</button>
     <button type="button" data-tab="pagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
     <button type="button" data-tab="spese" aria-pressed="false"><span aria-hidden="true">≡</span> Spese ed entrate</button>
@@ -337,6 +338,19 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <button type="button" class="primary" id="penSalva">Registra pensione di test</button>
 <p class="status" id="penEsito" role="status" aria-live="polite"></p>
 <p class="eco-caution">Questi sono soltanto importi mensili <strong>previsti</strong>. Non vengono aggiunti alle entrate ricevute né al saldo Poste. Per verificare gli accrediti effettivi si usa la sezione «Entrata ricevuta». Gli arretrati sono gestiti separatamente.</p>
+</div>
+</section>
+<section class="eco-section" data-view="budget" aria-labelledby="budgetAdminTitolo" hidden>
+<h2 id="budgetAdminTitolo">Budget mensile</h2>
+<p class="status">Stesso budget previsto del portale personale, con dettaglio dei compensi da saldare. Non corrisponde al saldo del conto.</p>
+<div class="card">
+<div class="eco-form">
+<label>Dal<input id="budgetAdminDal" type="date"></label>
+<label>Al<input id="budgetAdminAl" type="date"></label>
+</div>
+<button type="button" class="primary" id="budgetAdminAggiorna">Aggiorna budget</button>
+<p id="budgetAdminStato" class="status" role="status" aria-live="polite"></p>
+<div id="budgetAdminRisultato"></div>
 </div>
 </section>
 </main>
@@ -969,7 +983,74 @@ $('#liqTabTrasferimento').addEventListener('click',()=>liqForm('trasferimento'))
 $('#liqTabContanti').addEventListener('click',()=>liqForm('contanti'));
 liqForm('trasferimento');liqLoad();
 
-const appViews=['quadro','prestazioni','pagamenti','spese','liquidita','pensioni'];
+let budgetAdminRequest=0;
+function initBudgetAdminPeriod(){
+ const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+ const y=parts.find(p=>p.type==='year').value,m=parts.find(p=>p.type==='month').value;
+ $('#budgetAdminDal').value=y+'-'+m+'-01';
+ $('#budgetAdminAl').value=y+'-'+m+'-'+String(new Date(Date.UTC(+y,+m,0)).getUTCDate()).padStart(2,'0');
+}
+function budgetAdminLine(parent,label,value){
+ const line=node('div','line',label+': '+value);parent.append(line);
+}
+function budgetAdminRender(data){
+ const output=$('#budgetAdminRisultato');output.replaceChildren();
+ const current=data.asOf.slice(0,7);
+ data.months.slice().sort((a,b)=>b.month.localeCompare(a.month)).forEach(function(m){
+  const card=node('div','summary');
+  const label=new Date(Date.UTC(+m.month.slice(0,4),+m.month.slice(5,7)-1,1))
+   .toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'UTC'});
+  const isCurrent=m.month===current,past=m.month<current;
+  card.append(node('h3','',label.charAt(0).toUpperCase()+label.slice(1)+(isCurrent?' · mese in corso':past?' · mese concluso':' · mese futuro')));
+  if(m.budgetStatus==='future'){
+   card.append(node('p','','Mese non ancora iniziato.'));output.append(card);return;
+  }
+  if(m.budgetBaseCents!==null){
+   const over=m.budgetOverCents>0;
+   card.append(node('strong','',over?'Budget superato di '+eur(m.budgetOverCents):eur(m.budgetRemainingCents)+(past?' di residuo previsto a fine mese':' di budget residuo previsto')));
+   const pct=Math.min(100,Math.max(0,100*m.outgoingCents/m.budgetBaseCents));
+   const bar=node('div','');bar.style.cssText='height:14px;background:#dce7dc;border-radius:20px;overflow:hidden;margin:12px 0';
+   bar.setAttribute('role','progressbar');bar.setAttribute('aria-label','Budget utilizzato');bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax','100');bar.setAttribute('aria-valuenow',String(Math.round(pct)));
+   const fill=node('div','');fill.style.cssText='height:100%;border-radius:20px;background:'+(over?'#bb4242':'#c58d20')+';width:'+pct+'%';bar.append(fill);card.append(bar);
+   budgetAdminLine(card,'Budget utilizzato',Math.round(100*m.outgoingCents/m.budgetBaseCents)+'%');
+  }else card.append(node('p','warning','Nessuna pensione configurata per il mese.'));
+  budgetAdminLine(card,'Pensione prevista',eur(m.pensionPlannedCents));
+  budgetAdminLine(card,'Pensione accreditata registrata, al netto degli arretrati',eur(m.pensionReceivedCents));
+  if(!m.pensionRegistered)card.append(node('p','meta','Accredito non ancora verificato.'));
+  if(m.pensionIncomeToReview&&m.pensionIncomeToReview.length)card.append(node('p','warning','Alcune entrate non corrispondono alle pensioni configurate: verificare gli accrediti.'));
+  budgetAdminLine(card,'Spese registrate',eur(m.expenseCents));
+  budgetAdminLine(card,'Compensi pagati',eur(m.paidCents));
+  budgetAdminLine(card,'Totale uscite',eur(m.outgoingCents));
+  const due=isCurrent?data.outstandingAll:m.outstanding;
+  budgetAdminLine(card,isCurrent?'Compensi da saldare (anche mesi precedenti)':'Compensi del mese tuttora da saldare',eur(due.totalCents));
+  due.people.forEach(p=>budgetAdminLine(card,p.name+' · '+p.items+' prestazioni',eur(p.cents)));
+  if(due.blockedCount)card.append(node('p','warning',due.blockedCount+' prestazioni approvate non quantificabili. Proiezione incompleta.'));
+  if(m.projectedNetCents!==null){
+   const net=m.projectedNetCents;
+   card.append(node('strong','', (net<0?'Disavanzo ipotizzato: ':'Residuo ipotizzato dopo i pagamenti: ')+eur(Math.abs(net))));
+   if(past)card.append(node('p','meta','Simulazione con i compensi del mese ancora insoluti oggi, non una fotografia storica del debito.'));
+  }
+  if(isCurrent)card.append(node('p','meta','La proiezione include tutti i compensi approvati e non saldati maturati fino a oggi.'));
+  output.append(card);
+ });
+ output.append(node('p','eco-caution','Il budget è una previsione, non il saldo Poste. Sono esclusi gli arretrati, le spese non registrate e le prestazioni non approvate. Nessun movimento contabile viene creato.'));
+ $('#budgetAdminStato').textContent='Budget aggiornato dai dati di prova.';
+}
+function budgetAdminLoad(){
+ const request=++budgetAdminRequest,from=$('#budgetAdminDal').value,to=$('#budgetAdminAl').value;
+ const status=$('#budgetAdminStato');$('#budgetAdminRisultato').replaceChildren();
+ if(!from||!to||from>to){status.textContent='Seleziona un periodo valido.';return;}
+ status.textContent='Caricamento del budget…';
+ google.script.run.withSuccessHandler(function(data){
+  if(request!==budgetAdminRequest)return;
+  try{budgetAdminRender(data);}catch(e){status.textContent='Risposta del budget non valida.';}
+ }).withFailureHandler(function(e){
+  if(request===budgetAdminRequest)status.textContent='Errore: '+(e.message||e);
+ }).leggiBudgetAdminTest(from,to);
+}
+$('#budgetAdminAggiorna').addEventListener('click',budgetAdminLoad);
+initBudgetAdminPeriod();
+const appViews=['quadro','budget','prestazioni','pagamenti','spese','liquidita','pensioni'];
 function navigateApp(tab){
  if(appViews.indexOf(tab)===-1)tab='quadro';
  document.querySelectorAll('[data-view]').forEach(function(section){
@@ -979,6 +1060,7 @@ function navigateApp(tab){
   btn.setAttribute('aria-pressed',String(btn.dataset.tab===tab));
  });
  if(tab==='quadro')quadroLoad();
+ if(tab==='budget')budgetAdminLoad();
  if(tab==='liquidita')liqLoad();
  if(tab==='pensioni')penLoad();
  if(tab==='spese')ecoLoad();
