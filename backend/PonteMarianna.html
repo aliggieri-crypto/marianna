@@ -18,6 +18,10 @@ nav button{background:#fff9ed;color:#8e1f2f}
 nav button[aria-pressed=true]{background:#8e1f2f;color:#fff}
 button:focus-visible,input:focus-visible{outline:3px solid #f0bc42;outline-offset:3px}
 button:disabled{opacity:.5}
+.decision{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.decision button{padding:7px 12px;font-size:13px}
+.decision .reject{background:#fff;color:#8e1f2f}
+.line strong{display:block}
 label{display:flex;flex-direction:column;gap:6px;flex:1;min-width:175px}
 input{font:inherit;border-radius:10px;border:1px solid #d5c7c2;padding:10px}
 .filters{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:12px 0}
@@ -31,7 +35,7 @@ input{font:inherit;border-radius:10px;border:1px solid #d5c7c2;padding:10px}
 <body>
 <header><h1>Marianna · area personale</h1><p>Prova autenticata con account Google · accesso limitato</p></header>
 <main>
-<div class="notice">Prova in sola lettura: non è possibile approvare turni o registrare pagamenti da questa pagina.</div>
+<div class="notice">Archivio di prova: puoi approvare o rifiutare i turni non saldati ancora in attesa. I pagamenti non sono ancora disponibili.</div>
 <nav aria-label="Sezioni">
 <button type="button" id="tabSpese" aria-pressed="true">Spese</button>
 <button type="button" id="tabTurni" aria-pressed="false">Turni Sara e Sonia</button>
@@ -86,12 +90,43 @@ function refresh(){
   }else{
    $('#summary').textContent=data.count+' turni';
    data.entries.forEach(function(r){
-    addLine(displayDate(r.date)+' · '+r.person+' · '+r.start+'–'+r.end+
-      ' · '+r.activity+' · '+r.status+(r.paid==='Saldato'?' · Saldato':''));
+    const row=document.createElement('div');row.className='line';
+    const title=document.createElement('strong');
+    title.textContent=displayDate(r.date)+' · '+r.person+' · '+r.start+'–'+r.end;
+    row.append(title);
+    const info=document.createElement('span');
+    info.textContent=r.activity+' · '+r.status+(r.paid==='Saldato'?' · Saldato':'');
+    row.append(info);
+    if(['In attesa','Da verificare'].includes(r.status)&&
+       (!r.paid||r.paid==='Non saldato')){
+      const actions=document.createElement('div');actions.className='decision';
+      [['Approvato','Approva'],['Rifiutato','Rifiuta']].forEach(function(opt){
+        const b=document.createElement('button');b.type='button';
+        if(opt[0]==='Rifiutato')b.className='reject';
+        b.textContent=opt[1];
+        b.addEventListener('click',function(){
+          const ok=confirm('Confermi '+opt[1].toLowerCase()+' del turno di '+
+            r.person+' del '+displayDate(r.date)+'?\\nOperazione nell’archivio di prova.');
+          if(!ok)return;
+          Array.from(actions.querySelectorAll('button')).forEach(function(x){x.disabled=true;});
+          $('#status').textContent='Registrazione della decisione in corso…';
+          google.script.run.withSuccessHandler(function(result){
+            $('#status').textContent='Decisione registrata: '+result.status+'.';
+            refresh();
+          }).withFailureHandler(function(e){
+            $('#status').textContent='Operazione non riuscita: '+(e.message||e);
+            Array.from(actions.querySelectorAll('button')).forEach(function(x){x.disabled=false;});
+          }).decidiTurnoMariannaPonteTest(r.id,r.status,opt[0]);
+        });
+        actions.append(b);
+      });
+      row.append(actions);
+    }
+    $('#list').append(row);
    });
   }
   if(!data.entries.length)addLine('Nessuna registrazione nel periodo.');
-  $('#status').textContent='Dati di prova aggiornati in sola lettura.'+
+  $('#status').textContent='Dati di prova aggiornati.'+
     (data.extra?' Altri elementi non mostrati: '+data.extra+'.':'');
  }).withFailureHandler(function(e){
   $('#refresh').disabled=false;
