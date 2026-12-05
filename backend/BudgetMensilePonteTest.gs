@@ -41,11 +41,14 @@ function budgetMensilePonteTest_(input) {
       cents:denaroPonte_(r[2])};
   });
   const income=read('Entrate ricevute',
-    ['ID entrata','Data entrata',null,null,null,null,null]);
+    ['ID entrata','Data accredito','Tipologia','Importo ricevuto (€)',
+     'Periodo di riferimento','Arretrati (€)','Note']);
   const expenses=read('Spese',
-    ['ID spesa',null,'Data spesa',null,null,'Importo (€)',null,null,null]);
+    ['ID spesa','Data registrazione','Data spesa','Categoria','Descrizione',
+     'Importo (€)','Registrato da','Note','Fonte pagamento']);
   const payments=read('Pagamenti',
-    [null,null,null,null,null,null,null,null,null,null,null]);
+    ['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al',
+     'Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento']);
   const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
   const months=[];
   let cursor=fromMonth;
