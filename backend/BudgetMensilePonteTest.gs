@@ -5,7 +5,8 @@
  * Non legge né restituisce saldi Poste, contanti, trasferimenti o patrimonio.
  * Il risultato può essere usato dal portale personale SENZA rivelare risparmi.
  * Le uscite sono spese registrate + compensi effettivamente pagati.
- * Le pensioni previste non sono considerate ricevute.
+ * Il budget personale usa le pensioni mensili configurate automaticamente.
+ * Le pensioni previste non sono considerate ricevute; i dati contabili restano separati.
  */
 function budgetMensilePonteTest_(input) {
   const d=controlloDatePonte_(input);
@@ -63,7 +64,7 @@ function budgetMensilePonteTest_(input) {
     const cutoff=end<today?end:today;
     let pensionCents=0,expenseCents=0,paidCents=0;
     let pensionEntries=0;
-    const plannedByName={};
+    const plannedByName=Object.create(null);
     segments.forEach(function(s){
       if(s.from>cursor||s.to&&s.to<cursor)return;
       if(plannedByName[s.key]!==undefined)
@@ -104,10 +105,14 @@ function budgetMensilePonteTest_(input) {
     }
     const outCents=expenseCents+paidCents;
     const verified=pensionEntries>0&&pensionCents>0;
+    const budget=calcolaBudgetPrevistoPonteTest_(plannedCents,outCents,start>today);
     months.push({
       month:cursor,from:start,to:end,asOf:cutoff>=start?cutoff:null,
       nextPensionDate:nextDate,
       pensionPlannedCents:plannedCents,
+      budgetBasis:'planned',budgetBaseCents:budget.baseCents,
+      budgetRemainingCents:budget.remainingCents,budgetOverCents:budget.overCents,
+      budgetStatus:budget.status,
       pensionReceivedCents:pensionCents,pensionRegistered:verified,
       pensionEntries:pensionEntries,pensionIncomeToReview:incomeMismatch,
       pensionNeedsConfirmation:plannedCents>0&&!verified,
@@ -126,12 +131,22 @@ function budgetMensilePonteTest_(input) {
     test:true,from:d.from,to:d.to,asOf:today,months:months,
     // Nessun dato sul conto o sulla liquidità è presente nella risposta.
     note:'Le pensioni previste e i loro aumenti sono letti dalla configurazione '+
-      'già esistente nell’admin, ma non equivalgono a incassi. Il budget usa '+
-      'solo gli accrediti effettivi riconducibili a una pensione configurata '+
-      '(senza arretrati), le spese e i compensi pagati. '+
+      'già esistente nell’admin, ma non equivalgono a incassi. Il budget personale '+
+      'usa automaticamente le pensioni previste, le spese e i compensi pagati. '+
+      'Gli accrediti effettivi e i relativi arretrati sono tenuti separati. '+
       'Non include compensi ancora da saldare o spese non registrate. '+
       'Un disavanzo non equivale a un prelievo effettivo dal conto.'
   };
+}
+
+/** Calcolo puro del budget mensile previsto; nessun movimento contabile. */
+function calcolaBudgetPrevistoPonteTest_(plannedCents,outCents,future) {
+  if(future||plannedCents<=0)return {baseCents:null,remainingCents:null,overCents:null,
+    status:future?'future':'pension_not_configured'};
+  return {baseCents:plannedCents,remainingCents:Math.max(0,plannedCents-outCents),
+    overCents:Math.max(0,outCents-plannedCents),
+    status:outCents>plannedCents?'over':outCents===plannedCents?'exhausted':
+      (plannedCents-outCents)<=plannedCents*0.2?'low':'within'};
 }
 
 /** Diagnostica temporanea: sola lettura, nessun importo o segreto nel log. */
@@ -141,7 +156,19 @@ function diagnosticaBudgetTest() {
     if (!result || result.test !== true || !Array.isArray(result.months) || result.months.length !== 1) {
       throw new Error('Risposta del motore budget non conforme.');
     }
-    console.log('TEST OK: motore budget funzionante. Nessun dato modificato.');
+    const cases=[[10000,2000,false,8000,0,'within'],[10000,8500,false,1500,0,'low'],
+      [10000,10000,false,0,0,'exhausted'],[10000,12000,false,0,2000,'over'],
+      [0,100,false,null,null,'pension_not_configured'],[10000,0,true,null,null,'future']];
+    cases.forEach(function(a){
+      const b=calcolaBudgetPrevistoPonteTest_(a[0],a[1],a[2]);
+      if(b.remainingCents!==a[3]||b.overCents!==a[4]||b.status!==a[5])
+        throw new Error('Test sintetico budget non superato.');
+    });
+    const month=result.months[0];
+    if(month.budgetBasis!=='planned'||(month.budgetBaseCents!==null &&
+      month.budgetRemainingCents!==Math.max(0,month.pensionPlannedCents-month.outgoingCents)))
+      throw new Error('Budget automatico non coerente con le pensioni configurate.');
+    console.log('TEST OK: budget automatico e casi limite verificati. Nessun dato modificato.');
   } catch (e) {
     console.error('ERRORE BUDGET: ' + String(e.message || e));
   }
