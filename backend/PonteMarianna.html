@@ -126,6 +126,9 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 .budget-track{height:16px;border-radius:20px;background:#dce7dc;overflow:hidden}
 .budget-fill{height:100%;background:#c58d20;border-radius:20px}
 .budget-over .budget-fill{background:#bb4242}
+#manualShiftStatus{margin:12px 0 0;font-size:15px;min-height:22px}
+#manualShiftForfaitLabel input{min-height:0;width:auto}
+body[data-preview=phone] #manualShiftSection .expense-grid{grid-template-columns:1fr}
 </style>
 </head>
 <body data-preview="auto">
@@ -173,6 +176,28 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
    <p id="expenseStatus" role="status" aria-live="polite">Verifica delle categorie in corso…</p>
   </form>
  </section>
+ <section class="expense-form" id="manualShiftSection" aria-labelledby="manualShiftTitle" hidden>
+<h2 id="manualShiftTitle" style="margin-top:0">Registra una prestazione</h2>
+<p class="expense-help">Registra una prestazione di Sara o Sonia. Il sistema controlla i doppioni e gli orari sovrapposti prima di salvare. La prestazione resta in attesa di approvazione.</p>
+<form id="manualShiftForm">
+<fieldset id="manualShiftFields" style="border:0;padding:0;margin:0;min-width:0">
+<div class="expense-grid">
+<label>Persona incaricata<select id="manualShiftPerson" required><option value="">Caricamento…</option></select></label>
+<label>Data della prestazione<input id="manualShiftDate" type="date" min="2020-01-01" max="2100-12-31" required></label>
+<label>Ingresso<input id="manualShiftStart" type="time" required></label>
+<label>Uscita<input id="manualShiftEnd" type="time" required></label>
+<label>Attività<select id="manualShiftActivity" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
+<label>Rimborso biglietti (€)<input id="manualShiftTicket" type="text" inputmode="decimal" value="0" maxlength="10"></label>
+<label class="wide" id="manualShiftForfaitLabel" hidden style="display:none"><span><input id="manualShiftForfait" type="checkbox" style="width:auto"> <span id="manualShiftForfaitText">Applica forfait di accompagnamento</span></span></label>
+<label class="wide">Note facoltative<textarea id="manualShiftNotes" rows="2" maxlength="160"></textarea></label>
+</div>
+<p class="expense-help" id="manualShiftDuration" aria-live="polite"></p>
+<button type="submit" class="primary" id="manualShiftSubmit" disabled>Registra prestazione di prova</button>
+</fieldset>
+</form>
+<p class="expense-help" id="manualShiftStatus" role="status" aria-live="polite"></p>
+<button type="button" id="manualShiftReload" hidden>Ricarica assistenti</button>
+</section>
  <section class="card" aria-label="Dati archivio">
   <h2>Periodo di consultazione</h2>
   <div class="filters">
@@ -421,6 +446,8 @@ function changeTab(next){
  $('#tabPagamenti').setAttribute('aria-pressed',String(tab==='pagamenti'));
  $('#personLabel').hidden=tab!=='pagamenti';
  $('#expenseFormSection').hidden=tab!=='spese';
+ $('#manualShiftSection').hidden=tab!=='turni';
+ if(tab==='turni')manualShiftLoad();
  $('#budgetPanel').hidden=tab!=='budget';
  $('#heading').textContent=tab==='budget'?'Il mio budget mensile':
   tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':'Pagamenti delle assistenti';
@@ -638,6 +665,95 @@ function periodoMeseCorrenteRoma(now){
  const last=String(new Date(Date.UTC(Number(year),Number(month),0)).getUTCDate()).padStart(2,'0');
  return {from:year+'-'+month+'-01',to:year+'-'+month+'-'+last,today:year+'-'+month+'-'+day};
 }
+let manualShiftPeople=[],manualShiftLoaded=false,manualShiftLoading=false,manualShiftSaving=false,manualShiftPending=null;
+function manualShiftStatus(message){$('#manualShiftStatus').textContent=message;}
+function manualShiftDay(){
+ const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+ return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
+}
+function manualShiftUpdate(){
+ const a=$('#manualShiftStart').value,b=$('#manualShiftEnd').value;
+ const mins=s=>{const p=s.split(':').map(Number);return p[0]*60+p[1];};
+ const duration=a&&b?mins(b)-mins(a):0;
+ $('#manualShiftDuration').textContent=a&&b?(duration>0?'Durata: '+Math.floor(duration/60)+' h '+(duration%60)+' min':'L’uscita deve essere successiva all’ingresso.'):'';
+ const person=manualShiftPeople.find(p=>p.id===$('#manualShiftPerson').value);
+ const enabled=!!person&&person.forfaitCents>0&&$('#manualShiftActivity').value==='Accompagnamento';
+ const label=$('#manualShiftForfaitLabel');
+ label.hidden=!enabled;label.style.display=enabled?'flex':'none';
+ if(!enabled)$('#manualShiftForfait').checked=false;
+ if(enabled)$('#manualShiftForfaitText').textContent='Applica forfait di accompagnamento ('+eur(person.forfaitCents)+')';
+ $('#manualShiftSubmit').disabled=manualShiftSaving||!manualShiftLoaded||!person;
+}
+function manualShiftLoad(){
+ if(manualShiftLoaded||manualShiftLoading)return;
+ manualShiftLoading=true;$('#manualShiftReload').hidden=true;
+ manualShiftStatus('Caricamento assistenti…');
+ function failed(e){
+  manualShiftLoading=false;manualShiftLoaded=false;
+  $('#manualShiftReload').hidden=false;manualShiftUpdate();
+  manualShiftStatus('Impossibile caricare le assistenti: '+String(e&&e.message?e.message:e));
+ }
+ try{
+  google.script.run.withSuccessHandler(function(r){
+   manualShiftLoading=false;
+   if(!r||r.test!==true||!Array.isArray(r.people)||!r.people.length){failed('Nessuna assistente attiva.');return;}
+   manualShiftPeople=r.people;
+   const input=$('#manualShiftPerson');input.replaceChildren(new Option('Seleziona',''));
+   r.people.forEach(p=>input.add(new Option(p.name,p.id)));
+   manualShiftLoaded=true;manualShiftStatus('');manualShiftUpdate();
+  }).withFailureHandler(failed).opzioniRegistrazionePrestazioneMariannaTest();
+ }catch(e){failed(e);}
+}
+function manualShiftSave(event){
+ event.preventDefault();
+ if(manualShiftSaving||!manualShiftLoaded)return;
+ const form=$('#manualShiftForm');
+ if(!form.reportValidity())return;
+ const person=$('#manualShiftPerson').value,date=$('#manualShiftDate').value,
+  start=$('#manualShiftStart').value,end=$('#manualShiftEnd').value,
+  activity=$('#manualShiftActivity').value,notes=$('#manualShiftNotes').value.trim(),
+  raw=$('#manualShiftTicket').value.trim().replace(',','.');
+ if(!manualShiftPeople.some(p=>p.id===person)||!date||!start||!end||start>=end||
+    !/^\d{1,4}(?:\.\d{1,2})?$/.test(raw||'0')||Number(raw||'0')>1000){
+  manualShiftStatus('Controlla assistente, data, orari e rimborso (massimo 1.000 €).');return;
+ }
+ const payload={person,date,start,end,activity,notes,ticketCents:Math.round(Number(raw||'0')*100),
+  withForfait:$('#manualShiftForfait').checked};
+ if(!confirm('Confermi la registrazione di prova di '+(person==='sara'?'Sara':'Sonia')+' il '+displayDate(date)+' dalle '+start+' alle '+end+'?'))return;
+ const fingerprint=JSON.stringify(payload);
+ if(manualShiftPending&&manualShiftPending.fingerprint!==fingerprint){
+  manualShiftStatus('La registrazione precedente non è stata confermata. Controlla l’elenco, poi riprova con gli stessi dati o ricarica la pagina.');return;
+ }
+ if(!window.crypto||typeof crypto.randomUUID!=='function'){
+  manualShiftStatus('Identificativo sicuro non disponibile.');return;
+ }
+ const id=manualShiftPending?manualShiftPending.id:crypto.randomUUID();
+ manualShiftPending={id,fingerprint};
+ manualShiftSaving=true;$('#manualShiftFields').disabled=true;
+ manualShiftStatus('Registrazione in corso…');
+ function release(){manualShiftSaving=false;$('#manualShiftFields').disabled=false;manualShiftUpdate();}
+ function failed(e){release();manualShiftStatus('Registrazione non confermata: '+String(e&&e.message?e.message:e)+'. Controlla l’elenco prima di riprovare con gli stessi dati.');}
+ try{
+  google.script.run.withSuccessHandler(function(r){
+   if(!r||r.test!==true){failed('Risposta non valida');return;}
+   if(r.conflict===true){
+    manualShiftPending=null;release();
+    manualShiftStatus(r.message||'Prestazione sovrapposta. Nessuna registrazione.');return;
+   }
+   if(r.id!==id||typeof r.duplicate!=='boolean'){failed('Esito non valido');return;}
+   manualShiftPending=null;form.reset();$('#manualShiftDate').value=manualShiftDay();
+   release();manualShiftStatus((r.duplicate?'Prestazione già registrata: nessun duplicato creato.':'Prestazione registrata. In attesa di approvazione.')+
+     (date<$('#start').value||date>$('#end').value?' La data è fuori dal periodo di consultazione: modifica il periodo per visualizzarla.':''));
+   if(tab==='turni')refresh();
+  }).withFailureHandler(failed).registraPrestazioneMariannaTest(id,person,date,start,end,activity,payload.ticketCents,payload.withForfait,notes);
+ }catch(e){failed(e);}
+}
+$('#manualShiftDate').value=manualShiftDay();
+$('#manualShiftForm').addEventListener('submit',manualShiftSave);
+$('#manualShiftForm').addEventListener('input',manualShiftUpdate);
+$('#manualShiftForm').addEventListener('change',manualShiftUpdate);
+$('#manualShiftReload').addEventListener('click',manualShiftLoad);
+
 const initialPeriod=periodoMeseCorrenteRoma(new Date());
 $('#start').value=initialPeriod.from;
 $('#end').value=initialPeriod.to;
