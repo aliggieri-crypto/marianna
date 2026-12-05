@@ -48,6 +48,11 @@ h2{font-size:20px;margin:0 0 15px}
 .amount{font-size:clamp(25px,2.5vw,32px);font-weight:800;color:var(--roma);margin:18px 0 12px}
 .line{padding:14px 0;border-top:1px solid #eee4df}
 .line strong{display:block;font-size:15px}
+.payment-confirm{display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:18px;margin-top:22px;border:1px solid #efdbad;background:#fffaf0;border-radius:16px}
+.payment-confirm label{display:flex;flex-direction:column;gap:7px;min-width:190px}
+.payment-confirm select{border:1px solid #d5c7c2;border-radius:10px;padding:10px;background:white;min-height:44px}
+.payment-confirm .pay-button{background:var(--roma);color:#fff;border:1px solid var(--roma);padding:10px 15px}
+.payment-confirm p{font-size:13px;color:var(--muted);margin:0}
 .decision{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
 .decision button{padding:7px 14px;font-size:13px;min-height:37px}
 .decision .reject{background:#fff;color:var(--roma)}
@@ -136,6 +141,7 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 const $=q=>document.querySelector(q);
 let tab='spese';
 let requestSequence=0;
+let paymentRequest=null;
 const eur=c=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(c/100);
 const days=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
 function displayDate(s){
@@ -149,6 +155,7 @@ function addLine(text){
 }
 function changeTab(next){
  tab=next;
+ paymentRequest=null;
  if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
  $('#tabSpese').setAttribute('aria-pressed',String(tab==='spese'));
  $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
@@ -182,7 +189,58 @@ function refresh(){
        addLine('Esclusi dal pagamento: '+data.excluded.length+' turni');
        data.excluded.forEach(function(r){addLine(displayDate(r.date)+' · '+r.reason);});
      }
-     addLine('Anteprima di prova. Conferma del pagamento non ancora abilitata.');
+     if(data.canConfirm&&data.items.length>0&&data.totalCents>0){
+       const box=document.createElement('div');box.className='payment-confirm';
+       const label=document.createElement('label');
+       label.textContent='Fonte del pagamento';
+       const source=document.createElement('select');source.id='paySource';
+       source.setAttribute('aria-label','Fonte del pagamento');
+       [['','Seleziona'],['Poste','Poste'],['Contanti','Contanti']].forEach(function(opt){
+         source.add(new Option(opt[1],opt[0]));
+       });
+       label.append(source);box.append(label);
+       const button=document.createElement('button');button.type='button';
+       button.textContent='Conferma pagamento di prova';
+       button.className='pay-button';
+       box.append(button);
+       const notice=document.createElement('p');
+       notice.textContent='Operazione fittizia. Prima di confermare controlla beneficiario, periodo, importo e fonte.';
+       box.append(notice);
+       button.addEventListener('click',function(){
+         if(!['Poste','Contanti'].includes(source.value)){
+           $('#status').textContent='Seleziona Poste oppure Contanti.';return;
+         }
+         const currentKey=[data.person,data.from,data.to,data.totalCents,
+           data.items.map(x=>x.id).join(','),source.value].join('|');
+         if(paymentRequest&&paymentRequest.key!==currentKey)paymentRequest=null;
+         const message='Confermi il pagamento DI PROVA di '+eur(data.totalCents)+
+           ' a '+data.name+' dal '+displayDate(data.from)+' al '+displayDate(data.to)+
+           ' usando '+source.value+'?';
+         if(!confirm(message))return;
+         if(!paymentRequest){
+           if(!window.crypto||typeof window.crypto.randomUUID!=='function'){
+             $('#status').textContent='Identificativo sicuro non disponibile. Impossibile confermare.';
+             return;
+           }
+           paymentRequest={key:currentKey,id:'mpay-'+window.crypto.randomUUID()};
+         }
+         button.disabled=true;source.disabled=true;
+         $('#status').textContent='Registrazione del pagamento fittizio in corso…';
+         google.script.run.withSuccessHandler(function(result){
+           paymentRequest=null;$('#status').textContent='Pagamento registrato: '+eur(result.totalCents)+'.';
+           refresh();
+         }).withFailureHandler(function(e){
+           button.disabled=false;source.disabled=false;
+           $('#status').textContent='Esito non confermato: '+(e.message||e)+
+             ' Controlla lo storico prima di riprovare.';
+         }).confermaPagamentoMariannaPonteTest(paymentRequest.id,data.person,
+           data.from,data.to,data.items.map(function(x){return x.id;}),
+           data.totalCents,source.value);
+       });
+       $('#list').append(box);
+     }else{
+       addLine('Anteprima di prova. Conferma del pagamento non ancora abilitata.');
+     }
      $('#status').textContent='Importo calcolato dall’archivio di prova.';
    }).withFailureHandler(function(e){
      if(currentRequest!==requestSequence)return;
