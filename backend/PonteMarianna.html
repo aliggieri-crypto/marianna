@@ -128,6 +128,7 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 'use strict';
 const $=q=>document.querySelector(q);
 let tab='spese';
+let requestSequence=0;
 const eur=c=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(c/100);
 const days=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
 function displayDate(s){
@@ -141,26 +142,37 @@ function addLine(text){
 }
 function changeTab(next){
  tab=next;
- if(window.innerWidth<=980)closeMenu();
+ if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
  $('#tabSpese').setAttribute('aria-pressed',String(tab==='spese'));
  $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
  $('#heading').textContent=tab==='spese'?'Spese registrate':'Turni di Sara e Sonia';
  refresh();
 }
 function refresh(){
+ const currentRequest=++requestSequence;
+ const requestedTab=tab;
  const from=$('#start').value,to=$('#end').value;
  if(!from||!to||from>to){$('#status').textContent='Seleziona un periodo valido.';return;}
  $('#refresh').disabled=true;$('#list').replaceChildren();$('#summary').textContent='';
  $('#status').textContent='Caricamento…';
  google.script.run.withSuccessHandler(function(data){
+  if(currentRequest!==requestSequence||requestedTab!==tab)return;
   $('#refresh').disabled=false;
-  if(tab==='spese'){
+  $('#list').replaceChildren();
+  $('#summary').textContent='';
+  if(requestedTab==='spese'){
+   if(!data||!Array.isArray(data.entries)||!Number.isSafeInteger(data.totalCents)){
+    $('#status').textContent='Risposta delle spese non valida. Riprova.';return;
+   }
    $('#summary').textContent=eur(data.totalCents);
    data.entries.forEach(function(r){
     addLine(displayDate(r.date)+' · '+r.category+' · '+r.description+' · '+
       eur(r.cents)+' · '+r.source);
    });
   }else{
+   if(!data||!Array.isArray(data.entries)||!Number.isSafeInteger(data.count)){
+    $('#status').textContent='Risposta dei turni non valida. Riprova.';return;
+   }
    $('#summary').textContent=data.count+' turni';
    data.entries.forEach(function(r){
     const row=document.createElement('div');row.className='line';
@@ -202,27 +214,33 @@ function refresh(){
   $('#status').textContent='Dati di prova aggiornati.'+
     (data.extra?' Altri elementi non mostrati: '+data.extra+'.':'');
  }).withFailureHandler(function(e){
+  if(currentRequest!==requestSequence)return;
   $('#refresh').disabled=false;
   $('#status').textContent='Errore: '+(e.message||e);
- }).leggiDatiMariannaPonteTest(tab,from,to);
+ }).leggiDatiMariannaPonteTest(requestedTab,from,to);
 }
 const menu=$('#appSidebar'),toggle=$('#menuToggle'),backdrop=$('#menuBackdrop');
+function isMobileMenu(){
+ return window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview);
+}
 function setMenu(open){
- const mobile=window.innerWidth<=980||document.body.dataset.preview==='phone'||document.body.dataset.preview==='tablet';
- document.body.classList.toggle(mobile?'menu-open':'menu-closed',open);
- document.body.classList.remove(mobile?'menu-closed':'menu-open');
+ const mobile=isMobileMenu();
+ document.body.classList.toggle('menu-open',mobile&&open);
+ document.body.classList.toggle('menu-closed',!mobile&&!open);
  toggle.setAttribute('aria-expanded',String(open));
  backdrop.hidden=!open||!mobile;
 }
 function closeMenu(){setMenu(false);}
 toggle.addEventListener('click',function(){
- const mobile=window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview);
- setMenu(!document.body.classList.contains(mobile?'menu-open':'menu-closed'));
+ const mobile=isMobileMenu();
+ const currentlyOpen=mobile?document.body.classList.contains('menu-open'):
+   !document.body.classList.contains('menu-closed');
+ setMenu(!currentlyOpen);
 });
 $('#closeMenu').addEventListener('click',closeMenu);
 backdrop.addEventListener('click',closeMenu);
 $('#devicePreview').addEventListener('change',function(){
- document.body.dataset.preview=this.value;closeMenu();
+ document.body.dataset.preview=this.value;setMenu(!isMobileMenu());
 });
 $('#tabSpese').addEventListener('click',()=>changeTab('spese'));
 $('#tabTurni').addEventListener('click',()=>changeTab('turni'));
