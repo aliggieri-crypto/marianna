@@ -814,6 +814,43 @@ function liqRender(d){
  ].forEach(function(pair){
   const e=node('div','q-item');e.append(node('div','',pair[0]),node('strong','',eur(pair[1])));stat.append(e);
  });output.append(stat);
+ // I movimenti di periodo sono distinti dai saldi effettivamente rilevati.
+ if(d.recordedMovement&&d.transferSummary&&d.unidentified){
+  const movements=node('div','summary');
+  movements.append(node('h3','','Movimenti attribuiti nel periodo'));
+  movements.append(node('p','meta','Questi sono movimenti registrati, non saldi disponibili né previsioni del saldo attuale.'));
+  [['Poste',d.recordedMovement.Poste],['Contanti',d.recordedMovement.Contanti]].forEach(function(pair){
+   const name=pair[0],flow=pair[1];
+   if(!flow)return;
+   const area=node('div','line');
+   area.append(node('strong','',name));
+   area.append(node('div','','Spese: '+eur(flow.expenseCents)+
+     ' · Compensi: '+eur(flow.personnelCents)));
+   area.append(node('div','','Trasferimenti in entrata: '+eur(flow.transferInCents)+
+     ' · Trasferimenti in uscita: '+eur(flow.transferOutCents)));
+   area.append(node('div','','Variazione netta dei soli movimenti classificati: '+
+     eur(flow.netCents)));
+   movements.append(area);
+  });
+  const unknown=node('div','line');
+  unknown.append(node('strong','','Movimenti senza fonte identificata'));
+  unknown.append(node('div','','Spese: '+eur(d.unidentified.expenseCents)+
+    ' ('+d.unidentified.expenseCount+') · Compensi: '+
+    eur(d.unidentified.personnelCents)+' ('+d.unidentified.personnelCount+')'));
+  unknown.append(node('div','','Totale da chiarire: '+eur(d.unidentified.totalCents)));
+  movements.append(unknown);
+  const transfers=d.transferSummary;
+  movements.append(node('div','line','Trasferimenti interni: Poste → Contanti '+
+   eur(transfers.posteToCashCents)+' ('+transfers.posteToCashCount+
+   '), Contanti → Poste '+eur(transfers.cashToPosteCents)+
+   ' ('+transfers.cashToPosteCount+'). Non sono spese.'));
+  if(Array.isArray(d.warnings)&&d.warnings.length){
+   const alerts=node('div','line');alerts.append(node('strong','','Segnalazioni'));
+   d.warnings.forEach(function(message){alerts.append(node('div','',message));});
+   movements.append(alerts);
+  }
+  output.append(movements);
+ }
  const lines=node('div','summary');lines.append(node('h3','','Trasferimenti registrati nel periodo'));
  if(!d.transfers.length)lines.append(node('p','','Nessun trasferimento registrato.'));
  d.transfers.forEach(function(t){
