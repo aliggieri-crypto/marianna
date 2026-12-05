@@ -567,8 +567,17 @@ function ecoShowForm(mode){
 function ecoShow(result){
  ecoCategories=result.categories||[];
  const target=$('#ecoRiepilogo');target.replaceChildren();
+ if(!Array.isArray(result.payments)||!Array.isArray(result.paidByPerson)||
+    ![result.expenseCents,result.paidCents,result.outgoingCents].every(n=>Number.isSafeInteger(n)&&n>=0)||
+    result.outgoingCents!==result.expenseCents+result.paidCents||
+    !result.paidByPerson.every(p=>p&&typeof p.person==='string'&&Number.isSafeInteger(p.cents)&&p.cents>=0)||
+    result.paidByPerson.reduce((s,p)=>s+p.cents,0)!==result.paidCents){
+  $('#ecoStato').textContent='Riepilogo delle uscite non disponibile. Verifica che EconomiaTest.gs sia aggiornato e riprova.';
+  return;
+ }
  const stats=node('div','eco-stats');
- [['Entrate ricevute',result.incomeCents],['Spese registrate',result.expenseCents]].forEach(function(pair){
+ [['Entrate ricevute',result.incomeCents],['Spese registrate',result.expenseCents],
+  ['Compensi pagati',result.paidCents],['Totale uscite',result.outgoingCents]].forEach(function(pair){
   const b=node('div');b.append(node('span','',pair[0]),node('strong','',eur(pair[1])));stats.append(b);
  });
  const last=node('div');
@@ -576,17 +585,25 @@ function ecoShow(result){
  last.append(node('strong','',result.lastPoste?eur(result.lastPoste.cents):'Non registrato'));
  if(result.lastPoste)last.append(node('div','meta','Al '+result.lastPoste.date));
  stats.append(last);target.append(stats);
- const x=node('div','eco-caution','Entrate e spese sono registrazioni distinte. Questo riepilogo non è un estratto conto e non considera automaticamente pagamenti al personale o prelievi: non sommare le uscite due volte.');
+ const detail=node('div','summary');
+ detail.append(node('h3','','Compensi pagati alle assistenti'));
+ if(!result.paidByPerson.length)detail.append(node('p','','Nessun compenso pagato nel periodo.'));
+ result.paidByPerson.forEach(function(p){
+  detail.append(node('div','line','Compensi pagati a '+p.person+': '+eur(p.cents)));
+ });
+ target.append(detail);
+ const x=node('div','eco-caution','Il totale delle uscite comprende le spese registrate e i compensi confermati, conteggiati una sola volta. I prelievi non sono spese. Questo riepilogo non è un estratto conto e il saldo Poste è una rilevazione manuale.');
  target.append(x);
  const lines=node('div','summary');
  lines.append(node('h3','','Movimenti del periodo'));
  const combined=[
-  ...result.expenses.map(p=>({date:p.date,label:'Spesa · '+p.category+' · '+p.description,cents:-p.cents})),
+  ...result.expenses.map(p=>({date:p.date,label:'Spesa · '+p.category+' · '+p.description,cents:-p.cents,source:p.source})),
+  ...result.payments.map(p=>({date:p.date,label:'Compensi assistenti · '+p.person,cents:-p.cents,source:p.source})),
   ...result.income.map(p=>({date:p.date,label:'Entrata · '+p.kind,cents:p.cents}))
  ].sort((a,b)=>b.date.localeCompare(a.date));
  if(!combined.length)lines.append(node('p','','Nessun movimento nel periodo.'));
  combined.slice(0,30).forEach(function(p){
-  lines.append(node('div','line',p.date+' · '+p.label+' · '+eur(p.cents)));
+  lines.append(node('div','line',p.date+' · '+p.label+' · '+eur(p.cents)+(p.source?' · '+p.source:'')));
  });
  if(combined.length>30)lines.append(node('p','','Altri movimenti non mostrati: '+(combined.length-30)));
  target.append(lines);
