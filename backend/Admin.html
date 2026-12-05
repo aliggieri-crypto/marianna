@@ -173,7 +173,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 @media(max-width:780px){.bank-chart-grid{grid-template-columns:1fr}}
 @media(max-width:470px){.bank-bar-row{grid-template-columns:1fr auto}.bank-bar-track{grid-column:1/-1;grid-row:2}.bank-donut{width:128px;height:128px}}
 
-  </style>
+  
+.report-card{margin:16px 0}.report-card h2{margin-top:0}#reportActions[hidden]{display:none!important}.report-card .actions button{min-width:145px}
+</style>
 </head>
 <body>
 <header class="app-header">
@@ -215,6 +217,26 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 </div>
 <h2>Prestazioni registrate</h2>
 <p id="status" class="status" role="status" aria-live="polite">Caricamento…</p>
+
+<div class="card report-card" aria-labelledby="reportTitle">
+<h2 id="reportTitle">Report delle prestazioni</h2>
+<p class="status">Prepara il PDF di una sola assistente. Il documento contiene esclusivamente dati di prova.</p>
+<div class="settlement-form">
+<label>Assistente<select id="reportPerson"><option value="sara">Sara</option><option value="sonia">Sonia</option></select></label>
+<label>Dal<input id="reportFrom" type="date"></label>
+<label>Al<input id="reportTo" type="date"></label>
+<label>Prestazioni<select id="reportFilter"><option value="all">Tutte</option><option value="approved">Approvate</option><option value="pending">In attesa o da verificare</option><option value="paid">Saldate</option><option value="unpaid">Non saldate</option><option value="rejected">Rifiutate</option></select></label>
+</div>
+<button type="button" class="primary" id="reportGenerate">Prepara PDF</button>
+<p id="reportStatus" class="status" role="status" aria-live="polite"></p>
+<div id="reportActions" class="actions" hidden>
+<button type="button" id="reportDownload">Scarica PDF</button>
+<button type="button" id="reportShare">Condividi via WhatsApp</button>
+<button type="button" id="reportEmail">Email (allega PDF)</button>
+</div>
+<p class="meta">Se il dispositivo non supporta la condivisione dei file, scarica il PDF e allegalo manualmente. Verifica sempre il destinatario prima di inviare.</p>
+</div>
+
 <div id="items" class="list"></div>
 </section>
 
@@ -1165,6 +1187,98 @@ $('#devicePreview').addEventListener('change',function(){
 window.addEventListener('resize',function(){
  if(mobileNav()&&!document.body.classList.contains('menu-open'))setSidebar(false);
 });
+
+
+let reportFile=null,reportSeq=0;
+function reportSetStatus(message){$('#reportStatus').textContent=message;}
+function reportReset(){
+ reportSeq++;reportFile=null;
+ $('#reportActions').hidden=true;
+ $('#reportGenerate').disabled=false;
+ reportSetStatus('');
+}
+function reportDownloadFile(){
+ if(!reportFile)return;
+ const url=URL.createObjectURL(reportFile);
+ const link=document.createElement('a');
+ link.href=url;link.download=reportFile.name;link.target='_blank';
+ document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function reportInit(){
+ const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+ const y=parts.find(p=>p.type==='year').value,m=parts.find(p=>p.type==='month').value;
+ $('#reportFrom').value=y+'-'+m+'-01';
+ $('#reportTo').value=y+'-'+m+'-'+String(new Date(Date.UTC(+y,+m,0)).getUTCDate()).padStart(2,'0');
+ ['reportPerson','reportFrom','reportTo','reportFilter'].forEach(id=>$('#'+id).addEventListener('change',reportReset));
+ $('#reportGenerate').addEventListener('click',reportGenerateFile);
+ $('#reportDownload').addEventListener('click',function(){
+  reportDownloadFile();reportSetStatus('Download richiesto. Controlla il file prima di inviarlo.');
+ });
+ $('#reportShare').addEventListener('click',async function(){
+  if(!reportFile)return;
+  const file=reportFile;
+  try{
+   if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})){
+    await navigator.share({files:[file],title:'Report prestazioni TEST'});
+    if(reportFile===file)reportSetStatus('Condivisione affidata al dispositivo. Verifica l’invio in WhatsApp.');
+    return;
+   }
+  }catch(e){
+   if(e.name==='AbortError'){if(reportFile===file)reportSetStatus('Condivisione annullata.');return;}
+  }
+  if(reportFile===file){
+   reportDownloadFile();
+   reportSetStatus('Condivisione diretta non disponibile. Apri WhatsApp e allega il PDF scaricato alla conversazione corretta.');
+  }
+ });
+ $('#reportEmail').addEventListener('click',function(){
+  if(!reportFile)return;
+  reportDownloadFile();
+  reportSetStatus('PDF scaricabile. Nel programma email allega il file manualmente e verifica il destinatario.');
+  const link=document.createElement('a');
+  link.href='mailto:?subject='+encodeURIComponent('Report prestazioni TEST - '+$('#reportPerson').selectedOptions[0].textContent)+
+    '&body='+encodeURIComponent('Ciao, ti invio il report delle prestazioni del periodo '+$('#reportFrom').value+' - '+$('#reportTo').value+'.\n\nAllegare il PDF scaricato prima di inviare. Documento di prova.');
+  link.target='_blank';link.rel='noopener';document.body.append(link);link.click();link.remove();
+ });
+}
+function reportGenerateFile(){
+ reportReset();
+ const seq=reportSeq,person=$('#reportPerson').value,from=$('#reportFrom').value,to=$('#reportTo').value,filter=$('#reportFilter').value;
+ if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){
+  reportSetStatus('Seleziona un periodo valido, di massimo un anno.');return;
+ }
+ $('#reportGenerate').disabled=true;reportSetStatus('Preparazione del PDF…');
+ const timer=setTimeout(function(){
+  if(seq!==reportSeq)return;
+  reportSeq++;$('#reportGenerate').disabled=false;
+  reportSetStatus('Il servizio non ha risposto. Premi Prepara PDF per riprovare.');
+ },90000);
+ function finish(){
+  clearTimeout(timer);
+  if(seq!==reportSeq)return false;
+  $('#reportGenerate').disabled=false;return true;
+ }
+ function failure(e){if(finish())reportSetStatus('Errore: '+String(e&&e.message?e.message:e||'servizio non disponibile'));}
+ try{
+  google.script.run.withSuccessHandler(function(data){
+   if(!finish())return;
+   try{
+    const filename='Prestazioni_'+(person==='sara'?'Sara':'Sonia')+'_'+from+'_'+to+'_TEST.pdf';
+    if(!data||data.test!==true||data.person!==person||data.filename!==filename||
+       data.mimeType!=='application/pdf'||typeof data.base64!=='string'||
+       !data.base64.startsWith('JVBERi0')||data.base64.length>10666668)
+      throw new Error('Risposta non valida.');
+    const binary=atob(data.base64),bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    reportFile=new File([bytes],filename,{type:'application/pdf'});
+    $('#reportActions').hidden=false;
+    reportSetStatus('PDF pronto: '+data.count+' prestazioni di '+(person==='sara'?'Sara':'Sonia')+'. Verifica il destinatario.');
+   }catch(e){reportFile=null;$('#reportActions').hidden=true;reportSetStatus('Impossibile preparare il PDF: '+e.message);}
+  }).withFailureHandler(failure).generaReportAdminTest(person,from,to,filter);
+ }catch(e){failure(e);}
+}
+reportInit();
 
 initLayout();
 navigateApp('quadro');
