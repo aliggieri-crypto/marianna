@@ -339,7 +339,9 @@ function anteprimaPagamentoPonteTest_(p){
     throw new Error('Identificativi dei turni duplicati.');
   return {person:person,name:String(pRows[0][1]||''),from:period.from,to:period.to,
     rateCents:rate,totalCents:cents,minutes:minutes,
-    items:items,excluded:excluded,test:true,canConfirm:false};
+    items:items,excluded:excluded,test:true,
+    canConfirm:PropertiesService.getScriptProperties().getProperty('PAYMENTS_ENABLED_TEST')==='true'&&
+      pays.getRange(1,11).getDisplayValue()==='Fonte pagamento'};
 }
 
 /** Tutte le modifiche allo stato admin passano dallo stesso ScriptLock
