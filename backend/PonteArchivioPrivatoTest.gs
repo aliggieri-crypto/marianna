@@ -285,11 +285,11 @@ function anteprimaPagamentoPonteTest_(p){
   const clock=function(v){
     if(v instanceof Date)return Utilities.formatDate(v,'Europe/Rome','HH:mm');
     const text=String(v||'').trim();
-    const m=/^(\\d{1,2}):(\\d{2})$/.exec(text);
+    const m=/^(\d{1,2}):(\d{2})$/.exec(text);
     return m?m[1].padStart(2,'0')+':'+m[2]:text;
   };
   const timeMinutes=function(t){
-    const m=/^([01]\\d|2[0-3]):([0-5]\\d)$/.exec(t);
+    const m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(t);
     return m?Number(m[1])*60+Number(m[2]):null;
   };
   let cents=0,minutes=0;
