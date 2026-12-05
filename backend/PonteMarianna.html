@@ -229,6 +229,7 @@ function changeTab(next){
  $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
  $('#tabPagamenti').setAttribute('aria-pressed',String(tab==='pagamenti'));
  $('#personLabel').hidden=tab!=='pagamenti';
+ $('#paymentDialogDemo').hidden=tab!=='pagamenti';
  $('#heading').textContent=tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':'Pagamenti delle assistenti';
  refresh();
 }
