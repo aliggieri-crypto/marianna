@@ -7,7 +7,7 @@
  */
 function chiamaPonteAdminTest_(action,data){
   const who=checkAdmin_();
-  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest'].includes(action))
+  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest'].includes(action))
     throw new Error('Operazione non consentita.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('ADMIN_BRIDGE_URL')||'').trim();
@@ -160,4 +160,31 @@ function diagnosticaReportAdminTest(){
     generaReportAdminTest(person,today.slice(0,7)+'-01',today,'all');
   });
   console.log('TEST OK: report PDF ricevuti dal ponte amministratore. Nessun dato modificato o inviato.');
+}
+
+
+/** Accesso amministrativo al registro esistente. Nessun PIN delle assistenti. */
+function opzioniInserimentoAdminTest(){
+  checkAdmin_();
+  const r=chiamaPonteAdminTest_('adminOpzioniRegistrazionePrestazioneTest',{});
+  if(!r||r.test!==true||!Array.isArray(r.people)||r.people.some(function(p){
+    return !['sara','sonia'].includes(p.id)||typeof p.name!=='string'||
+      !Number.isSafeInteger(p.forfaitCents)||p.forfaitCents<0;
+  }))throw new Error('Elenco assistenti non valido.');
+  return r;
+}
+function inserisciPrestazioneAdminTest(p){
+  checkAdmin_();
+  if(!p||Object.keys(p).sort().join(',')!=='activity,date,end,id,notes,person,start,ticketCents,withForfait')
+    throw new Error('Parametri non validi.');
+  const result=chiamaPonteAdminTest_('adminRegistraPrestazioneTest',p);
+  if(!result||result.test!==true||
+    (result.conflict!==true&&(result.id!==p.id||typeof result.duplicate!=='boolean')))
+    throw new Error('Registrazione non confermata: verifica il registro prima di riprovare.');
+  return result;
+}
+function diagnosticaInserimentoAdminTest(){
+  const r=opzioniInserimentoAdminTest();
+  if(!r.people.length)throw new Error('Nessuna assistente attiva.');
+  console.log('TEST OK: collegamento amministratore per registrazione prestazioni verificato. Nessun dato modificato.');
 }
