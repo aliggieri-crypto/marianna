@@ -34,7 +34,7 @@ function budgetMensilePonteTest_(input) {
   const segments=pensions.map(function(r){
     const from=dataPonte_(r[3]),to=r[4]?dataPonte_(r[4]):'';
     const name=String(r[1]||'').trim();
-    if(!/^\\d{4}-\\d{2}-01$/.test(from)||!name||to&&to<from)
+    if(!/^\d{4}-\d{2}-01$/.test(from)||!name||to&&to<from)
       throw new Error('Dati pensione configurata non validi.');
     return {name:name,key:name.toLocaleLowerCase('it-IT'),
       from:from.slice(0,7),to:to?to.slice(0,7):'',
