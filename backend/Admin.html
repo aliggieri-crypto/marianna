@@ -486,7 +486,7 @@ function ecoShowForm(mode){
   area.append(ecoField('Descrizione','ecoDescrizione','text',null,true));
   area.append(ecoField('Importo (€)','ecoImporto','text'));
   area.append(ecoField('Pagato con','ecoFonte','select',[
-    {id:'Non specificato',name:'Non specificato'},
+    {id:'',name:'Seleziona la fonte del pagamento'},
     {id:'Poste',name:'Conto Poste'},
     {id:'Contanti',name:'Contanti'}
   ]));
@@ -547,7 +547,14 @@ function ecoSave(){
  if(ecoSaving)return;
  const day=$('#ecoData').value, amount=$('#ecoImporto').value;
  if(!day||!amount.trim()){$('#ecoEsito').textContent='Indica data e importo.';return;}
- const id=ecoRequestId||('eco-'+crypto.randomUUID());ecoRequestId=id;
+ if(ecoMode==='spesa'&&!['Poste','Contanti'].includes($('#ecoFonte').value)){
+  $('#ecoEsito').textContent='Seleziona Poste oppure Contanti.';return;
+ }
+ if(!window.crypto||typeof crypto.randomUUID!=='function'){
+  $('#ecoEsito').textContent='Identificativo sicuro non disponibile.';return;
+ }
+ const prefix=ecoMode==='spesa'?'mexp-':'eco-';
+ const id=ecoRequestId||(prefix+crypto.randomUUID());ecoRequestId=id;
  const notes=$('#ecoNote').value;
  let method,args;
  if(ecoMode==='spesa'){
