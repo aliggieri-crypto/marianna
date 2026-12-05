@@ -125,7 +125,7 @@ function anteprimaPagamentoMariannaPonteTest(person,from,to){
   let obj;
   try{obj=JSON.parse(response.getContentText())}
   catch(e){throw new Error('Risposta del servizio dati non valida.')}
-  if(!obj||obj.ok!==true||obj.test!==true||obj.data.canConfirm!==false)
+  if(!obj||obj.ok!==true||obj.test!==true||!obj.data||typeof obj.data.canConfirm!=='boolean')
     throw new Error('Anteprima non disponibile. Riprova.');
   return obj.data;
 }
