@@ -125,25 +125,42 @@ function denaroPonte_(v){
   return Math.round(n*100);
 }
 function leggiSpesePonte_(input){
-  const d=controlloDatePonte_(input);
-  const sheet=archivioPonte_().getSheetByName(PONTE_PRIVATO_TEST.sheets.expenses);
+  const d=controlloDatePonte_(input),book=archivioPonte_();
+  const sheet=book.getSheetByName(PONTE_PRIVATO_TEST.sheets.expenses);
   if(!sheet)throw new Error('Scheda Spese assente.');
   const header=sheet.getRange(1,1,1,9).getDisplayValues()[0];
   if(header[0]!=='ID spesa'||header[2]!=='Data spesa'||header[5]!=='Importo (€)')
     throw new Error('Schema Spese errato.');
   const n=sheet.getLastRow(),raw=n>1?sheet.getRange(2,1,n-1,9).getValues():[];
-  let count=0,totalCents=0;
+  let expenseCents=0,paidCents=0;
   const entries=[];
   raw.forEach(function(r){
     const date=dataPonte_(r[2]);
-    if(date<d.from||date>d.to)return;
-    const cents=denaroPonte_(r[5]);totalCents+=cents;count++;
-    entries.push({date:date,category:String(r[3]||''),description:String(r[4]||''),
+    if(!String(r[0]||'').trim()||date<d.from||date>d.to)return;
+    const cents=denaroPonte_(r[5]);expenseCents+=cents;
+    entries.push({kind:'expense',date:date,category:String(r[3]||''),description:String(r[4]||''),
       cents:cents,source:String(r[8]||'Non specificato')});
   });
+  const pay=book.getSheetByName('Pagamenti');
+  if(!pay)throw new Error('Scheda Pagamenti assente.');
+  const head=pay.getRange(1,1,1,11).getDisplayValues()[0];
+  if(head[0]!=='ID pagamento'||head[1]!=='Data pagamento'||head[2]!=='Persona'||
+     head[6]!=='Totale liquidato (€)'||head[9]!=='Note'||head[10]!=='Fonte pagamento')
+    throw new Error('Schema Pagamenti errato.');
+  const last=pay.getLastRow(),rows=last>1?pay.getRange(2,1,last-1,11).getValues():[];
+  const seen=new Set();
+  rows.forEach(function(r){
+    const id=String(r[0]||'').trim(),date=dataPonte_(r[1]);
+    if(!id||date<d.from||date>d.to||String(r[9]||'').trim()!=='CONFERMATO_TEST')return;
+    if(seen.has(id))throw new Error('ID pagamento duplicato: verificare archivio.');
+    seen.add(id);
+    const cents=denaroPonte_(r[6]);paidCents+=cents;
+    entries.push({kind:'payment',date:date,category:'Compensi assistenti',description:String(r[2]||''),
+      cents:cents,source:String(r[10]||'Non specificato')});
+  });
   entries.sort(function(a,b){return b.date.localeCompare(a.date);});
-  return {from:d.from,to:d.to,count:count,totalCents:totalCents,
-    entries:entries.slice(0,100),extra:Math.max(0,count-100)};
+  return {from:d.from,to:d.to,count:entries.length,expenseCents:expenseCents,paidCents:paidCents,
+    totalCents:expenseCents+paidCents,entries:entries.slice(0,100),extra:Math.max(0,entries.length-100)};
 }
 function leggiTurniPonte_(input){
   const d=controlloDatePonte_(input);
