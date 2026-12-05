@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest']
 });
 
 function doGet(){
@@ -25,6 +25,7 @@ function doPost(e){
     if(req.action==='riepilogoSpese')response=leggiSpesePonte_(p);
     else if(req.action==='turniDaVerificare')response=leggiTurniPonte_(p);
     else if(req.action==='decidiTurnoTest')response=decidiTurnoPonteTest_(p,req.email);
+    else if(req.action==='anteprimaPagamentoTest')response=anteprimaPagamentoPonteTest_(p);
     else throw new Error('Operazione non disponibile.');
     return rispostaPonte_({ok:true,data:response,test:true});
   }catch(err){
@@ -241,4 +242,98 @@ function decidiTurnoPonteTest_(data,identity){
       current+' → '+outcome+' (portale TEST)']);
     return {changed:true,id:id,status:outcome,test:true};
   }finally{lock.releaseLock();}
+}
+
+/**
+ * Anteprima SOLA LETTURA di un pagamento fittizio, non registra movimenti.
+ * Il prezzo viene ricalcolato dalla tariffa delle Persone, dalle ore
+ * e dai rimborsi. I turni già associati a Dettaglio saldi sono esclusi.
+ */
+function anteprimaPagamentoPonteTest_(p){
+  const period=controlloDatePonte_(p);
+  const person=String(p.person||'').trim().toLowerCase();
+  if(!['sara','sonia'].includes(person) ||
+    Object.keys(p).sort().join(',')!=='from,person,to')
+    throw new Error('Dati anteprima non validi.');
+  const book=archivioPonte_();
+  const people=book.getSheetByName('Persone');
+  const shifts=book.getSheetByName('Prestazioni');
+  const details=book.getSheetByName('Dettaglio saldi');
+  const pays=book.getSheetByName('Pagamenti');
+  if(!people||!shifts||!details||!pays)
+    throw new Error('Schede di pagamento non trovate.');
+  const h=people.getRange(1,1,1,8).getDisplayValues()[0];
+  if(h[0]!=='ID persona'||h[1]!=='Nome'||h[3]!=='Tariffa oraria (€)')
+    throw new Error('Schema Persone errato.');
+  const ph=shifts.getRange(1,1,1,22).getDisplayValues()[0];
+  if(ph[0]!=='ID prestazione'||ph[3]!=='ID persona'||ph[14]!=='Stato verifica'||
+     ph[20]!=='ID saldo'||ph[21]!=='Stato pagamento')
+    throw new Error('Schema Prestazioni errato.');
+  if(details.getRange(1,2).getDisplayValue()!=='ID prestazione')
+    throw new Error('Schema Dettaglio saldi errato.');
+  const prs=people.getLastRow()>1?people.getRange(2,1,people.getLastRow()-1,8).getValues():[];
+  const pRows=prs.filter(function(row){return String(row[0]||'').toLowerCase()===person;});
+  if(pRows.length!==1||String(pRows[0][4]||'').toLowerCase()!=='sì')
+    throw new Error('Persona non configurata o non attiva.');
+  const rate=denaroPonte_(pRows[0][3]);
+  if(rate<=0)throw new Error('Tariffa oraria non valida.');
+  const referenced=new Set(details.getLastRow()>1?
+    details.getRange(2,2,details.getLastRow()-1,1).getValues()
+      .map(function(r){return String(r[0]||'').trim();}):[]);
+  const rows=shifts.getLastRow()>1?
+    shifts.getRange(2,1,shifts.getLastRow()-1,22).getValues():[];
+  const clock=function(v){
+    if(v instanceof Date)return Utilities.formatDate(v,'Europe/Rome','HH:mm');
+    const text=String(v||'').trim();
+    const m=/^(\\d{1,2}):(\\d{2})$/.exec(text);
+    return m?m[1].padStart(2,'0')+':'+m[2]:text;
+  };
+  const timeMinutes=function(t){
+    const m=/^([01]\\d|2[0-3]):([0-5]\\d)$/.exec(t);
+    return m?Number(m[1])*60+Number(m[2]):null;
+  };
+  let cents=0,minutes=0;
+  const items=[],excluded=[];
+  rows.forEach(function(r){
+    if(String(r[3]||'').trim().toLowerCase()!==person)return;
+    const date=dataPonte_(r[2]);
+    if(date<period.from||date>period.to)return;
+    const id=String(r[0]||'').trim(),status=String(r[14]||'In attesa');
+    const paid=String(r[21]||'').trim();
+    if(status!=='Approvato'){
+      excluded.push({id:id,date:date,reason:'Non approvato ('+status+')'});
+      return;
+    }
+    if(String(r[20]||'').trim()||paid==='Saldato'||referenced.has(id)){
+      excluded.push({id:id,date:date,reason:'Già saldato'});
+      return;
+    }
+    if(paid&&paid!=='Non saldato'){
+      excluded.push({id:id,date:date,reason:'Stato pagamento da verificare'});
+      return;
+    }
+    const start=clock(r[5]),end=clock(r[6]);
+    const a=timeMinutes(start),b=timeMinutes(end);
+    if(a===null||b===null||b<=a){
+      excluded.push({id:id,date:date,reason:'Orari non validi'});
+      return;
+    }
+    let extra=0;
+    try{extra=denaroPonte_(r[10])+denaroPonte_(r[11]);}
+    catch(e){excluded.push({id:id,date:date,reason:'Rimborsi non validi'});return;}
+    const amount=Math.round((b-a)*rate/60)+extra;
+    if(amount<=0||amount>100000000){
+      excluded.push({id:id,date:date,reason:'Importo non valido'});
+      return;
+    }
+    items.push({id:id,date:date,start:start,end:end,
+      minutes:b-a,cents:amount});
+    cents+=amount;minutes+=b-a;
+  });
+  const ids=items.map(function(x){return x.id;});
+  if(new Set(ids).size!==ids.length)
+    throw new Error('Identificativi dei turni duplicati.');
+  return {person:person,name:String(pRows[0][1]||''),from:period.from,to:period.to,
+    rateCents:rate,totalCents:cents,minutes:minutes,
+    items:items,excluded:excluded,test:true,canConfirm:false};
 }
