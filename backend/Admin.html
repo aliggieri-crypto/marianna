@@ -255,10 +255,11 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <p id="reportStatus" class="status" role="status" aria-live="polite"></p>
 <div id="reportActions" class="actions" hidden>
 <button type="button" id="reportDownload">Scarica PDF</button>
-<button type="button" id="reportShare">Condividi via WhatsApp</button>
-<button type="button" id="reportEmail">Email (allega PDF)</button>
+<button type="button" id="reportShare">Apri WhatsApp e scarica PDF</button>
+<button type="button" id="reportEmail">Apri email e scarica PDF</button>
 </div>
-<p class="meta">Se il dispositivo non supporta la condivisione dei file, scarica il PDF e allegalo manualmente. Verifica sempre il destinatario prima di inviare.</p>
+<p class="meta" id="reportRecipientInfo"></p>
+<p class="meta">WhatsApp ed email aprono il destinatario configurato. Allega il PDF scaricato manualmente e verifica il destinatario prima di inviare. Nessun invio automatico.</p>
 </div>
 
 <div id="items" class="list"></div>
@@ -1213,10 +1214,11 @@ window.addEventListener('resize',function(){
 });
 
 
-let reportFile=null,reportSeq=0;
+let reportFile=null,reportRecipient=null,reportSeq=0;
 function reportSetStatus(message){$('#reportStatus').textContent=message;}
 function reportReset(){
- reportSeq++;reportFile=null;
+ reportSeq++;reportFile=null;reportRecipient=null;
+ $('#reportRecipientInfo').textContent='';
  $('#reportActions').hidden=true;
  $('#reportGenerate').disabled=false;
  reportSetStatus('');
@@ -1239,32 +1241,43 @@ function reportInit(){
  $('#reportDownload').addEventListener('click',function(){
   reportDownloadFile();reportSetStatus('Download richiesto. Controlla il file prima di inviarlo.');
  });
- $('#reportShare').addEventListener('click',async function(){
+ $('#reportShare').addEventListener('click',function(){
   if(!reportFile)return;
-  const file=reportFile;
-  try{
-   if(typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})){
-    await navigator.share({files:[file],title:'Report prestazioni TEST'});
-    if(reportFile===file)reportSetStatus('Condivisione affidata al dispositivo. Verifica l’invio in WhatsApp.');
-    return;
-   }
-  }catch(e){
-   if(e.name==='AbortError'){if(reportFile===file)reportSetStatus('Condivisione annullata.');return;}
+  if(!reportRecipient||!reportRecipient.phone){
+   reportSetStatus('Numero WhatsApp non configurato per questa assistente. Configuralo nelle proprietà private del progetto amministratore.');return;
   }
-  if(reportFile===file){
-   reportDownloadFile();
-   reportSetStatus('Condivisione diretta non disponibile. Apri WhatsApp e allega il PDF scaricato alla conversazione corretta.');
-  }
+  const name=reportRecipient.person==='sara'?'Sara':'Sonia';
+  if(!confirm('Aprire WhatsApp per '+name+' (+'+reportRecipient.phone+') e scaricare il PDF di prova? Dovrai allegarlo manualmente.'))return;
+  reportDownloadFile();
+  reportOpenLink('https://wa.me/'+reportRecipient.phone+'?text='+encodeURIComponent(reportMessage()));
+  reportSetStatus('Apertura di WhatsApp richiesta per '+name+'. Allega il file '+reportFile.name+' scaricato e verifica il destinatario. Nessun invio automatico.');
  });
  $('#reportEmail').addEventListener('click',function(){
   if(!reportFile)return;
+  if(!reportRecipient||!reportRecipient.email){
+   reportSetStatus('Indirizzo email non configurato per questa assistente. Configuralo nelle proprietà private del progetto amministratore.');return;
+  }
+  const name=reportRecipient.person==='sara'?'Sara':'Sonia';
+  if(!confirm('Aprire una nuova email per '+name+' ('+reportRecipient.email+') e scaricare il PDF di prova? Dovrai allegarlo manualmente.'))return;
   reportDownloadFile();
-  reportSetStatus('PDF scaricabile. Nel programma email allega il file manualmente e verifica il destinatario.');
-  const link=document.createElement('a');
-  link.href='mailto:?subject='+encodeURIComponent('Report prestazioni TEST - '+$('#reportPerson').selectedOptions[0].textContent)+
-    '&body='+encodeURIComponent('Ciao, ti invio il report delle prestazioni del periodo '+$('#reportFrom').value+' - '+$('#reportTo').value+'.\n\nAllegare il PDF scaricato prima di inviare. Documento di prova.');
-  link.target='_blank';link.rel='noopener';document.body.append(link);link.click();link.remove();
+  const address=encodeURIComponent(reportRecipient.email).replace(/%40/g,'@');
+  reportOpenLink('mailto:'+address+'?subject='+encodeURIComponent('Report prestazioni TEST - '+name)+'&body='+encodeURIComponent(reportMessage()));
+  reportSetStatus('Apertura email richiesta per '+name+'. Allega il file '+reportFile.name+' scaricato e verifica il destinatario. Nessun invio automatico.');
  });
+}
+function reportOpenLink(href){
+ const link=document.createElement('a');link.href=href;link.target='_blank';link.rel='noopener noreferrer';
+ document.body.append(link);link.click();link.remove();
+}
+function reportMessage(){
+ return 'Ciao, ti invio il report delle prestazioni del periodo '+dataIt($('#reportFrom').value)+' - '+dataIt($('#reportTo').value)+'. Documento di prova.';
+}
+function reportValidateRecipient(r,person){
+ if(!r||r.person!==person)return {person:person,phone:'',email:''};
+ return {person:person,
+  phone:typeof r.phone==='string'&&/^[1-9]\d{6,14}$/.test(r.phone)?r.phone:'',
+  email:typeof r.email==='string'&&r.email.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(r.email)?r.email:''};
+
 }
 function reportGenerateFile(){
  reportReset();
@@ -1296,6 +1309,8 @@ function reportGenerateFile(){
     const binary=atob(data.base64),bytes=new Uint8Array(binary.length);
     for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
     reportFile=new File([bytes],filename,{type:'application/pdf'});
+    reportRecipient=reportValidateRecipient(data.recipient,person);
+    $('#reportRecipientInfo').textContent='Destinatario: '+(person==='sara'?'Sara':'Sonia')+' · WhatsApp: '+(reportRecipient.phone?'+'+reportRecipient.phone:'non configurato')+' · Email: '+(reportRecipient.email||'non configurata');
     $('#reportActions').hidden=false;
     reportSetStatus('PDF pronto: '+data.count+' prestazioni di '+(person==='sara'?'Sara':'Sonia')+'. Verifica il destinatario.');
    }catch(e){reportFile=null;$('#reportActions').hidden=true;reportSetStatus('Impossibile preparare il PDF: '+e.message);}
