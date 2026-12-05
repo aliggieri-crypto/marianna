@@ -89,6 +89,16 @@ body[data-preview=phone] .preview-picker{font-size:0}
 body[data-preview=phone] .preview-picker select{max-width:106px;font-size:12px}
 body[data-preview=phone] .card{padding:12px}
 body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
+
+.payment-dialog-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:rgba(22,12,16,.68)}
+.payment-dialog{width:min(100%,520px);border:1px solid var(--line);border-radius:18px;background:var(--paper);padding:26px;box-shadow:0 28px 75px rgba(0,0,0,.24);color:var(--ink)}
+.payment-dialog p{font-size:17px;line-height:1.55;margin:0 0 24px}
+.payment-dialog-actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+.payment-dialog-actions button{padding:10px 18px;min-width:110px}
+.payment-dialog-cancel{background:white;border:1px solid #cdbec0;color:var(--ink)}
+.payment-dialog-approve{background:var(--roma);border:1px solid var(--roma);color:white}
+@media(max-width:480px){.payment-dialog{padding:20px}.payment-dialog-actions button{flex:1}}
+
 </style>
 </head>
 <body data-preview="auto">
@@ -142,6 +152,57 @@ const $=q=>document.querySelector(q);
 let tab='spese';
 let requestSequence=0;
 let paymentRequest=null;
+
+/** Finestra interna: evita l'intestazione del dominio mostrata da Chrome
+ * nei popup nativi, senza modificare la conferma esplicita dell'utente.
+ */
+function chiediConfermaPagamento(message){
+ return new Promise(function(resolve){
+  const previous=document.activeElement;
+  const overlay=document.createElement('div');
+  overlay.className='payment-dialog-backdrop';
+  const dialog=document.createElement('div');
+  dialog.className='payment-dialog';
+  dialog.setAttribute('role','dialog');
+  dialog.setAttribute('aria-modal','true');
+  dialog.setAttribute('aria-label','Conferma pagamento di prova');
+  const prompt=document.createElement('p');
+  prompt.textContent=message;
+  const actions=document.createElement('div');
+  actions.className='payment-dialog-actions';
+  const cancel=document.createElement('button');
+  cancel.type='button';cancel.className='payment-dialog-cancel';
+  cancel.textContent='Annulla';
+  const accept=document.createElement('button');
+  accept.type='button';accept.className='payment-dialog-approve';
+  accept.textContent='Conferma';
+  actions.append(cancel,accept);
+  dialog.append(prompt,actions);overlay.append(dialog);
+  let finished=false;
+  function done(approved){
+   if(finished)return;
+   finished=true;
+   document.removeEventListener('keydown',handleKey,true);
+   overlay.remove();
+   if(previous&&typeof previous.focus==='function')previous.focus();
+   resolve(approved);
+  }
+  function handleKey(event){
+   if(event.key==='Escape'){event.preventDefault();done(false);}
+   else if(event.key==='Tab'){
+    event.preventDefault();
+    (document.activeElement===cancel?accept:cancel).focus();
+   }
+  }
+  cancel.addEventListener('click',function(){done(false);});
+  accept.addEventListener('click',function(){done(true);});
+  overlay.addEventListener('click',function(e){if(e.target===overlay)done(false);});
+  document.addEventListener('keydown',handleKey,true);
+  document.body.append(overlay);
+  cancel.focus();
+ });
+}
+
 const eur=c=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(c/100);
 const days=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
 function displayDate(s){
@@ -206,7 +267,7 @@ function refresh(){
        const notice=document.createElement('p');
        notice.textContent='Operazione fittizia. Prima di confermare controlla beneficiario, periodo, importo e fonte.';
        box.append(notice);
-       button.addEventListener('click',function(){
+       button.addEventListener('click',async function(){
          if(!['Poste','Contanti'].includes(source.value)){
            $('#status').textContent='Seleziona Poste oppure Contanti.';return;
          }
@@ -216,7 +277,7 @@ function refresh(){
          const message='Confermi il pagamento DI PROVA di '+eur(data.totalCents)+
            ' a '+data.name+' dal '+displayDate(data.from)+' al '+displayDate(data.to)+
            ' usando '+source.value+'?';
-         if(!confirm(message))return;
+         if(!await chiediConfermaPagamento(message))return;
          if(!paymentRequest){
            if(!window.crypto||typeof window.crypto.randomUUID!=='function'){
              $('#status').textContent='Identificativo sicuro non disponibile. Impossibile confermare.';
