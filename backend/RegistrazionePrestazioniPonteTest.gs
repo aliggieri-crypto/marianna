@@ -99,7 +99,8 @@ function registraPrestazioneManualePonteTest_(p,email,role){
       if(same.length!==1||String(r[16])!==source||
         String(r[3])!==v.person||dataPonte_(r[2])!==v.date||clock(r[5])!==v.start||clock(r[6])!==v.end||
         String(r[8])!==v.activity||denaroPonte_(r[10])!==v.ticketCents||denaroPonte_(r[11])!==extra||
-        ![v.notes,safe].includes(String(r[19]||''))||previousAudit.length>1)
+        ![v.notes,safe].includes(String(r[19]||''))||previousAudit.length>1||
+        previousAudit.some(function(a){return String(a[2]).trim().toLowerCase()!==expected||String(a[3])!==role;}))
         throw new Error('Identificativo già utilizzato: verificare archivio.');
       writeAudit();
       return {test:true,duplicate:true,id:v.id};
