@@ -1,6 +1,6 @@
 /**
  * Inserimento manuale delle prestazioni: solo archivio TEST.
- * Installare nel ponte privato; chiamare esclusivamente da azione admin firmata.
+ * Installare nel ponte privato; chiamare esclusivamente da azioni firmate admin o Marianna.
  * Lo stato iniziale resta In attesa, il saldo Non saldato.
  */
 function validaRegistrazionePrestazioneAdminPonteTest_(p){
@@ -58,7 +58,16 @@ function opzioniRegistrazionePrestazioneAdminPonteTest_(){
   return {test:true,people:leggiPersoneRegistrazioneAdminPonteTest_(schedeRegistrazioneAdminPonteTest_().people)};
 }
 function registraPrestazioneAdminPonteTest_(p,email){
-  const expected=String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
+  return registraPrestazioneManualePonteTest_(p,email,'amministratore');
+}
+function registraPrestazioneMariannaPonteTest_(p,email){
+  return registraPrestazioneManualePonteTest_(p,email,'marianna');
+}
+function registraPrestazioneManualePonteTest_(p,email,role){
+  if(!['amministratore','marianna'].includes(role))throw new Error('Ruolo non autorizzato.');
+  const source=role==='amministratore'?'Admin manuale TEST':'Marianna manuale TEST';
+  const expected=String(PropertiesService.getScriptProperties().getProperty(
+    role==='amministratore'?'ADMIN_EMAIL':'PORTAL_USER_EMAIL')||'').trim().toLowerCase();
   if(!expected||String(email||'').trim().toLowerCase()!==expected)throw new Error('Accesso non autorizzato.');
   const v=validaRegistrazionePrestazioneAdminPonteTest_(p);
   const lock=LockService.getScriptLock();
@@ -83,11 +92,11 @@ function registraPrestazioneAdminPonteTest_(p,email){
     const previousAudit=auditRows.filter(function(r){return String(r[1])==='REGISTRA_PRESTAZIONE_TEST'&&String(r[4])===v.id;});
     function writeAudit(){
       if(previousAudit.length===0)audit.appendRow([new Date(),'REGISTRA_PRESTAZIONE_TEST',expected,
-        'amministratore',v.id,'Registrazione manuale (TEST)']);
+        role,v.id,'Registrazione manuale (TEST)']);
     }
     if(same.length){
       const r=same[0];
-      if(same.length!==1||String(r[16])!=='Admin manuale TEST'||
+      if(same.length!==1||String(r[16])!==source||
         String(r[3])!==v.person||dataPonte_(r[2])!==v.date||clock(r[5])!==v.start||clock(r[6])!==v.end||
         String(r[8])!==v.activity||denaroPonte_(r[10])!==v.ticketCents||denaroPonte_(r[11])!==extra||
         ![v.notes,safe].includes(String(r[19]||''))||previousAudit.length>1)
@@ -104,7 +113,7 @@ function registraPrestazioneAdminPonteTest_(p,email){
     if(overlaps)return {test:true,conflict:true,message:'Esiste già una prestazione della stessa assistente in questo intervallo, oppure un orario da verificare. Nessuna nuova registrazione.'};
     const fields=[v.id,new Date(),v.date,v.person,person.name,v.start,v.end,
       Math.round(v.minutes/60*100)/100,v.activity,'',v.ticketCents/100,extra/100,
-      '','','In attesa','','Admin manuale TEST','','',safe,'','Non saldato'];
+      '','','In attesa','',source,'','',safe,'','Non saldato'];
     sh.appendRow(fields);
     SpreadsheetApp.flush();
     writeAudit();
