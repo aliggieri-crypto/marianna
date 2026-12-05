@@ -20,6 +20,9 @@
 
 const MARIANNA = Object.freeze({
   sheet: 'Prestazioni',
+  // Blocco di sicurezza: questo backend può usare SOLO lo spreadsheet di prova.
+  // Non rimuovere per una pubblicazione definitiva: predisporre un backend separato.
+  testSpreadsheetId: '1JFQe0cWCl1ZOqbFTdcpelgO_-AuzmrNX8tWEYgy4Ilo',
   allowedPeople: ['Sara', 'Sonia'],
   allowedActivities: ['Pulizie', 'Assistenza', 'Accompagnamento', 'Altro']
 });
@@ -31,8 +34,9 @@ const MARIANNA = Object.freeze({
  */
 function configuraAccessiPersonale() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
-  if (!book || !book.getSheetByName(MARIANNA.sheet)) {
-    throw new Error('Apri Apps Script dalla copia di test del foglio Marianna.');
+  if (!book || book.getId() !== MARIANNA.testSpreadsheetId ||
+      !book.getSheetByName(MARIANNA.sheet)) {
+    throw new Error('Protezione attiva: solo archivio test autorizzato.');
   }
   const props = PropertiesService.getScriptProperties();
   if (props.getProperty('CODE_SALT') ||
@@ -69,8 +73,9 @@ function impostaCodiciSceltiTest() {
   const id=props.getProperty('SPREADSHEET_ID');
   if(!id)throw new Error('Backend non configurato.');
   const book=SpreadsheetApp.openById(id);
-  if(!/archivio test prestazioni/i.test(book.getName()))
-    throw new Error('PIN brevi vietati fuori dall\'archivio TEST.');
+  if(book.getId()!==MARIANNA.testSpreadsheetId ||
+     !/archivio test prestazioni/i.test(book.getName()))
+    throw new Error('PIN brevi vietati fuori dall\'archivio TEST autorizzato.');
   const sara=String(props.getProperty('NUOVO_CODICE_SARA')||'');
   const sonia=String(props.getProperty('NUOVO_CODICE_SONIA')||'');
   if(!/^\d{4}$/.test(sara)||!/^\d{4}$/.test(sonia)||sara===sonia)
@@ -92,6 +97,8 @@ function verificaConfigurazione() {
   const props = PropertiesService.getScriptProperties();
   const sheetId = props.getProperty('SPREADSHEET_ID');
   if (!sheetId) throw new Error('Manca SPREADSHEET_ID.');
+  if (sheetId !== MARIANNA.testSpreadsheetId)
+    throw new Error('Protezione attiva: lo spreadsheet non è l’archivio test autorizzato.');
   const book = SpreadsheetApp.openById(sheetId);
   const sheet = book.getSheetByName(MARIANNA.sheet);
   if (!sheet) throw new Error('Manca la scheda Prestazioni.');
@@ -127,6 +134,10 @@ function doPost(event) {
     const salt = props.getProperty('CODE_SALT');
     if (!sheetId || !salt || salt.length < 32) {
       return pageResult_(false, 'Servizio non ancora configurato.');
+    }
+    // Fail-closed: nessuna registrazione se l'ID del foglio cambia.
+    if (sheetId !== MARIANNA.testSpreadsheetId) {
+      return pageResult_(false, 'Archivio non autorizzato. Registrazione bloccata.');
     }
 
     // Campo esca antispam, da aggiungere al modulo quando sarà operativo.
@@ -165,6 +176,10 @@ function doPost(event) {
     }
     try {
       const book = SpreadsheetApp.openById(sheetId);
+      if (book.getId() !== MARIANNA.testSpreadsheetId ||
+          !/archivio test prestazioni/i.test(book.getName())) {
+        return pageResult_(false, 'Archivio non autorizzato. Registrazione bloccata.');
+      }
       const sheet = book.getSheetByName(MARIANNA.sheet);
       if (!sheet) return pageResult_(false, 'Archivio non disponibile.');
       const head = sheet.getRange(1, 1, 1, 22).getDisplayValues()[0];
