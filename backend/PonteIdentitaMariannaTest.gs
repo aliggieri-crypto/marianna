@@ -175,3 +175,54 @@ function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,s
     throw new Error('Pagamento non confermato. Verificare lo storico prima di riprovare.');
   return obj.data;
 }
+
+/** Comunicazione firmata per le operazioni Spese. */
+function chiamaSpeseMariannaPonteTest_(action,data){
+  const email=verificaIdentitaPonte_();
+  if(!['elencoCategorieSpeseTest','registraSpesaTest'].includes(action))
+    throw new Error('Operazione non autorizzata.');
+  const props=PropertiesService.getScriptProperties();
+  const url=String(props.getProperty('BRIDGE_URL')||'').trim();
+  const key=String(props.getProperty('BRIDGE_SECRET')||'');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
+     key.length<64)throw new Error('Servizio privato non configurato.');
+  const timestamp=Date.now(),nonce=Utilities.getUuid();
+  const signed=String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+  const signature=Utilities.computeHmacSha256Signature(signed,key).map(function(x){
+    return ('0'+(x&255).toString(16)).slice(-2);
+  }).join('');
+  const response=UrlFetchApp.fetch(url,{
+    method:'post',contentType:'application/json',muteHttpExceptions:true,
+    payload:JSON.stringify({version:1,email:email,action:action,data:data,
+      timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
+  });
+  if(response.getResponseCode()!==200)
+    throw new Error('Servizio spese non raggiungibile.');
+  let obj;
+  try{obj=JSON.parse(response.getContentText());}
+  catch(e){throw new Error('Risposta servizio spese non valida.');}
+  if(!obj||obj.ok!==true||obj.test!==true||!obj.data)
+    throw new Error('Operazione spese non autorizzata o non conclusa. Verifica prima di riprovare.');
+  return obj.data;
+}
+function categorieSpeseMariannaPonteTest(){
+  return chiamaSpeseMariannaPonteTest_('elencoCategorieSpeseTest',{});
+}
+/**
+ * Salvataggio solo in archivio TEST; tutti i valori vengono ricontrollati
+ * dal ponte proprietario, che rifiuta la scrittura se disabilitata.
+ */
+function registraSpesaMariannaPonteTest(requestId,date,categoryId,description,amountCents,notes,source){
+  verificaIdentitaPonte_();
+  const data={requestId:String(requestId||''),date:String(date||''),
+    categoryId:String(categoryId||''),description:String(description||'').trim(),
+    amountCents:Number(amountCents),notes:String(notes||'').trim(),source:String(source||'')};
+  if(!/^mexp-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(data.requestId)||
+    !/^\d{4}-\d{2}-\d{2}$/.test(data.date)||
+    !data.categoryId||data.categoryId.length>100||
+    !data.description||data.description.length>180||data.notes.length>400||
+    !Number.isSafeInteger(data.amountCents)||data.amountCents<=0||
+    data.amountCents>100000000||!['Poste','Contanti'].includes(data.source))
+    throw new Error('Compila correttamente tutti i campi della spesa.');
+  return chiamaSpeseMariannaPonteTest_('registraSpesaTest',data);
+}
