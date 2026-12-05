@@ -26,6 +26,20 @@ function budgetMensilePonteTest_(input) {
     return last>1?sh.getRange(2,1,last-1,headers.length).getValues()
       .filter(function(r){return String(r[0]||'').trim()!=='';}):[];
   }
+  // Usa lo stesso archivio Pensioni della pagina amministratore:
+  // importi e variazioni rimangono previsioni, mai accrediti impliciti.
+  const pensions=read('Pensioni',
+    ['ID pensione','Tipologia','Importo mensile previsto (€)',
+     'Decorrenza dal','Decorrenza al','Stato','Note']);
+  const segments=pensions.map(function(r){
+    const from=dataPonte_(r[3]),to=r[4]?dataPonte_(r[4]):'';
+    const name=String(r[1]||'').trim();
+    if(!/^\\d{4}-\\d{2}-01$/.test(from)||!name||to&&to<from)
+      throw new Error('Dati pensione configurata non validi.');
+    return {name:name,key:name.toLocaleLowerCase('it-IT'),
+      from:from.slice(0,7),to:to?to.slice(0,7):'',
+      cents:denaroPonte_(r[2])};
+  });
   const income=read('Entrate ricevute',
     ['ID entrata','Data entrata',null,null,null,null,null]);
   const expenses=read('Spese',
@@ -46,14 +60,30 @@ function budgetMensilePonteTest_(input) {
     const cutoff=end<today?end:today;
     let pensionCents=0,expenseCents=0,paidCents=0;
     let pensionEntries=0;
+    const plannedByName={};
+    segments.forEach(function(s){
+      if(s.from>cursor||s.to&&s.to<cursor)return;
+      if(plannedByName[s.key]!==undefined)
+        throw new Error('Periodi pensione sovrapposti: '+s.name);
+      plannedByName[s.key]=s.cents;
+    });
+    const plannedCents=Object.keys(plannedByName).reduce(function(sum,key){
+      return sum+plannedByName[key];
+    },0);
+    const incomeMismatch=[];
     if(start<=today){
       income.forEach(function(r){
         const date=dataPonte_(r[1]);
         if(date<start||date>cutoff)return;
-        // Tipologie di entrata esplicitamente riconoscibili come pensione.
-        // Accrediti di altra natura non aumentano il budget personale.
+        // Confronta gli accrediti alla tipologia di pensione già impostata.
+        // Se la causale è diversa, richiede una verifica nell'admin.
         const type=String(r[2]||'').toLocaleLowerCase('it-IT').trim();
-        if(!/pension|assegno di invalidit/.test(type))return;
+        const matches=Object.prototype.hasOwnProperty.call(plannedByName,type);
+        if(!matches){
+          if(/pension|assegno di invalidit/.test(type))
+            incomeMismatch.push(String(r[2]||'Pensione non riconosciuta'));
+          return;
+        }
         const total=denaroPonte_(r[3]),arrears=denaroPonte_(r[5]);
         if(arrears>total)throw new Error('Arretrati superiori alla pensione ricevuta.');
         pensionCents+=total-arrears;
@@ -74,8 +104,10 @@ function budgetMensilePonteTest_(input) {
     months.push({
       month:cursor,from:start,to:end,asOf:cutoff>=start?cutoff:null,
       nextPensionDate:nextDate,
+      pensionPlannedCents:plannedCents,
       pensionReceivedCents:pensionCents,pensionRegistered:verified,
-      pensionEntries:pensionEntries,
+      pensionEntries:pensionEntries,pensionIncomeToReview:incomeMismatch,
+      pensionNeedsConfirmation:plannedCents>0&&!verified,
       expenseCents:expenseCents,paidCents:paidCents,
       outgoingCents:outCents,
       // Il disavanzo rispetto alla pensione NON dimostra un prelievo da Poste.
@@ -90,8 +122,10 @@ function budgetMensilePonteTest_(input) {
   return {
     test:true,from:d.from,to:d.to,asOf:today,months:months,
     // Nessun dato sul conto o sulla liquidità è presente nella risposta.
-    note:'Budget basato esclusivamente sulle pensioni effettivamente registrate '+
-      '(senza arretrati), sulle spese e sui compensi pagati. '+
+    note:'Le pensioni previste e i loro aumenti sono letti dalla configurazione '+
+      'già esistente nell’admin, ma non equivalgono a incassi. Il budget usa '+
+      'solo gli accrediti effettivi riconducibili a una pensione configurata '+
+      '(senza arretrati), le spese e i compensi pagati. '+
       'Non include compensi ancora da saldare o spese non registrate. '+
       'Un disavanzo non equivale a un prelievo effettivo dal conto.'
   };
