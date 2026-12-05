@@ -90,9 +90,53 @@ function datiLiquiditaTest(from,to){
   const allOut={Poste:paid.Poste+personnel.Poste,
     Contanti:paid.Contanti+personnel.Contanti,
     'Non specificato':paid['Non specificato']+personnel['Non specificato']};
+  // I trasferimenti sono movimenti interni: non rappresentano uscite
+  // complessive e non modificano le rilevazioni dei saldi.
+  const transferSummary={
+    posteToCashCents:0,cashToPosteCents:0,
+    posteToCashCount:0,cashToPosteCount:0
+  };
+  transfers.forEach(function(r){
+    if(r.from==='Poste'&&r.to==='Contanti'){
+      transferSummary.posteToCashCents+=r.cents;
+      transferSummary.posteToCashCount++;
+    }else if(r.from==='Contanti'&&r.to==='Poste'){
+      transferSummary.cashToPosteCents+=r.cents;
+      transferSummary.cashToPosteCount++;
+    }else warnings.push('Trasferimento con direzione non riconosciuta.');
+  });
   const shifted=transfers.reduce(function(s,r){return s+r.cents;},0);
+  const unidentified={
+    expenseCents:paid['Non specificato'],
+    personnelCents:personnel['Non specificato'],
+    totalCents:allOut['Non specificato'],
+    expenseCount:expenses.filter(function(r){
+      return !['Poste','Contanti'].includes(r.paymentSource);
+    }).length,
+    personnelCount:payments.filter(function(r){
+      const day=isoDate_(r[1]);
+      return day>=from&&day<=to&&String(r[9]||'')==='CONFERMATO_TEST'&&
+        !['Poste','Contanti'].includes(String(r[10]));
+    }).length
+  };
+  // Questi importi sono movimenti del periodo, NON disponibilità
+  // effettive e NON devono essere sommati ai saldi rilevati.
+  const recordedMovement={
+    Poste:{expenseCents:paid.Poste,personnelCents:personnel.Poste,
+      transferInCents:transferSummary.cashToPosteCents,
+      transferOutCents:transferSummary.posteToCashCents,
+      netCents:transferSummary.cashToPosteCents-
+        transferSummary.posteToCashCents-allOut.Poste},
+    Contanti:{expenseCents:paid.Contanti,personnelCents:personnel.Contanti,
+      transferInCents:transferSummary.posteToCashCents,
+      transferOutCents:transferSummary.cashToPosteCents,
+      netCents:transferSummary.posteToCashCents-
+        transferSummary.cashToPosteCents-allOut.Contanti}
+  };
   return {test:true,from:from,to:to,transfers:transfers.sort(function(a,b){return b.date.localeCompare(a.date);}),
-    transferredCents:shifted,expensesBySource:paid,compensiBySource:personnel,usciteBySource:allOut,warnings:warnings,
+    transferredCents:shifted,transferSummary:transferSummary,
+    unidentified:unidentified,recordedMovement:recordedMovement,
+    expensesBySource:paid,compensiBySource:personnel,usciteBySource:allOut,warnings:warnings,
     cash:cash.length?cash[cash.length-1]:null,
     poste:poste.length?poste[poste.length-1]:null,
     // Questi sono saldi osservati a date potenzialmente diverse, non saldi stimati.
