@@ -99,6 +99,9 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 .payment-dialog-approve{background:var(--roma);border:1px solid var(--roma);color:white}
 @media(max-width:480px){.payment-dialog{padding:20px}.payment-dialog-actions button{flex:1}}
 
+.payment-demo{margin-top:22px;border-top:1px solid var(--line);padding-top:17px}
+.payment-demo button{background:#fffaf0;color:var(--roma-dark);border:1px solid #e6ce9a;padding:9px 14px}
+.payment-demo p{color:var(--muted);font-size:12px;margin:6px 0 0}
 </style>
 </head>
 <body data-preview="auto">
@@ -127,7 +130,7 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 <main id="appMain">
  <h1 class="page-title" id="heading">Spese registrate</h1>
  <p class="page-subtitle">Area personale · consulta le informazioni che ti riguardano</p>
- <div class="notice"><strong>Ambiente di prova.</strong> Puoi approvare o rifiutare i turni in attesa non saldati. La sezione Pagamenti mostra un'anteprima: la conferma non è ancora disponibile.</div>
+ <div class="notice"><strong>Ambiente di prova.</strong> Puoi approvare o rifiutare i turni in attesa non saldati. Nella sezione Pagamenti puoi verificare i compensi e registrare pagamenti fittizi selezionando Poste o Contanti. Nessun trasferimento bancario viene effettuato.</div>
  <section class="card" aria-label="Dati archivio">
   <h2>Periodo di consultazione</h2>
   <div class="filters">
@@ -143,6 +146,10 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
   <p id="status" role="status" aria-live="polite"></p>
   <div id="summary" class="amount"></div>
   <div id="list"></div>
+  <div id="paymentDialogDemo" class="payment-demo" hidden>
+   <button type="button" id="showPaymentDialogDemo">Prova la finestra di conferma (senza pagare)</button>
+   <p>Anteprima grafica: nessun pagamento viene registrato, anche scegliendo «Conferma».</p>
+  </div>
  </section>
 </main>
 <script>
@@ -400,6 +407,12 @@ $('#devicePreview').addEventListener('change',function(){
 $('#tabSpese').addEventListener('click',()=>changeTab('spese'));
 $('#tabTurni').addEventListener('click',()=>changeTab('turni'));
 $('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));
+$('#showPaymentDialogDemo').addEventListener('click',async function(){
+ await chiediConfermaPagamento(
+  'Confermi il pagamento DI PROVA di 10,00 € a Sonia dal 1° al 31 dicembre 2026 usando Poste?'
+ );
+ $('#status').textContent='Anteprima grafica completata. Nessun pagamento registrato.';
+});
 $('#person').addEventListener('change',()=>{if(tab==='pagamenti')refresh();});
 $('#refresh').addEventListener('click',refresh);
 refresh();
