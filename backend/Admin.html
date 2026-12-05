@@ -686,7 +686,9 @@ function quadroRender(data){
   quadroBox('Pensioni previste',data.pensioniPrevisteCents,'Non sono accrediti verificati'),
   quadroBox('Risultato dei movimenti registrati',data.netRecordedCents,'Entrate ricevute meno uscite registrate'),
   quadroBox('Ultimo saldo Poste rilevato',data.poste?data.poste.cents:null,
-   data.poste?'Rilevato il '+data.poste.date+(data.posteBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione')
+   data.poste?'Rilevato il '+data.poste.date+(data.posteBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione'),
+  quadroBox('Ultimi contanti rilevati',data.contanti?data.contanti.cents:null,
+   data.contanti?'Rilevati il '+data.contanti.date+(data.contantiBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione')
  );
  output.append(summary);
  const flow=node('div','q-flows');
@@ -701,6 +703,28 @@ function quadroRender(data){
   flow.append(el);
  });
  output.append(flow);
+ // Distinzione esplicita tra saldi osservati e movimenti senza fonte.
+ const distinction=node('div','summary');
+ distinction.append(node('h3','','Saldi rilevati e movimenti da chiarire'));
+ distinction.append(node('p','meta','I saldi di Poste e contanti sono rilevazioni manuali: nessuna uscita viene sottratta automaticamente.'));
+ if(data.poste&&data.contanti){
+  distinction.append(node('div','line',data.bothObservedSameDate?
+   'Le due rilevazioni si riferiscono allo stesso giorno ('+data.poste.date+'), ma non costituiscono un saldo riconciliato.':
+   'Attenzione: le rilevazioni di Poste e contanti hanno date diverse. Non è attendibile sommarle come disponibilità attuale.'));
+ }else{
+  distinction.append(node('div','line','Manca almeno una rilevazione: nessun totale complessivo disponibile.'));
+ }
+ if(data.sourcesUnspecified){
+  const u=data.sourcesUnspecified;
+  const title=node('div','line');
+  title.append(node('strong','','Uscite senza fonte identificata: '+eur(u.totalCents)));
+  title.append(node('div','','Spese: '+eur(u.expenseCents)+' ('+u.expenseCount+') · Compensi: '+
+   eur(u.personnelCents)+' ('+u.personnelCount+')'));
+  title.append(node('div','meta','Questi importi sono già compresi nelle uscite registrate; non vanno conteggiati una seconda volta.'));
+  distinction.append(title);
+ }
+ distinction.append(node('div','meta','Per analizzare i trasferimenti e verificare la coerenza dei saldi, apri «Poste e contanti».'));
+ output.append(distinction);
  // Grafici nativi, senza librerie e senza dati fittizi.
  const charts=node('div','bank-chart-grid');
  const bars=node('div','bank-chart-card');
