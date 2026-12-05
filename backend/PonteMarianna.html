@@ -104,16 +104,22 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
  <nav class="sidebar-nav" aria-label="Sezioni dell'area personale">
   <button type="button" id="tabSpese" aria-pressed="true"><span aria-hidden="true">≡</span> Spese</button>
   <button type="button" id="tabTurni" aria-pressed="false"><span aria-hidden="true">◷</span> Prestazioni</button>
+  <button type="button" id="tabPagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
  </nav>
  <p class="sidebar-caption">Solo archivio di prova · ruolo Marianna</p>
 </aside>
 <main id="appMain">
  <h1 class="page-title" id="heading">Spese registrate</h1>
  <p class="page-subtitle">Area personale · consulta le informazioni che ti riguardano</p>
- <div class="notice"><strong>Ambiente di prova.</strong> Puoi approvare o rifiutare i turni in attesa non saldati. La registrazione dei pagamenti non è ancora disponibile.</div>
+ <div class="notice"><strong>Ambiente di prova.</strong> Puoi approvare o rifiutare i turni in attesa non saldati. La sezione Pagamenti mostra un'anteprima: la conferma non è ancora disponibile.</div>
  <section class="card" aria-label="Dati archivio">
   <h2>Periodo di consultazione</h2>
   <div class="filters">
+   <label id="personLabel" hidden>Assistente
+    <select id="person" aria-label="Assistente" style="border:1px solid #d5c7c2;border-radius:10px;padding:10px;min-height:44px;background:white">
+     <option value="sara">Sara</option><option value="sonia">Sonia</option>
+    </select>
+   </label>
    <label>Dal<input id="start" type="date" value="2026-12-01"></label>
    <label>Al<input id="end" type="date" value="2026-12-31"></label>
    <button type="button" id="refresh">Aggiorna</button>
@@ -145,7 +151,9 @@ function changeTab(next){
  if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
  $('#tabSpese').setAttribute('aria-pressed',String(tab==='spese'));
  $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
- $('#heading').textContent=tab==='spese'?'Spese registrate':'Turni di Sara e Sonia';
+ $('#tabPagamenti').setAttribute('aria-pressed',String(tab==='pagamenti'));
+ $('#personLabel').hidden=tab!=='pagamenti';
+ $('#heading').textContent=tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':'Pagamenti delle assistenti';
  refresh();
 }
 function refresh(){
@@ -155,6 +163,33 @@ function refresh(){
  if(!from||!to||from>to){$('#status').textContent='Seleziona un periodo valido.';return;}
  $('#refresh').disabled=true;$('#list').replaceChildren();$('#summary').textContent='';
  $('#status').textContent='Caricamento…';
+ if(requestedTab==='pagamenti'){
+   google.script.run.withSuccessHandler(function(data){
+     if(currentRequest!==requestSequence||tab!=='pagamenti')return;
+     $('#refresh').disabled=false;
+     $('#list').replaceChildren();
+     if(!data||!Array.isArray(data.items)||!Number.isSafeInteger(data.totalCents)){
+       $('#status').textContent='Anteprima non valida.';return;
+     }
+     $('#summary').textContent=eur(data.totalCents);
+     addLine(data.name+' · '+data.items.length+' turni approvati e non saldati · '+
+       (data.minutes/60).toLocaleString('it-IT',{maximumFractionDigits:2})+' ore');
+     data.items.forEach(function(r){
+       addLine(displayDate(r.date)+' · '+r.start+'–'+r.end+' · '+eur(r.cents));
+     });
+     if(data.excluded.length){
+       addLine('Esclusi dal pagamento: '+data.excluded.length+' turni');
+       data.excluded.forEach(function(r){addLine(displayDate(r.date)+' · '+r.reason);});
+     }
+     addLine('Anteprima di prova. Conferma del pagamento non ancora abilitata.');
+     $('#status').textContent='Importo calcolato dall’archivio di prova.';
+   }).withFailureHandler(function(e){
+     if(currentRequest!==requestSequence)return;
+     $('#refresh').disabled=false;
+     $('#status').textContent='Errore: '+(e.message||e);
+   }).anteprimaPagamentoMariannaPonteTest($('#person').value,from,to);
+   return;
+ }
  google.script.run.withSuccessHandler(function(data){
   if(currentRequest!==requestSequence||requestedTab!==tab)return;
   $('#refresh').disabled=false;
@@ -244,6 +279,8 @@ $('#devicePreview').addEventListener('change',function(){
 });
 $('#tabSpese').addEventListener('click',()=>changeTab('spese'));
 $('#tabTurni').addEventListener('click',()=>changeTab('turni'));
+$('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));
+$('#person').addEventListener('change',()=>{if(tab==='pagamenti')refresh();});
 $('#refresh').addEventListener('click',refresh);
 refresh();
 
