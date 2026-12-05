@@ -19,11 +19,32 @@ function datiEconomiciTest(from, to) {
   }).sort(function(a,b) { return Number(a[3] || 9999) - Number(b[3] || 9999); })
   .map(function(r){ return {id:String(r[0]),name:String(r[1])}; });
 
-  const expenses = leggiTabEconomica_(book, ECON_TEST.expenses, 8)
+  const expenses = leggiTabEconomica_(book, ECON_TEST.expenses, 9)
     .map(function(r) { return {
       id:String(r[0]),date:giornoEconomico_(r[2]),category:String(r[3]),
-      description:String(r[4]),cents:centesimiLettura_(r[5]),note:String(r[7]||'')
+      description:String(r[4]),cents:centesimiLettura_(r[5]),note:String(r[7]||''),
+      source:String(r[8]||'Non specificato')
     }; }).filter(function(r) {return r.id && r.date >= from && r.date <= to;});
+
+  // Solo lettura: i compensi confermati restano nel foglio Pagamenti.
+  const payments=[],seenPayments=new Set(),paidByPerson=new Map();
+  let paidCents=0;
+  leggiTabEconomica_(book,'Pagamenti',11).forEach(function(r){
+    const id=String(r[0]||'').trim(),date=giornoEconomico_(r[1]);
+    if(!id||date<from||date>to||String(r[9]||'').trim()!=='CONFERMATO_TEST')return;
+    if(seenPayments.has(id))throw new Error('ID pagamento duplicato: verificare archivio.');
+    seenPayments.add(id);
+    const cents=centesimiLettura_(r[6]);
+    if(!Number.isSafeInteger(cents)||cents<0)throw new Error('Importo pagamento non valido.');
+    const person=String(r[2]||'').trim()||'Non specificato';
+    const key=person.toLocaleLowerCase('it-IT');
+    const prev=paidByPerson.get(key)||{person:person,cents:0};
+    prev.cents+=cents;paidByPerson.set(key,prev);
+    paidCents+=cents;
+    payments.push({id:id,date:date,person:person,cents:cents,source:String(r[10]||'Non specificato')});
+  });
+  payments.sort(function(a,b){return b.date.localeCompare(a.date);});
+  const expenseCents=expenses.reduce(function(s,r){return s+r.cents;},0);
 
   const income = leggiTabEconomica_(book, ECON_TEST.income, 7)
     .map(function(r) {return {
@@ -43,7 +64,9 @@ function datiEconomiciTest(from, to) {
   return {
     test:true,from:from,to:to,categories:categories,
     expenses:sortedExpenses,income:sortedIncome,
-    expenseCents:expenses.reduce(function(s,r){return s+r.cents;},0),
+    expenseCents:expenseCents,payments:payments,paidCents:paidCents,
+    paidByPerson:Array.from(paidByPerson.values()).sort(function(a,b){return a.person.localeCompare(b.person,'it');}),
+    outgoingCents:expenseCents+paidCents,
     incomeCents:income.reduce(function(s,r){return s+r.cents;},0),
     lastPoste:balances.length?balances[balances.length-1]:null,
     // Il saldo Poste è una RILEVAZIONE manuale: non è derivabile dai movimenti
