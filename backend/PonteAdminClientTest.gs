@@ -151,7 +151,7 @@ function generaReportAdminTest(person,from,to,filter){
     !report.base64.startsWith('JVBERi0')||report.base64.length>10666668||
     !Number.isSafeInteger(report.count)||report.count<0||report.count>500)
     throw new Error('Risposta PDF non valida.');
-  return report;
+  return Object.assign({},report,{recipient:recapitiReportAdminTest_(person)});
 }
 /** Verifica il tragitto completo admin - ponte - PDF, senza log di dati personali. */
 function diagnosticaReportAdminTest(){
@@ -187,4 +187,17 @@ function diagnosticaInserimentoAdminTest(){
   const r=opzioniInserimentoAdminTest();
   if(!r.people.length)throw new Error('Nessuna assistente attiva.');
   console.log('TEST OK: collegamento amministratore per registrazione prestazioni verificato. Nessun dato modificato.');
+}
+
+
+/** Recapiti privati, mai inseriti nel repository o nel PDF. */
+function recapitiReportAdminTest_(person){
+  if(!['sara','sonia'].includes(person))throw new Error('Assistente non valida.');
+  const props=PropertiesService.getScriptProperties(),prefix='REPORT_'+person.toUpperCase();
+  const rawPhone=String(props.getProperty(prefix+'_WHATSAPP')||'').trim();
+  const phone=rawPhone.replace(/[\s().-]/g,'').replace(/^\+/,'');
+  const email=String(props.getProperty(prefix+'_EMAIL')||'').trim();
+  return {person:person,
+    phone:/^[1-9]\d{6,14}$/.test(phone)?phone:'',
+    email:/^[A-Za-z0-9.!#$%&'*+/=?^_~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(email)&&email.length<=254?email:''};
 }
