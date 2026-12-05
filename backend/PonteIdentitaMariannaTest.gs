@@ -96,3 +96,36 @@ function decidiTurnoMariannaPonteTest(id,expectedStatus,decision){
     throw new Error('Operazione rifiutata. Ricarica i turni e verifica lo stato.');
   return obj.data;
 }
+
+/** Anteprima dei pagamenti di prova. Non registra né modifica pagamenti. */
+function anteprimaPagamentoMariannaPonteTest(person,from,to){
+  const email=verificaIdentitaPonte_();
+  const data={person:String(person||''),from:String(from||''),to:String(to||'')};
+  if(!['sara','sonia'].includes(data.person)||
+    !/^\d{4}-\d{2}-\d{2}$/.test(data.from)||
+    !/^\d{4}-\d{2}-\d{2}$/.test(data.to)||data.from>data.to)
+    throw new Error('Dati di pagamento non validi.');
+  const props=PropertiesService.getScriptProperties();
+  const url=String(props.getProperty('BRIDGE_URL')||'').trim();
+  const secret=String(props.getProperty('BRIDGE_SECRET')||'');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
+    secret.length<64)throw new Error('Servizio privato non configurato.');
+  const timestamp=Date.now(),nonce=Utilities.getUuid(),action='anteprimaPagamentoTest';
+  const signed=String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+  const signature=Utilities.computeHmacSha256Signature(signed,secret).map(function(x){
+    return ('0'+(x&255).toString(16)).slice(-2);
+  }).join('');
+  const response=UrlFetchApp.fetch(url,{
+    method:'post',contentType:'application/json',muteHttpExceptions:true,
+    payload:JSON.stringify({version:1,email:email,action:action,data:data,
+      timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
+  });
+  if(response.getResponseCode()!==200)
+    throw new Error('Il servizio dati non è raggiungibile.');
+  let obj;
+  try{obj=JSON.parse(response.getContentText())}
+  catch(e){throw new Error('Risposta del servizio dati non valida.')}
+  if(!obj||obj.ok!==true||obj.test!==true||obj.data.canConfirm!==false)
+    throw new Error('Anteprima non disponibile. Riprova.');
+  return obj.data;
+}
