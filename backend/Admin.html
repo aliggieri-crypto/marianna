@@ -799,7 +799,11 @@ function liqRender(d){
  const stat=node('div','q-flows');
  [['Spese pagate con Poste',d.expensesBySource.Poste],
   ['Spese pagate in contanti',d.expensesBySource.Contanti],
-  ['Spese con fonte non specificata',d.expensesBySource['Non specificato']]
+  ['Compensi pagati con Poste',d.compensiBySource.Poste],
+  ['Compensi pagati in contanti',d.compensiBySource.Contanti],
+  ['Totale uscite registrate da Poste',d.usciteBySource.Poste],
+  ['Totale uscite registrate in contanti',d.usciteBySource.Contanti],
+  ['Uscite con fonte non specificata',d.usciteBySource['Non specificato']]
  ].forEach(function(pair){
   const e=node('div','q-item');e.append(node('div','',pair[0]),node('strong','',eur(pair[1])));stat.append(e);
  });output.append(stat);
