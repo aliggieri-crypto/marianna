@@ -532,10 +532,22 @@ function refresh(){
   $('#list').replaceChildren();
   $('#summary').textContent='';
   if(requestedTab==='spese'){
-   if(!data||!Array.isArray(data.entries)||!Number.isSafeInteger(data.totalCents)){
-    $('#status').textContent='Risposta delle spese non valida. Riprova.';return;
+   if(!data||!Array.isArray(data.entries)||!Array.isArray(data.paidByPerson)||
+      ![data.expenseCents,data.paidCents,data.totalCents].every(function(n){return Number.isSafeInteger(n)&&n>=0;})||
+      data.expenseCents+data.paidCents!==data.totalCents||
+      !data.paidByPerson.every(function(p){return p&&typeof p.person==='string'&&Number.isSafeInteger(p.cents)&&p.cents>=0;})||
+      data.paidByPerson.reduce(function(sum,p){return sum+p.cents;},0)!==data.paidCents){
+    $('#status').textContent='Riepilogo delle uscite non disponibile. Verifica che il ponte sia aggiornato e riprova.';return;
    }
-   $('#summary').textContent=eur(data.totalCents);
+   $('#summary').textContent='Totale uscite: '+eur(data.totalCents);
+   addLine('Spese registrate: '+eur(data.expenseCents));
+   addLine('Compensi pagati: '+eur(data.paidCents));
+   data.paidByPerson.forEach(function(p){
+    addLine('Compensi pagati a '+p.person+': '+eur(p.cents));
+   });
+   const heading=document.createElement('h3');
+   heading.textContent='Elenco delle uscite';
+   $('#list').append(heading);
    data.entries.forEach(function(r){
     addLine(displayDate(r.date)+' · '+r.category+' · '+r.description+' · '+
       eur(r.cents)+' · '+r.source);
