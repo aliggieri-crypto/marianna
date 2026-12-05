@@ -72,9 +72,27 @@ function datiLiquiditaTest(from,to){
     const src=LIQ_TEST.methods.indexOf(r.paymentSource)>=0?r.paymentSource:'Non specificato';
     paid[src]+=r.cents;
   });
+  const personnel={Poste:0,Contanti:0,'Non specificato':0};
+  const payments=leggiTabEconomica_(book,'Pagamenti',11);
+  const warnings=[];
+  payments.forEach(function(r){
+    const date=isoDate_(r[1]);
+    if(date<from||date>to)return;
+    const state=String(r[9]||'');
+    if(state!=='CONFERMATO_TEST'){
+      warnings.push('Pagamento non definitivo escluso dal riepilogo.');
+      return;
+    }
+    const source=LIQ_TEST.methods.includes(String(r[10]))?
+      String(r[10]):'Non specificato';
+    personnel[source]+=centesimiLettura_(r[6]);
+  });
+  const allOut={Poste:paid.Poste+personnel.Poste,
+    Contanti:paid.Contanti+personnel.Contanti,
+    'Non specificato':paid['Non specificato']+personnel['Non specificato']};
   const shifted=transfers.reduce(function(s,r){return s+r.cents;},0);
   return {test:true,from:from,to:to,transfers:transfers.sort(function(a,b){return b.date.localeCompare(a.date);}),
-    transferredCents:shifted,expensesBySource:paid,
+    transferredCents:shifted,expensesBySource:paid,compensiBySource:personnel,usciteBySource:allOut,warnings:warnings,
     cash:cash.length?cash[cash.length-1]:null,
     poste:poste.length?poste[poste.length-1]:null,
     // Questi sono saldi osservati a date potenzialmente diverse, non saldi stimati.
