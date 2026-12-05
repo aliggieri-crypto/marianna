@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest']
 });
 
 function doGet(){
@@ -29,6 +29,9 @@ function doPost(e){
     else if(req.action==='confermaPagamentoTest')response=confermaPagamentoCentralePonteTest_(p,req.email,'marianna');
     else if(req.action==='adminConfermaPagamentoTest')response=confermaPagamentoCentralePonteTest_(p,req.email,'amministratore');
     else if(req.action==='adminAggiornaStatoTest')response=aggiornaStatoAdminCentralePonteTest_(p,req.email);
+    else if(req.action==='elencoCategorieSpeseTest')response=elencoCategorieSpesePonteTest_();
+    else if(req.action==='registraSpesaTest')response=registraSpesaPonteTest_(p,req.email,'marianna');
+    else if(req.action==='adminRegistraSpesaTest')response=registraSpesaPonteTest_(p,req.email,'amministratore');
     else throw new Error('Operazione non disponibile.');
     return rispostaPonte_({ok:true,data:response,test:true});
   }catch(err){
