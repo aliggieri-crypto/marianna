@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest']
 });
 
 function doGet(){
@@ -24,6 +24,7 @@ function doPost(e){
     let response;
     if(req.action==='riepilogoSpese')response=leggiSpesePonte_(p);
     else if(req.action==='turniDaVerificare')response=leggiTurniPonte_(p);
+    else if(req.action==='decidiTurnoTest')response=decidiTurnoPonteTest_(p,req.email);
     else throw new Error('Operazione non disponibile.');
     return rispostaPonte_({ok:true,data:response,test:true});
   }catch(err){
@@ -169,4 +170,75 @@ function inizializzaSegretoPonteTest(){
   props.setProperty('BRIDGE_SECRET',secret);
   console.log('Segreto generato. Copialo esclusivamente nell’altro progetto Apps Script:');
   console.log(secret);
+}
+
+/**
+ * Decisione nell'archivio di TEST.
+ * Una sola decisione iniziale per ciascun turno; i turni saldati,
+ * già approvati o rifiutati non sono modificabili.
+ * Non usare come coordinatore di produzione mentre l'admin è
+ * distribuito in un altro progetto con un diverso ScriptLock.
+ */
+function decidiTurnoPonteTest_(data,identity){
+  const id=String(data.id||'').trim();
+  const expected=String(data.expectedStatus||'').trim();
+  const outcome=String(data.decision||'').trim();
+  if(!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(id)||
+     !['In attesa','Da verificare'].includes(expected)||
+     !['Approvato','Rifiutato'].includes(outcome))
+    throw new Error('Dati della decisione non validi.');
+  if(Object.keys(data).sort().join(',')!=='decision,expectedStatus,id')
+    throw new Error('Parametri non ammessi.');
+
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw new Error('Operazione occupata: riprovare.');
+  try{
+    const book=archivioPonte_();
+    const sheet=book.getSheetByName(PONTE_PRIVATO_TEST.sheets.shifts);
+    const audit=book.getSheetByName('Audit');
+    const det=book.getSheetByName('Dettaglio saldi');
+    if(!sheet||!audit||!det)throw new Error('Manca una scheda richiesta.');
+    const header=sheet.getRange(1,1,1,22).getDisplayValues()[0];
+    const expectedHeaders={0:'ID prestazione',3:'ID persona',14:'Stato verifica',
+      17:'ID utente approvatore',18:'Data approvazione',20:'ID saldo',21:'Stato pagamento'};
+    Object.keys(expectedHeaders).forEach(function(col){
+      if(header[Number(col)]!==expectedHeaders[col])throw new Error('Schema turni cambiato.');
+    });
+    const ha=audit.getRange(1,1,1,6).getDisplayValues()[0];
+    if(ha[0]!=='Data e ora'||ha[1]!=='Operazione'||
+       ha[2]!=='Identità verificata'||ha[4]!=='ID oggetto')
+      throw new Error('Schema storico cambiato.');
+    if(det.getRange(1,2).getDisplayValue()!=='ID prestazione')
+      throw new Error('Schema dettagli saldo cambiato.');
+    const last=sheet.getLastRow();
+    if(last<2)throw new Error('Turno non trovato.');
+    const rows=sheet.getRange(2,1,last-1,22).getValues();
+    const matching=[];
+    rows.forEach(function(r,i){if(String(r[0]||'').trim()===id)
+      matching.push({row:i+2,data:r});});
+    if(matching.length!==1)throw new Error('Turno non trovato oppure duplicato.');
+    const item=matching[0],r=item.data;
+    const person=String(r[3]||'').trim().toLowerCase();
+    if(person!=='sara'&&person!=='sonia')
+      throw new Error('Turno non autorizzato.');
+    if(String(r[20]||'').trim()||
+      !['','Non saldato'].includes(String(r[21]||'').trim()))
+      throw new Error('Turno già pagato o bloccato.');
+    if(det.getLastRow()>1){
+      const ids=det.getRange(2,2,det.getLastRow()-1,1).getValues();
+      if(ids.some(function(x){return String(x[0]||'').trim()===id;}))
+        throw new Error('Turno già collegato a un pagamento.');
+    }
+    const current=String(r[14]||'In attesa').trim();
+    if(current!==expected||!['In attesa','Da verificare'].includes(current))
+      throw new Error('Lo stato del turno è cambiato: aggiorna la pagina.');
+    const now=new Date();
+    // In questo progetto una decisione scrive solo i campi O, R, S.
+    sheet.getRange(item.row,15).setValue(outcome);
+    sheet.getRange(item.row,18,1,2).setValues([[identity,now]]);
+    SpreadsheetApp.flush();
+    audit.appendRow([now,'MODIFICA_STATO_PRESTAZIONE',identity,'marianna',id,
+      current+' → '+outcome+' (portale TEST)']);
+    return {changed:true,id:id,status:outcome,test:true};
+  }finally{lock.releaseLock();}
 }
