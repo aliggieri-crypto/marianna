@@ -43,81 +43,20 @@ function riepilogoSaldoTest(personId, from, to) {
  * Il server rilegge TUTTO sotto lock e blocca saldi già registrati,
  * variazioni, tariffe ignote e operazioni incomplete.
  */
-function confermaPagamentoTest(personId, from, to, ids, expectedCents) {
-  const who = checkAdmin_();
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(20000)) throw new Error('Operazione occupata: riprova.');
-  try {
-    const preview = calcolaSaldoTest_(personId, from, to, ids);
-    if (!preview.items.length) throw new Error('Nessuna prestazione da saldare.');
-    if (preview.blocked.length) {
-      throw new Error('Esistono prestazioni senza tariffa o con importi non validi.');
-    }
-    const proposed = Number(expectedCents);
-    if (!Number.isSafeInteger(proposed) || proposed !== preview.totalCents) {
-      throw new Error('Importo cambiato. Aggiorna il riepilogo prima di confermare.');
-    }
-    if (preview.totalCents <= 0) throw new Error('Importo del saldo non valido.');
-
-    const book = getPrestazioniSheet_().getParent();
-    const sheet = book.getSheetByName(SALDI_TEST.pagamenti);
-    const detail = book.getSheetByName(SALDI_TEST.dettagli);
-    const audit = book.getSheetByName(SALDI_TEST.audit);
-    if (!sheet || !detail || !audit) throw new Error('Schede contabili mancanti.');
-
-    // Lo storico dei pagamenti non deve contenere operazioni lasciate a metà.
-    const allPays = sheet.getLastRow() > 1
-      ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 10).getValues() : [];
-    if (allPays.some(function(r) { return String(r[9] || '').indexOf('IN_CORSO_TEST') === 0; })) {
-      throw new Error('Esiste un saldo incompleto: richiede verifica manuale.');
-    }
-
-    const uuid = Utilities.getUuid();
-    const now = new Date();
-    const hrs = preview.items.reduce(function(sum, item) { return sum + item.minutes; }, 0) / 60;
-    const total = preview.totalCents / 100;
-    // Riga di prenotazione: visibile come IN_CORSO_TEST finché tutte le
-    // allocazioni non risultano applicate.
-    sheet.appendRow([
-      uuid, now, preview.person, from, to, Math.round(hrs * 100) / 100,
-      total, who, now, 'IN_CORSO_TEST'
-    ]);
-
-    // Prima i dettagli, poi contrassegnare le prestazioni come saldate:
-    // se il processo si interrompe, gli ID presenti nei dettagli impediscono
-    // un secondo pagamento e richiedono riconciliazione manuale.
-    const detailRows = preview.items.map(function(item) {
-      return [uuid, item.id, item.cents / 100, now];
-    });
-    const detailStart = detail.getLastRow() + 1;
-    detail.getRange(detailStart, 1, detailRows.length, 4).setValues(detailRows);
-    SpreadsheetApp.flush();
-
-    const prestazioni = getPrestazioniSheet_();
-    preview.items.forEach(function(item) {
-      prestazioni.getRange(item.row, 13, 1, 2).setValues([[
-        item.workCents / 100, item.cents / 100
-      ]]);
-      prestazioni.getRange(item.row, 21, 1, 2).setValues([[uuid, 'Saldato']]);
-    });
-    SpreadsheetApp.flush();
-
-    // Il saldo diventa definitivo solo dopo il completamento delle righe.
-    const payRow = sheet.getLastRow();
-    const payIds = sheet.getRange(2, 1, payRow - 1, 1).getValues();
-    const indexes = [];
-    payIds.forEach(function(r, i) { if (String(r[0]) === uuid) indexes.push(i + 2); });
-    if (indexes.length !== 1) throw new Error('Identificativo pagamento ambiguo.');
-    sheet.getRange(indexes[0], 10).setValue('CONFERMATO_TEST');
-    audit.appendRow([
-      now, 'CONFERMA_PAGAMENTO_TEST', who, 'amministratore', uuid,
-      preview.person + ' · ' + from + ' / ' + to + ' · ' +
-      preview.items.length + ' prestazioni · ' + total.toFixed(2) + ' euro'
-    ]);
-    return { paymentId: uuid, count: preview.items.length, totalCents: preview.totalCents };
-  } finally {
-    lock.releaseLock();
-  }
+/**
+ * Unica registrazione: il progetto amministrativo non scrive più i saldi
+ * direttamente in Prestazioni/Pagamenti/Dettaglio saldi.
+ * Il servizio centrale riscrive e verifica tutto sotto un unico lock.
+ */
+function confermaPagamentoTest(personId,from,to,ids,expectedCents,source){
+  checkAdmin_();
+  if(!['Poste','Contanti'].includes(source))
+    throw new Error('Indica la fonte del pagamento.');
+  const requestId='mpay-'+Utilities.getUuid();
+  const data={requestId:requestId,person:String(personId||''),
+    from:String(from||''),to:String(to||''),ids:ids,
+    expectedCents:Number(expectedCents),source:String(source)};
+  return chiamaPonteAdminTest_('adminConfermaPagamentoTest',data);
 }
 
 function calcolaSaldoTest_(personId, from, to, expectedIds) {
