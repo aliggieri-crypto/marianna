@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest']
 });
 
 function doGet(){
@@ -26,6 +26,9 @@ function doPost(e){
     else if(req.action==='turniDaVerificare')response=leggiTurniPonte_(p);
     else if(req.action==='decidiTurnoTest')response=decidiTurnoPonteTest_(p,req.email);
     else if(req.action==='anteprimaPagamentoTest')response=anteprimaPagamentoPonteTest_(p);
+    else if(req.action==='confermaPagamentoTest')response=confermaPagamentoCentralePonteTest_(p,req.email,'marianna');
+    else if(req.action==='adminConfermaPagamentoTest')response=confermaPagamentoCentralePonteTest_(p,req.email,'amministratore');
+    else if(req.action==='adminAggiornaStatoTest')response=aggiornaStatoAdminCentralePonteTest_(p,req.email);
     else throw new Error('Operazione non disponibile.');
     return rispostaPonte_({ok:true,data:response,test:true});
   }catch(err){
@@ -43,7 +46,8 @@ function verificaFirmaPonte_(req){
     throw new Error('Messaggio malformato.');
   const props=PropertiesService.getScriptProperties();
   const secret=String(props.getProperty('BRIDGE_SECRET')||'');
-  const expectedEmail=String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();
+  const adminAction=String(req.action||'').startsWith('admin');
+  const expectedEmail=String(props.getProperty(adminAction?'ADMIN_EMAIL':'PORTAL_USER_EMAIL')||'').trim().toLowerCase();
   const email=String(req.email||'').trim().toLowerCase();
   if(secret.length<64||!expectedEmail||email!==expectedEmail)
     throw new Error('Configurazione o identità non valida.');
@@ -336,4 +340,48 @@ function anteprimaPagamentoPonteTest_(p){
   return {person:person,name:String(pRows[0][1]||''),from:period.from,to:period.to,
     rateCents:rate,totalCents:cents,minutes:minutes,
     items:items,excluded:excluded,test:true,canConfirm:false};
+}
+
+/** Tutte le modifiche allo stato admin passano dallo stesso ScriptLock
+ * delle conferme dei pagamenti. Non è richiamabile come Marianna.
+ */
+function aggiornaStatoAdminCentralePonteTest_(p,email){
+  if(!p||Object.keys(p).sort().join(',')!=='id,status')throw new Error('Dati non validi.');
+  const id=String(p.id||''),status=String(p.status||'');
+  if(!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(id)||
+    !['Approvato','Da verificare','Rifiutato'].includes(status))
+    throw new Error('Aggiornamento non autorizzato.');
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
+  try{
+    const book=archivioPonte_(),sh=book.getSheetByName('Prestazioni'),
+      details=book.getSheetByName('Dettaglio saldi'),audit=book.getSheetByName('Audit');
+    if(!sh||!details||!audit)throw new Error('Schede non disponibili.');
+    const h=sh.getRange(1,1,1,22).getDisplayValues()[0];
+    if(h[0]!=='ID prestazione'||h[14]!=='Stato verifica'||
+      h[20]!=='ID saldo'||h[21]!=='Stato pagamento')
+      throw new Error('Schema turni non previsto.');
+    const matches=[];
+    const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,22).getValues():[];
+    rows.forEach(function(r,i){if(String(r[0])===id)matches.push({row:i+2,data:r});});
+    if(matches.length!==1)throw new Error('Turno mancante o duplicato.');
+    const current=matches[0].data;
+    if(String(current[20]||'').trim()||
+      !['','Non saldato'].includes(String(current[21]||'')))
+      throw new Error('Turno già saldato o bloccato.');
+    if(details.getLastRow()>1&&
+      details.getRange(2,2,details.getLastRow()-1,1).getValues()
+        .some(function(r){return String(r[0])===id;}))
+      throw new Error('Turno già associato a un pagamento.');
+    const previous=String(current[14]||'In attesa');
+    if(!['In attesa','Approvato','Da verificare','Rifiutato'].includes(previous))
+      throw new Error('Stato non riconosciuto.');
+    if(previous===status)return {changed:false,status:status};
+    const now=new Date();
+    audit.appendRow([now,'MODIFICA_STATO_PRESTAZIONE',email,'amministratore',id,
+      previous+' → '+status+' (servizio centrale TEST)']);
+    sh.getRange(matches[0].row,15).setValue(status);
+    sh.getRange(matches[0].row,18,1,2).setValues([[email,now]]);
+    return {changed:true,status:status};
+  }finally{lock.releaseLock();}
 }
