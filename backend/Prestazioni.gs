@@ -294,9 +294,16 @@ function pageResult_(ok, message) {
     '<!doctype html><html lang="it"><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<title>Esito registrazione</title>' +
-    '<style>body{font:18px system-ui;padding:40px 18px;max-width:560px;margin:auto}' +
-    'h1{color:' + color + '}</style>' +
+    '<style>body{font:18px/1.5 system-ui;padding:40px 18px;max-width:560px;margin:auto;color:#21392f}' +
+    'h1{color:' + color + '}' +
+    'a.home{display:inline-block;background:#244d41;color:white;text-decoration:none;' +
+    'padding:13px 20px;border-radius:11px;font-weight:650;margin-top:12px}' +
+    'a.home:focus-visible{outline:3px solid #74ae8f;outline-offset:3px}' +
+    '</style>' +
     '<h1>' + (ok ? 'Registrazione ricevuta' : 'Registrazione non riuscita') + '</h1>' +
-    '<p>' + safe + '</p><p>Puoi chiudere questa finestra.</p></html>'
+    '<p>' + safe + '</p>' +
+    '<p><a class="home" href="https://aliggieri-crypto.github.io/marianna/" ' +
+    'target="_top" rel="noopener">Torna alla pagina iniziale</a></p>' +
+    '<p>Puoi anche chiudere questa finestra.</p></html>'
   ).setTitle('Marianna · registrazione');
 }
