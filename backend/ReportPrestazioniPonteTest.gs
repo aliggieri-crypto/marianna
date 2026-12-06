@@ -253,18 +253,25 @@ function monteCalcola_(person,from,to,today,history,rows){
   if(r.activity==='Accompagnamento')w[r.state==='Approvato'?'accomp':'pendingAccomp']+=r.minutes;
   else {w.actual+=r.minutes;w[r.state==='Approvato'?'approved':'pending']+=r.minutes;}
  });
- const total={expected:0,actual:0,approved:0,pending:0,accomp:0,pendingAccomp:0,unknownDays:0,invalid:0,missing:0,extra:0};
+ const total={expected:0,startedExpected:0,actual:0,approved:0,pending:0,accomp:0,pendingAccomp:0,unknownDays:0,invalid:0,missing:0,currentRemaining:0,futureExpected:0,extra:0};
  weeks.forEach(w=>{
+  // A week is not overdue until its calendar Sunday has passed.
+  w.phase=w.from>today?'future':monteGiorno_(w.week,6)<today?'closed':'current';
   w.complete=!w.unknownDays&&!w.invalid;
-  w.missing=w.complete?Math.max(0,w.expected-w.actual):null;w.extra=w.complete?Math.max(0,w.actual-w.expected):null;
+  const remaining=Math.max(0,w.expected-w.actual);
+  w.missing=w.complete&&w.phase==='closed'?remaining:null;
+  w.currentRemaining=w.complete&&w.phase==='current'?remaining:null;
+  w.futureExpected=w.complete&&w.phase==='future'?w.expected:null;
+  w.extra=w.complete&&w.phase!=='future'?Math.max(0,w.actual-w.expected):null;
   ['expected','actual','approved','pending','accomp','pendingAccomp','unknownDays','invalid'].forEach(k=>total[k]+=w[k]);
-  if(w.complete){total.missing+=w.missing;total.extra+=w.extra;}
+  if(w.phase!=='future')total.startedExpected+=w.expected;
+  if(w.complete){total.missing+=w.missing||0;total.currentRemaining+=w.currentRemaining||0;total.futureExpected+=w.futureExpected||0;total.extra+=w.extra||0;}
   if(w.unknownDays)w.expected=null;
  });
  total.complete=!total.unknownDays&&!total.invalid;
  if(total.unknownDays)total.expected=null;
- total.net=total.complete?total.actual-total.expected:null;
- if(!total.complete){total.missing=null;total.extra=null;}
+ total.net=total.complete?total.actual-total.startedExpected:null;
+ if(!total.complete){total.startedExpected=null;total.missing=null;total.currentRemaining=null;total.futureExpected=null;total.extra=null;}
  const current=history.filter(h=>h.from<=today).pop()||null;
  return {person,name:person==='sara'?'Sara':'Sonia',from,to,today,current,history:history.slice().reverse(),weeks,total};
 }
@@ -282,17 +289,22 @@ function leggiMonteOrePonteTest_(p){
  const rows=raw.filter(r=>people.includes(String(r[3]).trim().toLowerCase())).map(r=>{
   const a=mins(time(r[5])),b=mins(time(r[6]));return {id:String(r[0]||''),person:String(r[3]).trim().toLowerCase(),date:dataPonte_(r[2]),activity:String(r[8]).trim(),state:String(r[14]||'In attesa').trim(),minutes:a!==null&&b!==null&&b>a?b-a:null};
  });
- return {test:true,monteVersion:2,from:p.from,to:p.to,today,people:people.map(person=>monteCalcola_(person,p.from,p.to,today,monteStoria_(book,person),rows))};
+ return {test:true,monteVersion:3,from:p.from,to:p.to,today,people:people.map(person=>monteCalcola_(person,p.from,p.to,today,monteStoria_(book,person),rows))};
 }
 function monteOreReportHtml_(report){
  try{
   const x=leggiMonteOrePonteTest_({person:report.person,from:report.from,to:report.to}).people[0],t=x.total;
-  const h=m=>m===null?'n.d.':Math.floor(Math.abs(m)/60)+' h '+String(Math.abs(m)%60).padStart(2,'0')+' min';
+  const h=m=>Number.isSafeInteger(m)?Math.floor(Math.abs(m)/60)+' h '+String(Math.abs(m)%60).padStart(2,'0')+' min':'n.d.';
+  const signed=m=>m===null?'n.d.':(m<0?'−':m>0?'+':'')+h(m);
   const date=d=>d.split('-').reverse().join('/');
-  return '<h2>Monte ore (tutte le prestazioni del periodo, indipendentemente dal filtro del report)</h2><p>Ore previste: '+h(t.expected)+' | Ore lavorate registrate: '+h(t.actual)+' | Di cui approvate: '+h(t.approved)+' | Di cui non ancora approvate: '+h(t.pending)+'</p><p>Ore mancanti nelle settimane: '+h(t.missing)+' | Ore eccedenti nelle settimane: '+h(t.extra)+' | Differenza rispetto al monte ore: '+(t.net===null?'n.d.':(t.net<0?'−':t.net>0?'+':'')+h(t.net))+'</p>'+
-   '<p>Accompagnamenti registrati, fuori monte ore: '+h(t.accomp+t.pendingAccomp)+' (di cui non ancora approvati: '+h(t.pendingAccomp)+')</p>'+
-   '<table><thead><tr><th>Settimana (intervallo selezionato)</th><th>Previste</th><th>Lavorate registrate</th><th>Di cui approvate</th><th>Di cui non ancora approvate</th><th>Mancanti</th><th>Eccedenti</th></tr></thead><tbody>'+x.weeks.map(w=>'<tr>'+[date(w.from)+' – '+date(w.to),h(w.expected),h(w.actual),h(w.approved),h(w.pending),h(w.missing),h(w.extra)].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
-   '<p class="note">Le ore registrate non ancora approvate sono già comprese nel monte ore a titolo informativo. Prestazioni rifiutate e accompagnamenti esclusi. Obiettivi proporzionati ai giorni del periodo; minuti arrotondati cumulativamente. Prestazioni registrate fino al '+date(x.today)+'. Nessun blocco, riporto o effetto sui compensi.'+(t.unknownDays?' Giorni senza configurazione: '+t.unknownDays+'.':'')+(t.invalid?' Prestazioni da verificare: '+t.invalid+'.':'')+'</p>';
+  const state={closed:'Conclusa',current:'In corso',future:'Futura'};
+  const page=report.rows.length>=8||x.weeks.length>=4?'page-break-before:always;':'';
+  return '<div style="'+page+'"><div style="page-break-inside:avoid"><h2>Monte ore – tutte le prestazioni del periodo</h2><p>Periodo completo: '+h(t.expected)+' previste | Lavorate registrate: '+h(t.actual)+' | Di cui approvate: '+h(t.approved)+' | Di cui non ancora approvate: '+h(t.pending)+'</p>'+
+   '<p>Ore mancanti nelle settimane concluse: '+h(t.missing)+' | Ore ancora da effettuare nella settimana in corso: '+h(t.currentRemaining)+' | Ore programmate nelle settimane future: '+h(t.futureExpected)+'</p>'+
+   '<p>Ore eccedenti nelle settimane iniziate: '+h(t.extra)+' | Differenza rispetto al monte ore delle settimane iniziate: '+signed(t.net)+'</p>'+
+   '<p>Accompagnamenti registrati, fuori monte ore: '+h(t.accomp+t.pendingAccomp)+' (di cui non ancora approvati: '+h(t.pendingAccomp)+')</p></div>'+
+   '<table><thead><tr><th>Settimana (intervallo selezionato)</th><th>Stato</th><th>Previste</th><th>Lavorate registrate</th><th>Di cui approvate</th><th>Di cui non ancora approvate</th><th>Mancanti (concluse)</th><th>Da effettuare / programmate</th><th>Eccedenti</th></tr></thead><tbody>'+x.weeks.map(w=>'<tr>'+[date(w.from)+' – '+date(w.to),state[w.phase],h(w.expected),h(w.actual),h(w.approved),h(w.pending),w.phase==='closed'?h(w.missing):'—',w.phase==='future'?h(w.futureExpected):w.phase==='current'?h(w.currentRemaining):'—',w.phase==='future'?'—':h(w.extra)].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
+   '<p class="note">Situazione al '+date(x.today)+'. Una settimana da lunedì a domenica è conclusa solo dal lunedì successivo. Le ore future non sono mancanze; le ore ancora da effettuare nella settimana in corso non sono deficit definitivi. Obiettivi proporzionati ai giorni selezionati; minuti arrotondati cumulativamente. Le ore non ancora approvate sono incluse a titolo informativo; prestazioni rifiutate e accompagnamenti esclusi. Nessun blocco, riporto o effetto sui compensi. Il monte ore è indipendente dal filtro delle prestazioni nel report.'+(t.unknownDays?' Giorni senza configurazione: '+t.unknownDays+'.':'')+(t.invalid?' Prestazioni da verificare: '+t.invalid+'.':'')+'</p></div>';
  }catch(e){return '<h2>Monte ore</h2><p>Riepilogo monte ore non disponibile.</p>';}
 }
 
