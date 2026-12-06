@@ -139,6 +139,7 @@ body.shift-conflict-open{overflow:hidden}
 @media(max-height:500px){.shift-conflict-page{align-items:flex-start}}
 .shift-cost{margin:12px 0;padding:12px 14px;border:1px solid #e8dfd9;background:#fcfaf5;border-radius:12px;line-height:1.55;font-size:15px;color:#322a2b}
 .shift-cost-total{display:block;border-top:1px solid #e8dfd9;margin-top:8px;padding-top:8px;font-size:18px;color:#54121e}
+.shift-cost .pay-button{background:var(--roma);color:white;border:1px solid var(--roma);padding:10px 15px;margin-top:12px}
 </style>
 </head>
 <body data-preview="auto">
@@ -215,7 +216,7 @@ body.shift-conflict-open{overflow:hidden}
   <div class="filters">
    <label id="personLabel" hidden>Assistente
     <select id="person" aria-label="Assistente" style="border:1px solid #d5c7c2;border-radius:10px;padding:10px;min-height:44px;background:white">
-     <option value="sara">Sara</option><option value="sonia">Sonia</option>
+     <option value="all">Tutte le assistenti</option><option value="sara">Sara</option><option value="sonia">Sonia</option>
     </select>
    </label>
    <label>Dal<input id="start" type="date"></label>
@@ -499,6 +500,58 @@ function descrizioneCompensoScheda(p){
  return {valid:true,lines:lines,total:(d.paid?'Totale saldato: ':p.status==='Approvato'?'Totale approvato (non saldato): ':p.status==='Rifiutato'?'Importo della prestazione rifiutata: ':'Totale da approvare: ')+eur(d.totalCents)};
 }
 
+
+function riepilogoImportiPagamento(items,total){
+ if(!Array.isArray(items)||!Number.isSafeInteger(total)||total<0)throw Error('Riepilogo non valido.');
+ const s={work:0,forfait:0,refund:0,serviceMinutes:0,accompMinutes:0,total:0,count:0};
+ const ids=new Set();
+ items.forEach(function(p){
+  if(!p||!p.id||ids.has(p.id)||![p.workCents,p.forfaitCents,p.refundCents,p.cents,p.minutes].every(v=>Number.isSafeInteger(v)&&v>=0)||
+    p.minutes===0||p.workCents+p.forfaitCents+p.refundCents!==p.cents||
+    !['Pulizie','Assistenza','Altro','Accompagnamento'].includes(p.activity)||
+    (p.activity==='Accompagnamento'?(p.workCents!==0||p.forfaitCents<=0||!['Treno','Autobus','Automobile'].includes(p.mezzo)):p.forfaitCents!==0))
+     throw Error('Dettaglio compensi non coerente. Aggiorna il riepilogo.');
+  ids.add(p.id);s.count++;s.work+=p.workCents;s.forfait+=p.forfaitCents;s.refund+=p.refundCents;s.total+=p.cents;
+  if(p.activity==='Accompagnamento')s.accompMinutes+=p.minutes;else s.serviceMinutes+=p.minutes;
+ });
+ if(s.total!==total||![s.work,s.forfait,s.refund,s.serviceMinutes,s.accompMinutes,s.total].every(Number.isSafeInteger))throw Error('Totale non coerente.');
+ return s;
+}
+function durataPagamento(m){return Math.floor(m/60)+' h '+(m%60)+' min';}
+function righeRiepilogoPagamento(s){return [
+ 'Compensi orari: '+eur(s.work),
+ 'Forfait accompagnamenti: '+eur(s.forfait),
+ 'Rimborsi trasporto: '+eur(s.refund),
+ 'Ore retribuite: '+durataPagamento(s.serviceMinutes),
+ 'Durata informativa accompagnamenti: '+durataPagamento(s.accompMinutes),
+ s.count+' prestazioni liquidabili'
+];}
+function dettaglioRigaPagamento(p){return p.activity+(p.mezzo?' in '+p.mezzo.toLowerCase():'')+
+ ' · '+(p.activity==='Accompagnamento'?'Durata informativa: ':'Durata retribuita: ')+durataPagamento(p.minutes)+
+ ' · '+(p.activity==='Accompagnamento'?'Forfait '+eur(p.forfaitCents):'Compenso ore '+eur(p.workCents))+
+ ' · '+(p.mezzo==='Automobile'?'Benzina ':'Rimborso ')+eur(p.refundCents)+' · Totale '+eur(p.cents);}
+
+function renderPagamentiTutte(results,from,to){
+ const sum=riepilogoImportiPagamento(results.flatMap(r=>r.items),results.reduce((a,r)=>a+r.totalCents,0));
+ $('#summary').textContent='Totale da liquidare: '+eur(sum.total);
+ righeRiepilogoPagamento(sum).forEach(addLine);
+ addLine('Riepilogo complessivo. Conferma i pagamenti separatamente per ogni assistente.');
+ results.forEach(function(r){
+  const box=document.createElement('section');box.className='shift-cost';
+  const h=document.createElement('h3');h.textContent=r.name+' · '+eur(r.totalCents);box.append(h);
+  const s=riepilogoImportiPagamento(r.items,r.totalCents);
+  righeRiepilogoPagamento(s).forEach(function(v){const line=document.createElement('div');line.textContent=v;box.append(line);});
+  r.items.forEach(function(p){const line=document.createElement('div');line.className='line';line.textContent=displayDate(p.date)+' · '+p.start+'–'+p.end+' · '+dettaglioRigaPagamento(p);box.append(line);});
+  const blocked=r.excluded.filter(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato');
+  blocked.forEach(function(p){const line=document.createElement('div');line.textContent=displayDate(p.date)+' · '+p.reason;box.append(line);});
+  if(r.canConfirm&&r.items.length&&r.totalCents>0&&!blocked.length){
+   const b=document.createElement('button');b.type='button';b.className='pay-button';b.textContent='Vai al pagamento di '+r.name;
+   b.addEventListener('click',()=>{$('#person').value=r.person;refresh();});box.append(b);
+  }else if(!r.items.length){const line=document.createElement('p');line.textContent='Nessuna prestazione da liquidare.';box.append(line);}
+  $('#list').append(box);
+ });
+ $('#status').textContent='Riepilogo complessivo calcolato.';
+}
 function refresh(){
  const currentRequest=++requestSequence;
  const requestedTab=tab;
@@ -522,6 +575,15 @@ function refresh(){
   return;
  }
  if(requestedTab==='pagamenti'){
+   if($('#person').value==='all'){
+    const read=person=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).anteprimaPagamentoMariannaPonteTest(person,from,to));
+    Promise.all(['sara','sonia'].map(read)).then(function(results){
+     if(currentRequest!==requestSequence||tab!=='pagamenti')return;
+     if(results.some((r,i)=>!r||r.test!==true||r.person!==['sara','sonia'][i]||r.from!==from||r.to!==to||!Array.isArray(r.excluded)))throw Error('Risposta non valida.');
+     results.forEach(r=>riepilogoImportiPagamento(r.items,r.totalCents));renderPagamentiTutte(results,from,to);
+    }).catch(function(e){if(currentRequest===requestSequence){$('#list').replaceChildren();$('#summary').textContent='';$('#status').textContent='Errore: '+(e.message||e);}}).finally(function(){if(currentRequest===requestSequence)$('#refresh').disabled=false;});
+    return;
+   }
    google.script.run.withSuccessHandler(function(data){
      if(currentRequest!==requestSequence||tab!=='pagamenti')return;
      $('#refresh').disabled=false;
@@ -529,17 +591,16 @@ function refresh(){
      if(!data||!Array.isArray(data.items)||!Number.isSafeInteger(data.totalCents)){
        $('#status').textContent='Anteprima non valida.';return;
      }
+     let sums;try{sums=riepilogoImportiPagamento(data.items,data.totalCents);}catch(e){$('#status').textContent=e.message;return;}
      $('#summary').textContent=eur(data.totalCents);
-     addLine(data.name+' · '+data.items.length+' turni approvati e non saldati · '+
-       (data.minutes/60).toLocaleString('it-IT',{maximumFractionDigits:2})+' ore');
-     data.items.forEach(function(r){
-       addLine(displayDate(r.date)+' · '+r.start+'–'+r.end+' · '+eur(r.cents));
-     });
+     addLine(data.name+' · prestazioni approvate e non saldate');
+     righeRiepilogoPagamento(sums).forEach(addLine);
+     data.items.forEach(function(r){addLine(displayDate(r.date)+' · '+r.start+'–'+r.end+' · '+dettaglioRigaPagamento(r));});
      if(data.excluded.length){
        addLine('Esclusi dal pagamento: '+data.excluded.length+' turni');
        data.excluded.forEach(function(r){addLine(displayDate(r.date)+' · '+r.reason);});
      }
-     if(data.canConfirm&&data.items.length>0&&data.totalCents>0){
+     if(data.canConfirm&&data.items.length>0&&data.totalCents>0&&!data.excluded.some(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato')){
        const box=document.createElement('div');box.className='payment-confirm';
        const label=document.createElement('label');
        label.textContent='Fonte del pagamento';
@@ -567,6 +628,7 @@ function refresh(){
            ' a '+data.name+' dal '+displayDate(data.from)+' al '+displayDate(data.to)+
            ' usando '+source.value+'?';
          if(!await chiediConfermaPagamento(message))return;
+         if(currentRequest!==requestSequence||tab!=='pagamenti'||$('#person').value!==data.person||$('#start').value!==data.from||$('#end').value!==data.to)return;
          if(!paymentRequest){
            if(!window.crypto||typeof window.crypto.randomUUID!=='function'){
              $('#status').textContent='Identificativo sicuro non disponibile. Impossibile confermare.';
