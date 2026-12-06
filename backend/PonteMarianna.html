@@ -44,7 +44,7 @@ body.menu-closed #appMain{margin-left:0}
 h2{font-size:20px;margin:0 0 15px}
 .filters{display:flex;gap:12px;flex-wrap:wrap;align-items:end;margin:12px 0 16px}
 .filters label{display:flex;flex-direction:column;gap:6px;flex:1;min-width:175px;font-size:14px;color:#675358}
-.filters input{border-radius:10px;border:1px solid #d5c7c2;padding:10px;background:#fff;min-height:44px;width:100%}
+.filters input,.filters select{font:inherit;color:var(--ink);border-radius:10px;border:1px solid #d5c7c2;padding:10px;background:#fff;min-height:44px;width:100%}
 #refresh,.decision button{border:1px solid var(--roma);padding:10px 16px;background:var(--roma);color:#fff}
 #status{color:#675358;font-size:14px;min-height:22px}
 .amount{font-size:clamp(25px,2.5vw,32px);font-weight:800;color:var(--roma);margin:18px 0 12px}
@@ -140,6 +140,14 @@ body.shift-conflict-open{overflow:hidden}
 .shift-cost{margin:12px 0;padding:12px 14px;border:1px solid #e8dfd9;background:#fcfaf5;border-radius:12px;line-height:1.55;font-size:15px;color:#322a2b}
 .shift-cost-total{display:block;border-top:1px solid #e8dfd9;margin-top:8px;padding-top:8px;font-size:18px;color:#54121e}
 .shift-cost .pay-button{background:var(--roma);color:white;border:1px solid var(--roma);padding:10px 15px;margin-top:12px}
+.report-card{margin:16px 0}.report-card .primary{background:var(--roma);color:white;border:1px solid var(--roma);padding:10px 16px}
+
+.report-card .report-link,.report-card #reportCopy,.report-card #reportDownload{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 14px;border:1px solid #8e1f2f;border-radius:10px;background:#fff;color:#8e1f2f;font-weight:650;text-decoration:none;text-align:center;cursor:pointer}
+.report-card .report-link[aria-disabled=true]{opacity:.5;cursor:default}
+.report-card .report-link:focus-visible{outline:3px solid #dfa739;outline-offset:2px}
+.report-card #reportText{box-sizing:border-box;width:100%;margin-top:8px;resize:vertical;font:inherit;border:1px solid #d5c7c2;border-radius:10px;padding:10px;background:white}
+.report-card #reportActions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.report-card #reportActions[hidden]{display:none!important}
 </style>
 </head>
 <body data-preview="auto">
@@ -210,6 +218,27 @@ body.shift-conflict-open{overflow:hidden}
 </form>
 <p class="expense-help" id="manualShiftStatus" role="status" aria-live="polite"></p>
 <button type="button" id="manualShiftReload" hidden>Ricarica assistenti</button>
+</section>
+<section id="reportSection" class="card report-card" aria-labelledby="reportTitle" hidden>
+<h2 id="reportTitle">Report delle prestazioni</h2>
+<p class="page-subtitle">Prepara il PDF e il riepilogo testuale di una sola assistente. Solo dati di prova.</p>
+<div class="filters">
+<label>Assistente<select id="reportPerson"><option value="sara">Sara</option><option value="sonia">Sonia</option></select></label>
+<label>Dal<input id="reportFrom" type="date"></label>
+<label>Al<input id="reportTo" type="date"></label>
+<label>Prestazioni<select id="reportFilter"><option value="all">Tutte</option><option value="approved">Approvate</option><option value="pending">In attesa o da verificare</option><option value="paid">Saldate</option><option value="unpaid">Non saldate</option><option value="rejected">Rifiutate</option></select></label>
+</div>
+<button type="button" class="primary" id="reportGenerate">Prepara report</button>
+<p id="reportStatus" class="page-subtitle" role="status" aria-live="polite"></p>
+<div id="reportActions" class="actions" hidden>
+<button type="button" id="reportDownload">Scarica PDF</button>
+<a class="report-link" id="reportShare" target="_blank" rel="noopener noreferrer" aria-disabled="true">WhatsApp</a>
+<a class="report-link" id="reportEmail" target="_top" aria-disabled="true">Email</a>
+<button type="button" id="reportCopy">Copia riepilogo</button>
+</div>
+<p class="page-subtitle" id="reportRecipientInfo"></p>
+<p class="page-subtitle" id="reportLinkHelp">WhatsApp ed email aprono un messaggio da controllare e inviare manualmente. Il PDF è facoltativo.</p>
+<details id="reportTextPreview" hidden><summary>Visualizza il testo del riepilogo</summary><label>Testo completo<textarea id="reportText" readonly rows="12"></textarea></label></details>
 </section>
  <section class="card" aria-label="Dati archivio">
   <h2>Periodo di consultazione</h2>
@@ -473,6 +502,7 @@ function changeTab(next){
  aggiornaFiltriPagamentiMarianna();
  $('#expenseFormSection').hidden=tab!=='spese';
  $('#manualShiftSection').hidden=tab!=='turni';
+ $('#reportSection').hidden=tab!=='turni';reportReset();
  if(tab==='turni')manualShiftLoad();
  $('#budgetPanel').hidden=tab!=='budget';
  $('#heading').textContent=tab==='budget'?'Il mio budget mensile':
@@ -627,6 +657,7 @@ function renderPagamentiTutte(results,from,to){
 function refresh(){
  const currentRequest=++requestSequence;
  const requestedTab=tab;
+ if(requestedTab==='turni')reportReset();
  aggiornaFiltriPagamentiMarianna();$('#paymentHistory').replaceChildren();
  const from=$('#start').value,to=$('#end').value;
  if(!from||!to||from>to){$('#status').textContent='Seleziona un periodo valido.';return;}
@@ -997,6 +1028,127 @@ $('#manualShiftForm').addEventListener('input',manualShiftUpdate);
 $('#manualShiftForm').addEventListener('change',manualShiftUpdate);
 $('#manualShiftMezzo').addEventListener('change',function(){ $('#manualShiftTicket').value='';manualShiftUpdate(); });
 $('#manualShiftReload').addEventListener('click',manualShiftLoad);
+
+let reportFile=null,reportRecipient=null,reportSeq=0,reportTextData=null;
+function reportSetStatus(message){$('#reportStatus').textContent=message;}
+function reportReset(){
+ reportSeq++;reportFile=null;reportRecipient=null;reportTextData=null;
+ ['reportShare','reportEmail'].forEach(id=>{$('#'+id).removeAttribute('href');$('#'+id).setAttribute('aria-disabled','true');});
+ $('#reportText').value='';$('#reportTextPreview').hidden=true;$('#reportTextPreview').open=false;
+ $('#reportCopy').disabled=true;
+ $('#reportRecipientInfo').textContent='';
+ $('#reportActions').hidden=true;
+ $('#reportGenerate').disabled=false;
+ reportSetStatus('');
+}
+function reportDownloadFile(){
+ if(!reportFile)return;
+ const url=URL.createObjectURL(reportFile);
+ const link=document.createElement('a');
+ link.href=url;link.download=reportFile.name;link.target='_blank';
+ document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function reportInit(){
+ const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit'}).formatToParts(new Date());
+ const y=parts.find(p=>p.type==='year').value,m=parts.find(p=>p.type==='month').value;
+ $('#reportFrom').value=y+'-'+m+'-01';
+ $('#reportTo').value=y+'-'+m+'-'+String(new Date(Date.UTC(+y,+m,0)).getUTCDate()).padStart(2,'0');
+ ['reportPerson','reportFrom','reportTo','reportFilter'].forEach(id=>$('#'+id).addEventListener('change',reportReset));
+ $('#reportGenerate').addEventListener('click',reportGenerateFile);
+ $('#reportDownload').addEventListener('click',function(){
+  reportDownloadFile();reportSetStatus('Download richiesto. Controlla il file prima di inviarlo.');
+ });
+
+ ['reportShare','reportEmail'].forEach(id=>$('#'+id).addEventListener('click',function(e){
+  if(!this.hasAttribute('href')){e.preventDefault();reportSetStatus('Recapito non configurato oppure testo non disponibile. Usa Copia riepilogo.');return;}
+  reportSetStatus(this.dataset.manual==='true'?'Collegamento aperto senza testo: usa Copia riepilogo e incolla il messaggio completo.':'Apertura richiesta. Verifica destinatario e testo prima di inviare. Se non si apre, usa Copia riepilogo.');
+ }));
+ $('#reportCopy').addEventListener('click',reportCopyText);
+}
+function reportLinkUrls(recipient,message){
+ const out={wa:'',mail:'',waManual:false,mailManual:false};
+ const body=encodeURIComponent(message.body),subject=encodeURIComponent(message.subject);
+ if(recipient.phone){
+  const base='https://wa.me/'+recipient.phone,full=base+'?text='+body;
+  out.waManual=full.length>6000;out.wa=out.waManual?base:full;
+ }
+ if(recipient.email){
+  const base='mailto:'+encodeURIComponent(recipient.email).replace(/%40/g,'@')+'?subject='+subject,full=base+'&body='+body;
+  out.mailManual=full.length>6000;out.mail=out.mailManual?base:full;
+ }
+ return out;
+}
+function reportSetLinks(){
+ if(!reportTextData)return;
+ const urls=reportLinkUrls(reportRecipient,reportTextData);
+ [['reportShare',urls.wa,urls.waManual],['reportEmail',urls.mail,urls.mailManual]].forEach(([id,url,manual])=>{
+  const el=$('#'+id);if(url){el.href=url;el.removeAttribute('aria-disabled');}else{el.removeAttribute('href');el.setAttribute('aria-disabled','true');}
+  el.dataset.manual=String(manual);
+ });
+ $('#reportLinkHelp').textContent=(urls.waManual||urls.mailManual?'Riepilogo lungo: per i collegamenti senza testo usa Copia riepilogo e incolla il messaggio completo. ':'')+
+ 'WhatsApp ed email aprono un messaggio da controllare e inviare manualmente. Il PDF è facoltativo.';
+ $('#reportText').value=reportTextData.body;$('#reportTextPreview').hidden=false;$('#reportCopy').disabled=false;
+}
+async function reportCopyText(){
+ if(!reportTextData)return;
+ const value=reportTextData.body;
+ try{
+  if(!navigator.clipboard||!navigator.clipboard.writeText)throw Error('Clipboard non disponibile');
+  await navigator.clipboard.writeText(value);reportSetStatus('Riepilogo copiato. Incollalo nella conversazione o nella email.');return;
+ }catch(e){}
+ $('#reportTextPreview').open=true;const el=$('#reportText');el.focus();el.select();el.setSelectionRange(0,el.value.length);
+ let ok=false;try{ok=document.execCommand('copy');}catch(e){}
+ reportSetStatus(ok?'Riepilogo copiato.':'Testo selezionato: premi Ctrl+C o ⌘+C, oppure usa Copia sul telefono.');
+}
+function reportValidateRecipient(r,person){
+ if(!r||r.person!==person)return {person:person,phone:'',email:''};
+ return {person:person,
+  phone:typeof r.phone==='string'&&/^[1-9]\d{6,14}$/.test(r.phone)?r.phone:'',
+  email:typeof r.email==='string'&&r.email.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(r.email)?r.email:''};
+
+}
+function reportGenerateFile(){
+ reportReset();
+ const seq=reportSeq,person=$('#reportPerson').value,from=$('#reportFrom').value,to=$('#reportTo').value,filter=$('#reportFilter').value;
+ if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){
+  reportSetStatus('Seleziona un periodo valido, di massimo un anno.');return;
+ }
+ $('#reportGenerate').disabled=true;reportSetStatus('Preparazione del PDF…');
+ const timer=setTimeout(function(){
+  if(seq!==reportSeq)return;
+  reportSeq++;$('#reportGenerate').disabled=false;
+  reportSetStatus('Il servizio non ha risposto. Premi Prepara report per riprovare.');
+ },90000);
+ function finish(){
+  clearTimeout(timer);
+  if(seq!==reportSeq)return false;
+  $('#reportGenerate').disabled=false;return true;
+ }
+ function failure(e){if(finish())reportSetStatus('Errore: '+String(e&&e.message?e.message:e||'servizio non disponibile'));}
+ try{
+  google.script.run.withSuccessHandler(function(data){
+   if(!finish())return;
+   try{
+    const filename='Prestazioni_'+(person==='sara'?'Sara':'Sonia')+'_'+from+'_'+to+'_TEST.pdf';
+    if(!data||data.test!==true||data.person!==person||data.filename!==filename||
+       data.mimeType!=='application/pdf'||typeof data.base64!=='string'||
+       !data.base64.startsWith('JVBERi0')||data.base64.length>10666668)
+      throw new Error('Risposta non valida.');
+    const binary=atob(data.base64),bytes=new Uint8Array(binary.length);
+    for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+    reportFile=new File([bytes],filename,{type:'application/pdf'});
+    reportRecipient=reportValidateRecipient(data.recipient,person);
+    if(data.message&&typeof data.message.subject==='string'&&data.message.subject.length<=500&&typeof data.message.body==='string'&&data.message.body.length>0&&data.message.body.length<=500000){reportTextData=data.message;reportSetLinks();}
+    else{$('#reportLinkHelp').textContent='Testo non disponibile: aggiorna il ponte archivio. Il PDF resta scaricabile.';}
+    $('#reportRecipientInfo').textContent='Destinatario: '+(person==='sara'?'Sara':'Sonia')+' · WhatsApp: '+(reportRecipient.phone?'+'+reportRecipient.phone:'non configurato')+' · Email: '+(reportRecipient.email||'non configurata');
+    $('#reportActions').hidden=false;
+    reportSetStatus('Report pronto: '+data.count+' prestazioni di '+(person==='sara'?'Sara':'Sonia')+'. Verifica il destinatario.');
+   }catch(e){reportFile=null;$('#reportActions').hidden=true;reportSetStatus('Impossibile preparare il PDF: '+e.message);}
+  }).withFailureHandler(failure).generaReportMariannaTest(person,from,to,filter);
+ }catch(e){failure(e);}
+}
+reportInit();
 
 const initialPeriod=periodoMeseCorrenteRoma(new Date());
 $('#start').value=initialPeriod.from;
