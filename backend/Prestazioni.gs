@@ -1,23 +1,4 @@
-/**
- * Marianna - endpoint pubblico per registrare prestazioni lavorative.
- *
- * NON ancora installato o distribuito. Incollare l'intero file nel progetto
- * Apps Script associato al NUOVO archivio Google Sheets.
- *
- * Eseguire UNA SOLA VOLTA configuraAccessiPersonale() nell'editor del
- * progetto associato: genera codici casuali e proprietà riservate, senza
- * mettere alcun segreto su GitHub. I codici sono mostrati esclusivamente
- * nel log dell'editor al momento dell'attivazione, da comunicare privatamente.
- *
- * Per la prima prova utilizzare uno spreadsheet di test, NON l'archivio reale.
- *
- * Distribuzione: web app, esegui come proprietario, accesso pubblico solo
- * per l'endpoint delle prestazioni. NON esporre azioni di amministrazione.
- *
- * La verifica dei compensi, l'approvazione e i pagamenti NON fanno parte
- * di questo endpoint: saranno implementati con un backend autenticato.
- */
-
+/** Area personale TEST: nessun PIN, autenticazione a link revocabile. Installare solo nel progetto bound del foglio TEST. */
 const MARIANNA = Object.freeze({
   sheet: 'Prestazioni',
   // Blocco di sicurezza: questo backend può usare SOLO lo spreadsheet di prova.
@@ -27,112 +8,92 @@ const MARIANNA = Object.freeze({
   allowedActivities: ['Pulizie', 'Assistenza', 'Accompagnamento', 'Altro']
 });
 
-/**
- * Configurazione iniziale da eseguire MANUALMENTE nell'editor del foglio.
- * Non sovrascrive i codici esistenti: per cambiarli occorre una procedura
- * di rigenerazione deliberata.
- */
-function configuraAccessiPersonale() {
-  const book = SpreadsheetApp.getActiveSpreadsheet();
-  if (!book || book.getId() !== MARIANNA.testSpreadsheetId ||
-      !book.getSheetByName(MARIANNA.sheet)) {
-    throw new Error('Protezione attiva: solo archivio test autorizzato.');
-  }
-  const props = PropertiesService.getScriptProperties();
-  if (props.getProperty('CODE_SALT') ||
-      props.getProperty('SARA_CODE_HASH') ||
-      props.getProperty('SONIA_CODE_HASH')) {
-    throw new Error('Accessi già configurati. Non rigenerare i codici.');
-  }
-  const salt = Utilities.getUuid() + Utilities.getUuid();
-  const sara = Utilities.getUuid().replace(/-/g, '') +
-    Utilities.getUuid().replace(/-/g, '');
-  const sonia = Utilities.getUuid().replace(/-/g, '') +
-    Utilities.getUuid().replace(/-/g, '');
-  props.setProperties({
-    'SPREADSHEET_ID': book.getId(),
-    'CODE_SALT': salt,
-    'SARA_CODE_HASH': digestHex_(salt + ':' + sara),
-    'SONIA_CODE_HASH': digestHex_(salt + ':' + sonia)
-  }, false);
-  console.log('Configurazione riuscita. Copia subito i codici in un luogo privato:');
-  console.log('Codice Sara: ' + sara);
-  console.log('Codice Sonia: ' + sonia);
-  console.log('Non pubblicare i codici, non inserirli su GitHub e non inviarli in chat.');
+
+const STAFF_URL_TEST='https://script.google.com/macros/s/AKfycbyBauQmRiHP0C4v4Q_SV4t41sCDb8JguTL8i2_T4Em7ktI9zA89t1x_MiTEiZ_qyCHb/exec';
+function archivioPersonaleTest_(){
+ const id=PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+ if(id!==MARIANNA.testSpreadsheetId)throw Error('Solo archivio TEST autorizzato.');
+ const book=SpreadsheetApp.openById(id);
+ if(!/archivio test prestazioni/i.test(book.getName()))throw Error('Archivio non autorizzato.');
+ return book;
 }
-
-
-/**
- * Cambia i codici scelti dall'amministratore SOLO nella copia TEST.
- * Inserire NUOVO_CODICE_SARA e NUOVO_CODICE_SONIA nelle proprietà script,
- * eseguire questa funzione dall'editor e cancellare le due proprietà temporanee.
- * PIN a quattro cifre: consentiti solo durante la sperimentazione con dati fittizi.
- */
-function impostaCodiciSceltiTest() {
-  const props=PropertiesService.getScriptProperties();
-  const id=props.getProperty('SPREADSHEET_ID');
-  if(!id)throw new Error('Backend non configurato.');
-  const book=SpreadsheetApp.openById(id);
-  if(book.getId()!==MARIANNA.testSpreadsheetId ||
-     !/archivio test prestazioni/i.test(book.getName()))
-    throw new Error('PIN brevi vietati fuori dall\'archivio TEST autorizzato.');
-  const sara=String(props.getProperty('NUOVO_CODICE_SARA')||'');
-  const sonia=String(props.getProperty('NUOVO_CODICE_SONIA')||'');
-  if(!/^\d{4}$/.test(sara)||!/^\d{4}$/.test(sonia)||sara===sonia)
-    throw new Error('Impostare due PIN di quattro cifre distinti.');
-  const salt=props.getProperty('CODE_SALT');
-  if(!salt||salt.length<32)throw new Error('Eseguire prima configuraAccessiPersonale.');
-  props.setProperties({
-   'SARA_CODE_HASH':digestHex_(salt+':'+sara),
-   'SONIA_CODE_HASH':digestHex_(salt+':'+sonia),
-   'ALLOW_SHORT_TEST_PINS':'true'
-  },false);
-  props.deleteProperty('NUOVO_CODICE_SARA');
-  props.deleteProperty('NUOVO_CODICE_SONIA');
-  console.log('PIN di prova aggiornati per Sara e Sonia; valori non riportati nel log.');
+function verificaEditorPersonale_(){
+ const book=SpreadsheetApp.getActiveSpreadsheet();
+ const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
+ const effective=String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase();
+ if(!book||book.getId()!==MARIANNA.testSpreadsheetId||!active||active!==effective||!book.getOwner()||String(book.getOwner().getEmail()).trim().toLowerCase()!==active)
+  throw Error('Eseguire esclusivamente nell’editor del proprietario dell’archivio TEST.');
+ return book;
 }
-
-/** Controllo manuale di configurazione; non invia dati. */
-function verificaConfigurazione() {
-  const props = PropertiesService.getScriptProperties();
-  const sheetId = props.getProperty('SPREADSHEET_ID');
-  if (!sheetId) throw new Error('Manca SPREADSHEET_ID.');
-  if (sheetId !== MARIANNA.testSpreadsheetId)
-    throw new Error('Protezione attiva: lo spreadsheet non è l’archivio test autorizzato.');
-  const book = SpreadsheetApp.openById(sheetId);
-  const sheet = book.getSheetByName(MARIANNA.sheet);
-  if (!sheet) throw new Error('Manca la scheda Prestazioni.');
-  const header = sheet.getRange(1, 1, 1, 22).getDisplayValues()[0];
-  const required = [[0,'ID prestazione'],[2,'Data servizio'],
-    [4,'Persona'],[5,'Ora inizio'],[6,'Ora fine'],[14,'Stato verifica'],
-    [21,'Stato pagamento']];
-  for (const [index, title] of required) {
-    if (header[index] !== title) {
-      throw new Error('Colonna ' + (index + 1) + ': atteso ' + title);
-    }
-  }
-  if (!props.getProperty('SARA_CODE_HASH') ||
-      !props.getProperty('SONIA_CODE_HASH')) {
-    throw new Error('Codici del personale non configurati.');
-  }
-  console.log('Configurazione verificata. Nessun dato modificato.');
+function creaLinkPersonale_(people,initial){
+ const book=verificaEditorPersonale_(),props=PropertiesService.getScriptProperties();
+ const lock=LockService.getScriptLock();lock.waitLock(15000);
+ try{
+  if(initial&&people.some(p=>props.getProperty('STAFF_LINK_'+p.toUpperCase())))throw Error('Link già configurati. Per sostituirli usa la funzione di rigenerazione individuale.');
+  let salt=props.getProperty('STAFF_LINK_SALT');
+  if(!salt){salt=Utilities.getUuid()+Utilities.getUuid();props.setProperty('STAFF_LINK_SALT',salt);}
+  props.setProperty('SPREADSHEET_ID',book.getId());
+  people.forEach(p=>{
+   const token=(Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'').toLowerCase();
+   props.setProperty('STAFF_LINK_'+p.toUpperCase(),digestHex_(salt+':'+token));
+   console.log(p+': '+STAFF_URL_TEST+'#accesso='+token);
+  });
+  props.deleteProperty('ALLOW_SHORT_TEST_PINS');props.deleteProperty('SARA_CODE_HASH');props.deleteProperty('SONIA_CODE_HASH');
+ }finally{lock.releaseLock();}
 }
-
-function doGet() {
-  return HtmlService.createHtmlOutput(
-    '<!doctype html><html lang="it"><meta charset="utf-8">' +
-    '<title>Servizio Marianna</title><p>Endpoint prestazioni attivo. ' +
-    'Apri il modulo sul sito Marianna.</p></html>'
-  ).setTitle('Servizio Marianna');
+function configuraLinkPersonaleTest(){creaLinkPersonale_(['Sara','Sonia'],true);}
+function rigeneraLinkSaraTest(){creaLinkPersonale_(['Sara'],false);}
+function rigeneraLinkSoniaTest(){creaLinkPersonale_(['Sonia'],false);}
+function revocaLinkPersonale_(person){
+ verificaEditorPersonale_();const lock=LockService.getScriptLock();lock.waitLock(15000);
+ try{PropertiesService.getScriptProperties().deleteProperty('STAFF_LINK_'+person.toUpperCase());}finally{lock.releaseLock();}
 }
+function revocaLinkSaraTest(){revocaLinkPersonale_('Sara');}
+function revocaLinkSoniaTest(){revocaLinkPersonale_('Sonia');}
+function identitaLinkPersonale_(token){
+ if(typeof token!=='string'||! /^[a-f0-9]{64}$/.test(token))throw Error('Collegamento non valido o revocato.');
+ const props=PropertiesService.getScriptProperties(),salt=props.getProperty('STAFF_LINK_SALT');
+ if(!salt||salt.length<32)throw Error('Collegamento non valido o revocato.');
+ const digest=digestHex_(salt+':'+token);
+ const found=MARIANNA.allowedPeople.filter(p=>sameHex_(props.getProperty('STAFF_LINK_'+p.toUpperCase())||'',digest));
+ if(found.length!==1)throw Error('Collegamento non valido o revocato.');
+ return found[0];
+}
+function doGet(){
+ return HtmlService.createHtmlOutputFromFile('AreaPersonale').setTitle('Marianna · area personale TEST').addMetaTag('viewport','width=device-width, initial-scale=1');
+}
+function doPost(){return ContentService.createTextOutput('Usa esclusivamente il nuovo collegamento personale.');}
+function verificaLinkPersonaleTest(token){
+ const person=identitaLinkPersonale_(token);archivioPersonaleTest_();return {test:true,person:person};
+}
+function periodoPersonale_(from,to){
+ if(!isValidIsoDate_(from)||!isValidIsoDate_(to)||from>to||(Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Seleziona un periodo valido, di massimo un anno.');
+ return {from:from,to:to};
+}
+function riepilogoPersonaleTest(token,from,to){
+ const person=identitaLinkPersonale_(token).toLowerCase(),period=periodoPersonale_(from,to);
+ const report=datiReportPrestazioniPonteTest_({person:person,from:period.from,to:period.to,filter:'all'});
+ const history=storicoPagamentiPonteTest_({person:person,from:period.from,to:period.to,source:'all'});
+ if(report.person!==person||history.person!==person||identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');
+ return {test:true,person:person,from:from,to:to,rows:report.rows,totals:report.totals,
+ payments:history.entries.map(p=>({date:p.date,from:p.from,to:p.to,cents:p.cents,source:p.source})),paymentTotal:history.totalCents};
+}
+function pdfPersonaleTest(token,from,to){
+ const person=identitaLinkPersonale_(token).toLowerCase(),period=periodoPersonale_(from,to);
+ const r=generaReportPrestazioniPonteTest_({person:person,from:period.from,to:period.to,filter:'all'});
+ if(r.person!==person||identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');
+ return {test:true,person:r.person,filename:r.filename,base64:r.base64,mimeType:r.mimeType};
+}
+function registraPersonaleTest(token,p){return registraPersonaleInterno_(token,p);}
+function pageResult_(ok,message,kind){return {test:true,ok:ok,message:message,conflict:kind==='duplicate'};}
 
-function doPost(event) {
+function registraPersonaleInterno_(token,p) {
   try {
-    const p = (event && event.parameter) || {};
+    if(!p||Object.keys(p).sort().join(',')!=='attivita,data,ingresso,mezzo,note,rimborso,uscita')throw Error('Richiesta non valida.');
+    const person=identitaLinkPersonale_(token);
     const props = PropertiesService.getScriptProperties();
     const sheetId = props.getProperty('SPREADSHEET_ID');
-    const salt = props.getProperty('CODE_SALT');
-    if (!sheetId || !salt || salt.length < 32) {
+    if (!sheetId) {
       return pageResult_(false, 'Servizio non ancora configurato.');
     }
     // Fail-closed: nessuna registrazione se l'ID del foglio cambia.
@@ -143,7 +104,6 @@ function doPost(event) {
     // Campo esca antispam, da aggiungere al modulo quando sarà operativo.
     if (p.website) return pageResult_(false, 'Richiesta non valida.');
 
-    const person = String(p.persona || '').trim();
     const date = String(p.data || '').trim();
     const start = String(p.ingresso || '').trim();
     const end = String(p.uscita || '').trim();
@@ -158,25 +118,14 @@ function doPost(event) {
     }
     const refund=accomp?Math.round(Number(rawRefund)*100):0;
     const note = String(p.note || '').trim().slice(0, 160);
-    const code = String(p.codice || '');
 
     if (!MARIANNA.allowedPeople.includes(person) ||
         !MARIANNA.allowedActivities.includes(activity) ||
         !isValidIsoDate_(date) ||
         !isValidClock_(start) ||
         !isValidClock_(end) ||
-        minutes_(end) <= minutes_(start) ||
-        !code || code.length > 200 ||
-        !(code.length >= 16 || (code.length === 4 &&
-          props.getProperty('ALLOW_SHORT_TEST_PINS') === 'true' &&
-          /archivio test prestazioni/i.test(SpreadsheetApp.openById(sheetId).getName())))) {
+        minutes_(end) <= minutes_(start)) {
       return pageResult_(false, 'Controlla i campi e riprova.');
-    }
-
-    const expected = props.getProperty(person.toUpperCase() + '_CODE_HASH');
-    const received = digestHex_(salt + ':' + code);
-    if (!expected || !sameHex_(expected, received)) {
-      return pageResult_(false, 'Codice personale non valido.');
     }
 
     const lock = LockService.getScriptLock();
@@ -184,6 +133,7 @@ function doPost(event) {
       return pageResult_(false, 'Servizio occupato. Riprova.');
     }
     try {
+      if(identitaLinkPersonale_(token)!==person)throw Error('Accesso revocato.');
       const book = SpreadsheetApp.openById(sheetId);
       if (book.getId() !== MARIANNA.testSpreadsheetId ||
           !/archivio test prestazioni/i.test(book.getName())) {
@@ -222,17 +172,17 @@ function doPost(event) {
       }
 
       let forfait=0;
-      if(accomp){
+      {
         const ps=book.getSheetByName('Persone');
         if(!ps||ps.getRange(1,6).getDisplayValue()!=='Forfait accompagnamento (€)')
           return pageResult_(false,'Configurazione forfait non disponibile.');
         const pn=ps.getLastRow(),pr=pn>1?ps.getRange(2,1,pn-1,6).getValues():[];
         const matching=pr.filter(r=>String(r[0]||'').trim().toLowerCase()===person.toLowerCase());
         const raw=matching.length===1?String(matching[0][5]||'').trim().replace(',','.'):'';
-        forfait=Math.round(Number(raw)*100);
+        forfait=accomp?Math.round(Number(raw)*100):0;
         if(matching.length!==1||String(matching[0][4]||'').trim().toLowerCase()!=='sì'||
-           !Number.isSafeInteger(forfait)||forfait<=0||forfait>100000)
-          return pageResult_(false,'Forfait non configurato. Chiedi all’amministratore.');
+           (accomp&&(!Number.isSafeInteger(forfait)||forfait<=0||forfait>100000)))
+          return pageResult_(false,'Assistente non attiva o forfait non configurato. Chiedi all’amministratore.');
       }
       const now = new Date();
       const uid = Utilities.getUuid();
@@ -253,20 +203,22 @@ function doPost(event) {
       fields[10] = refund/100;
       fields[11] = forfait/100;
       fields[14] = 'In attesa';
-      fields[16] = 'Modulo pubblico';
+      fields[16] = 'Area personale TEST';
       fields[19] = safeSheetText_(note);
       fields[21] = 'Non saldato';
       sheet.appendRow(fields);
+      SpreadsheetApp.flush();
       return pageResult_(true,
         'Prestazione inviata. Rimane in attesa di verifica e approvazione.');
     } finally {
       lock.releaseLock();
     }
   } catch (error) {
-    console.error(error);
+    console.error('Registrazione personale non riuscita.');
     return pageResult_(false, 'Non è stato possibile registrare la prestazione.');
   }
 }
+
 
 function dateValue_(value) {
   if (value instanceof Date && !isNaN(value.getTime())) {
@@ -329,41 +281,264 @@ function sameHex_(a, b) {
   return diff === 0;
 }
 
-function pageResult_(ok, message, kind) {
-  const color = ok ? '#1b6039' : '#9d3434';
-  const safe = String(message).replace(/[&<>"']/g, function(ch) {
-    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch];
+
+function controlloDatePonte_(p){
+  const from=String(p.from||''),to=String(p.to||'');
+  const valid=function(s){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;
+    const a=s.split('-').map(Number),d=new Date(Date.UTC(a[0],a[1]-1,a[2]));
+    return d.getUTCFullYear()===a[0]&&d.getUTCMonth()===a[1]-1&&d.getUTCDate()===a[2];
+  };
+  if(!valid(from)||!valid(to)||from>to)throw new Error('Periodo errato.');
+  return {from:from,to:to};
+}
+
+function dataPonte_(v){
+  if(v instanceof Date)return Utilities.formatDate(v,'Europe/Rome','yyyy-MM-dd');
+  const s=String(v||'').trim();
+  const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
+  return m?m[3]+'-'+m[2]+'-'+m[1]:s;
+}
+
+function denaroPonte_(v){
+  const n=Number(String(v===undefined||v===null||v===''?0:v).replace(',','.'));
+  if(!Number.isFinite(n)||n<0||n>1000000)throw new Error('Importo non valido.');
+  return Math.round(n*100);
+}
+
+function storicoPagamentiPonteTest_(p){
+ if(!p||Object.keys(p).sort().join(',')!=='from,person,source,to'||!['all','sara','sonia'].includes(p.person)||!['all','Poste','Contanti','unknown'].includes(p.source))throw Error('Filtri non validi.');
+ const period=controlloDatePonte_(p),book=archivioPonte_();
+ function read(name,headers){
+  const sh=book.getSheetByName(name);if(!sh)throw Error('Scheda assente: '+name);
+  const h=sh.getRange(1,1,1,headers.length).getDisplayValues()[0];
+  if(headers.some((v,i)=>v!==null&&h[i]!==v))throw Error('Schema non valido: '+name);
+  return sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,headers.length).getValues():[];
+ }
+ const pay=read('Pagamenti',['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al','Ore saldate','Totale liquidato (€)',null,null,'Note','Fonte pagamento']);
+ const detail=read('Dettaglio saldi',['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione']);
+ const shifts=read('Prestazioni',['ID prestazione',null,'Data servizio','ID persona',null,'Ora inizio','Ora fine',null,'Attività','Mezzo','Costo biglietti (€)','Forfait (€)','Compenso ore (€)','Totale (€)',null,null,null,null,null,null,'ID saldo','Stato pagamento']);
+ const byId=new Map(),byPay=new Map(),usage=new Map();
+ shifts.forEach(r=>{const id=String(r[0]);byId.set(id,byId.has(id)?null:r);});
+ detail.forEach(r=>{const id=String(r[0]),sid=String(r[1]);if(!byPay.has(id))byPay.set(id,[]);byPay.get(id).push(r);usage.set(sid,(usage.get(sid)||0)+1);});
+ const seen=new Set(),entries=[];
+ pay.forEach(r=>{
+  if(String(r[9]).trim()!=='CONFERMATO_TEST')return;
+  const id=String(r[0]||'').trim(),date=dataPonte_(r[1]),person=String(r[2]||'').trim().toLowerCase();
+  if(!['sara','sonia'].includes(person)||p.person!=='all'&&p.person!==person||date<period.from||date>period.to)return;
+  if(!id||seen.has(id))throw Error('Identificativo pagamento duplicato o mancante.');seen.add(id);
+  const source=['Poste','Contanti'].includes(String(r[10]).trim())?String(r[10]).trim():'Non specificato';
+  if(p.source!=='all'&&(p.source==='unknown'?source!=='Non specificato':source!==p.source))return;
+  if(r[6]===''||r[6]==null)throw Error('Importo storico mancante.');
+  const cents=denaroPonte_(r[6]);
+  const ds=byPay.get(id)||[],items=[];
+  let breakdownValid=ds.length>0;
+  try{
+   ds.forEach(d=>{
+    const sid=String(d[1]),s=byId.get(sid);
+    if(!s||usage.get(sid)!==1||String(s[20])!==id||String(s[21])!=='Saldato'||String(s[3]).trim().toLowerCase()!==person||s[12]===''||s[13]==='')throw Error('Dettaglio storico incompleto.');
+    const w=denaroPonte_(s[12]),f=denaroPonte_(s[11]),refund=denaroPonte_(s[10]),total=denaroPonte_(d[2]);
+    if(w+f+refund!==total||denaroPonte_(s[13])!==total)throw Error('Dettaglio storico incoerente.');
+    const time=v=>v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'').trim();
+    const mins=v=>{const m=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(v);return m?+m[1]*60+ +m[2]:null;};
+    const start=time(s[5]),end=time(s[6]),a=mins(start),b=mins(end);
+    if(a===null||b===null||b<=a)throw Error('Orari storici incompleti.');
+    items.push({id:sid,date:dataPonte_(s[2]),activity:String(s[8]),mezzo:String(s[9]||''),start,end,minutes:b-a,workCents:w,forfaitCents:f,refundCents:refund,cents:total});
+   });
+   if(items.reduce((a,x)=>a+x.cents,0)!==cents)throw Error('Totale storico non riconciliato.');
+  }catch(e){breakdownValid=false;}
+  entries.push({id,date,person,name:person==='sara'?'Sara':'Sonia',source,from:dataPonte_(r[3]),to:dataPonte_(r[4]),cents,breakdownValid,items:breakdownValid?items:[]});
+ });
+ entries.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+ if(entries.length>500)throw Error('Troppi pagamenti: riduci il periodo.');
+ return {test:true,person:p.person,source:p.source,from:period.from,to:period.to,entries,totalCents:entries.reduce((a,x)=>a+x.cents,0)};
+}
+function calcolaCompensoPrestazionePonteTest_(row,minutes,rate){
+  if(!Number.isSafeInteger(minutes)||minutes<=0)throw new Error('Durata non valida.');
+  const activity=String(row[8]||'').trim();
+  const refund=denaroPonte_(row[10]),forfait=denaroPonte_(row[11]);
+  let work=0;
+  if(activity==='Accompagnamento'){
+    if(!['Treno','Automobile','Autobus'].includes(String(row[9]||'').trim())||forfait<=0||row[10]===''||row[10]===null||row[10]===undefined)
+      throw new Error('Accompagnamento: mezzo o forfait da verificare.');
+  }else{
+    if(!['Pulizie','Assistenza','Altro'].includes(activity)||!Number.isSafeInteger(rate)||rate<=0||forfait!==0)
+      throw new Error('Servizio orario: tariffa o forfait da verificare.');
+    work=Math.round(minutes*rate/60);
+  }
+  const total=work+forfait+refund;
+  if(!Number.isSafeInteger(total)||total<=0||total>100000000)throw new Error('Importo non valido.');
+  return {workCents:work,forfaitCents:forfait,refundCents:refund,totalCents:total};
+}
+
+/** Configurazione riservata al solo amministratore, applicata ai nuovi accompagnamenti. */
+function archivioPonte_(){return archivioPersonaleTest_();}
+function datiReportPrestazioniPonteTest_(p){
+  const period=controlloDatePonte_(p);
+  const person=String(p.person||'').trim().toLowerCase();
+  const filter=String(p.filter||'all');
+  if(!['sara','sonia'].includes(person)||
+    !['all','approved','pending','paid','unpaid','rejected'].includes(filter))
+    throw new Error('Selezione report non valida.');
+  const days=(Date.parse(period.to)-Date.parse(period.from))/86400000;
+  if(days>366)throw new Error('Seleziona al massimo un anno.');
+  const book=archivioPonte_();
+  function read(name,headers){
+    const sh=book.getSheetByName(name);
+    if(!sh)throw new Error('Scheda report assente: '+name);
+    const head=sh.getRange(1,1,1,headers.length).getDisplayValues()[0];
+    if(headers.some(function(x,i){return x!==null&&x!==head[i];}))
+      throw new Error('Struttura report non conforme: '+name);
+    const n=sh.getLastRow();
+    return n>1?sh.getRange(2,1,n-1,headers.length).getValues():[];
+  }
+  const people=read('Persone',['ID persona','Nome',null,'Tariffa oraria (€)'])
+    .filter(function(r){return String(r[0]).trim().toLowerCase()===person;});
+  if(people.length!==1)throw new Error('Assistente non riconosciuta.');
+  const name=String(people[0][1]||'').trim();
+  if(!name)throw new Error('Nome assistente non configurato.');
+  function money(v,emptyZero){
+    if(v===''||v===null||v===undefined)return emptyZero?0:null;
+    try{return denaroPonte_(v);}catch(e){return null;}
+  }
+  const rate=money(people[0][3],false);
+  const rows=read('Prestazioni',[
+    'ID prestazione','Data inserimento','Data servizio','ID persona','Persona',
+    'Ora inizio','Ora fine','Ore','Attività','Mezzo','Costo biglietti (€)',
+    'Forfait (€)','Compenso ore (€)','Totale (€)','Stato verifica',
+    'Segnalazione duplicato','Fonte registrazione','ID utente approvatore',
+    'Data approvazione','Note','ID saldo','Stato pagamento'
+  ]);
+  const paid=read('Pagamenti',[
+    'ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al',
+    'Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento'
+  ]);
+  const confirmed=new Set(paid.filter(function(r){
+    return String(r[9]).trim()==='CONFERMATO_TEST'&&String(r[2]).trim().toLowerCase()===person;
+  }).map(function(r){return String(r[0]).trim();}));
+  const details=read('Dettaglio saldi',['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione']);
+  const detailById=Object.create(null);
+  details.forEach(function(r){
+    const id=String(r[1]||'').trim();
+    if(!id)return;
+    if(!detailById[id])detailById[id]=[];
+    detailById[id].push(r);
   });
-  const duplicate = kind === 'duplicate';
-  const heading = duplicate ? 'Prestazione non registrata' :
-    (ok ? 'Registrazione ricevuta' : 'Registrazione non riuscita');
-  // La verifica dei duplicati viene fatta dal server sotto lock.
-  // Questa schermata è solo un avviso: non effettua scritture.
-  const alertStart = duplicate ?
-    '<main class="duplicate" role="main" aria-labelledby="esitoTitolo" aria-describedby="esitoTesto">' : '';
-  const alertEnd = duplicate ? '</main>' : '';
-  return HtmlService.createHtmlOutput(
-    '<!doctype html><html lang="it"><meta charset="utf-8">' +
-    '<meta name="viewport" content="width=device-width, initial-scale=1">' +
-    '<title>Esito registrazione</title>' +
-    '<style>body{font:18px/1.5 system-ui;padding:40px 18px;max-width:560px;margin:auto;color:#322a2b;background:#fcfaf5}' +
-    'h1{color:' + color + '}' +
-    '.duplicate{border:1px solid #eadfd8;background:#fff;border-radius:24px;text-align:center;' +
-    'padding:28px 20px;margin-top:12px;box-shadow:0 12px 30px #673c3c1b}' +
-    '.duplicate h1{margin-top:10px;font-size:clamp(24px,5vw,32px)}' +
-    '.symbol{display:inline-grid;place-items:center;width:68px;height:68px;border-radius:50%;background:#fff1c8;color:#54121e;font-size:38px;font-weight:800}' +
-    'a.home{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:56px;width:100%;background:#8e1f2f;color:white;text-decoration:none;' +
-    'padding:13px 20px;border-radius:12px;font-weight:650;margin-top:12px;text-align:center}' +
-    'a.home:focus-visible{outline:3px solid #74ae8f;outline-offset:3px}' +
-    '</style>' +
-    alertStart +
-    (duplicate ? '<span class="symbol" aria-hidden="true">!</span>' : '') +
-    '<h1 id="esitoTitolo">' + heading + '</h1>' +
-    '<p id="esitoTesto">' + safe + '</p>' +
-    '<p><a class="home" href="https://aliggieri-crypto.github.io/marianna/" ' +
-    'target="_top" rel="noopener">Torna alla registrazione</a></p>' +
-    alertEnd +
-    (duplicate ? '' : '<p>Puoi anche chiudere questa finestra.</p>') +
-    '</html>'
-  ).setTitle('Marianna · registrazione');
+  const result=[],seen=new Set();
+  rows.forEach(function(r){
+    if(String(r[3]||'').trim().toLowerCase()!==person)return;
+    const day=dataPonte_(r[2]),id=String(r[0]||'').trim();
+    if(!id||day<period.from||day>period.to)return;
+    if(seen.has(id))throw new Error('Prestazioni duplicate: verificare l’archivio.');
+    seen.add(id);
+    const state=String(r[14]||'In attesa').trim();
+    const payment=String(r[21]||'').trim(),payId=String(r[20]||'').trim();
+    const ds=detailById[id]||[];
+    const isPaid=payment==='Saldato'&&payId&&confirmed.has(payId)&&
+      ds.length===1&&String(ds[0][0]).trim()===payId&&money(ds[0][2],false)!==null;
+    const anomalous=!isPaid&&(!!payId||ds.length>0||!!payment&&payment!=='Non saldato');
+    if(filter==='approved'&&state!=='Approvato'||filter==='pending'&&!['In attesa','Da verificare'].includes(state)||
+      filter==='paid'&&!isPaid||filter==='unpaid'&&(isPaid||anomalous)||
+      filter==='rejected'&&state!=='Rifiutato')return;
+    const clock=function(v){return v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'').trim();};
+    const start=clock(r[5]),end=clock(r[6]);
+    function mins(s){const m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(s);return m?+m[1]*60+ +m[2]:null;}
+    const a=mins(start),b=mins(end),minutes=a!==null&&b!==null&&b>a?b-a:null;
+    const ticket=money(r[10],true),extra=money(r[11],true);
+    let work=null,refunds=ticket,total=null,workCents=null,forfaitCents=null;
+    if(isPaid){
+      total=money(ds[0][2],false);
+      // Conserva il totale storico; il compenso include il forfait già contabilizzato.
+      work=total!==null&&ticket!==null&&total>=ticket?total-ticket:null;
+      const historicalWork=money(r[12],false);
+      if(historicalWork!==null&&extra!==null&&ticket!==null&&historicalWork+extra+ticket===total){workCents=historicalWork;forfaitCents=extra;}
+    }else{
+      try{const a=calcolaCompensoPrestazionePonteTest_(r,minutes,rate);
+        work=a.workCents+a.forfaitCents;refunds=a.refundCents;total=a.totalCents;workCents=a.workCents;forfaitCents=a.forfaitCents;
+      }catch(e){work=null;total=null;}
+    }
+    result.push({date:day,start:start,end:end,minutes:minutes,
+      activity:(String(r[8]||'')+(String(r[9]||'')?' · '+String(r[9]):'')).slice(0,250),state:state,
+      payment:isPaid?'Saldato':anomalous?'Da verificare':'Non saldato',
+      work:work,refunds:refunds,total:total,paid:!!isPaid,workCents:workCents,forfaitCents:forfaitCents,
+      accompaniment:String(r[8]||'').trim()==='Accompagnamento'});
+  });
+  result.sort(function(a,b){return a.date.localeCompare(b.date)||a.start.localeCompare(b.start);});
+  if(result.length>500)throw new Error('Troppe prestazioni: riduci il periodo.');
+  const totals={minutes:0,paid:0,approvedDue:0,unquantified:0};
+  result.forEach(function(r){
+    if(r.minutes!==null)totals.minutes+=r.minutes;
+    if(r.paid)totals.paid+=r.total;
+    else if(r.state==='Approvato'&&r.payment==='Non saldato'&&r.total!==null)totals.approvedDue+=r.total;
+    else if(r.state==='Approvato')totals.unquantified++;
+  });
+  return {person:person,name:name,from:period.from,to:period.to,filter:filter,rows:result,totals:totals};
+}
+function blobReportPrestazioniPonteTest_(report){
+  const esc=function(v){return String(v==null?'':v).replace(/[&<>"']/g,function(x){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x];});};
+  const date=function(s){return String(s).split('-').reverse().join('/');};
+  const euro=function(c){return c===null?'n.d.':(c/100).toFixed(2).replace('.',',')+' €';};
+  const hours=function(m){return m===null?'n.d.':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min';};
+  const labels={all:'Tutte',approved:'Approvate',pending:'In attesa o da verificare',paid:'Saldate',unpaid:'Non saldate',rejected:'Rifiutate'};
+  const rows=report.rows.map(function(r){
+    return '<tr>'+[date(r.date),r.start+' - '+r.end,hours(r.minutes),r.activity,r.state,r.payment,euro(r.work),euro(r.refunds),euro(r.total)].map(function(v){return '<td>'+esc(v)+'</td>';}).join('')+'</tr>';
+  }).join('');
+  const html='<!doctype html><html lang="it"><head><meta charset="UTF-8"><style>'+
+    '@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;font-size:10px;color:#24352d}'+
+    'h1{font-size:23px;margin:8px 0;color:#315d45}h2{font-size:15px;margin:8px 0}'+
+    'p{margin:6px 0;line-height:1.4}table{width:100%;border-collapse:collapse;table-layout:fixed;margin:14px 0}'+
+    'thead{display:table-header-group}tr{page-break-inside:avoid}th,td{border:1px solid #d5dfd8;padding:5px;text-align:left;overflow-wrap:break-word;vertical-align:top}'+
+    'th{background:#e8f1ea;font-weight:bold}.test{color:#8e1f2f;font-weight:bold}.note{font-size:9px;color:#505a55}</style></head><body>'+
+    '<p class="test">AMBIENTE DI PROVA - DATI FITTIZI</p><h1>Riepilogo delle prestazioni</h1><h2>'+esc(report.name)+'</h2>'+
+    '<p>Periodo: '+esc(date(report.from))+' - '+esc(date(report.to))+' | Selezione: '+esc(labels[report.filter])+'</p>'+
+    '<table><thead><tr><th style="width:10%">Data</th><th style="width:13%">Orari</th><th style="width:10%">Durata</th><th style="width:17%">Attività</th><th style="width:12%">Verifica</th><th style="width:11%">Pagamento</th><th style="width:9%">Compenso</th><th style="width:9%">Rimborsi</th><th style="width:9%">Totale</th></tr></thead><tbody>'+
+    (rows||'<tr><td colspan="9">Nessuna prestazione nel periodo selezionato.</td></tr>')+'</tbody></table>'+
+    '<h2>Totali della selezione</h2><p>Prestazioni: '+report.rows.length+' | Ore rilevate: '+esc(hours(report.totals.minutes))+'</p>'+
+    '<p>Compensi e rimborsi già saldati: <b>'+esc(euro(report.totals.paid))+'</b> | Approvati ancora da saldare (stima): <b>'+esc(euro(report.totals.approvedDue))+'</b></p>'+
+    (report.totals.unquantified?'<p>Prestazioni approvate con importo o pagamento da verificare: '+report.totals.unquantified+'</p>':'')+
+    '<p class="note">I servizi non saldati sono stime alla tariffa oraria attuale; gli accompagnamenti comprendono il forfait registrato e il rimborso, non le ore; le prestazioni non approvate non rientrano nei totali da saldare. n.d. = dato non disponibile. Il documento non è una ricevuta di pagamento.</p>'+
+    '</body></html>';
+  const filename='Prestazioni_'+(report.person==='sara'?'Sara':'Sonia')+'_'+report.from+'_'+report.to+'_TEST.pdf';
+  return HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(filename);
+}
+
+/** Testo derivato dalla stessa selezione del PDF, senza note o dati di altre assistenti. */
+function testoReportPrestazioniPonteTest_(report){
+ const euro=c=>Number.isSafeInteger(c)&&c>=0?(c/100).toFixed(2).replace('.',',')+' €':'n.d.';
+ const date=s=>String(s).split('-').reverse().join('/');
+ const hours=m=>m===null?'n.d.':Math.floor(m/60)+' h '+(m%60)+' min';
+ const labels={all:'Tutte',approved:'Approvate',pending:'In attesa o da verificare',paid:'Saldate',unpaid:'Non saldate',rejected:'Rifiutate'};
+ const lines=['AMBIENTE DI PROVA – DATI FITTIZI','Ciao '+report.name+',','Riepilogo prestazioni dal '+date(report.from)+' al '+date(report.to)+'.','Selezione: '+labels[report.filter],''];
+ const sum={work:0,forfait:0,refund:0,unknown:0,paid:0,due:0,service:0,accomp:0,unquantified:0,pending:0};
+ report.rows.forEach(r=>{
+  const valid=Number.isSafeInteger(r.workCents)&&Number.isSafeInteger(r.forfaitCents)&&Number.isSafeInteger(r.refunds)&&r.workCents+r.forfaitCents+r.refunds===r.total;
+  const eligible=r.paid||r.state==='Approvato'&&r.payment==='Non saldato'&&r.total!==null;
+  if(eligible){
+   if(r.minutes!==null)sum[r.accompaniment?'accomp':'service']+=r.minutes;
+   if(valid){sum.work+=r.workCents;sum.forfait+=r.forfaitCents;sum.refund+=r.refunds;}else sum.unknown+=r.total;
+   if(r.paid)sum.paid+=r.total;else sum.due+=r.total;
+  }else if(r.state==='Approvato')sum.unquantified++;
+  else if(['In attesa','Da verificare'].includes(r.state))sum.pending++;
+  const detail=valid?(r.accompaniment?'Forfait '+euro(r.forfaitCents)+(r.workCents?' + compenso storico '+euro(r.workCents):''):'Compenso ore '+euro(r.workCents))+(r.accompaniment||r.refunds?' + rimborso '+euro(r.refunds):''):'Dettaglio economico da verificare';
+  lines.push(date(r.date)+' '+r.start+'–'+r.end+' | '+r.activity+' | '+(r.accompaniment?'Durata informativa ':'Durata ')+hours(r.minutes)+' | '+detail+' | Totale '+euro(r.total)+' | '+r.state+', '+r.payment+(r.paid?'':r.state==='Approvato'&&r.payment==='Non saldato'?' (stima)':' (non liquidabile al momento)'));
+ });
+ if(!report.rows.length)lines.push('Nessuna prestazione nel periodo selezionato.');
+ lines.push('','Riepilogo economico (solo saldate e approvate da saldare)','Ore retribuite: '+hours(sum.service),'Durata informativa accompagnamenti: '+hours(sum.accomp),'Compensi orari: '+euro(sum.work),'Forfait: '+euro(sum.forfait),'Rimborsi: '+euro(sum.refund));
+ if(sum.unknown)lines.push('Importi senza dettaglio riconciliato: '+euro(sum.unknown));
+ lines.push('Totale: '+euro(sum.paid+sum.due),'Già saldato: '+euro(sum.paid),'Da saldare (stima): '+euro(sum.due));
+ if(sum.unquantified)lines.push('Prestazioni approvate da verificare: '+sum.unquantified);
+ if(sum.pending)lines.push('Prestazioni in attesa o da verificare escluse dal totale: '+sum.pending);
+ lines.push('','Grazie!','Report di prova, non è una ricevuta di pagamento.');
+ return {subject:'Riepilogo prestazioni TEST – '+report.name+' – '+date(report.from)+' - '+date(report.to),body:lines.join('\n')};
+}
+
+function generaReportPrestazioniPonteTest_(p){
+  const report=datiReportPrestazioniPonteTest_(p),blob=blobReportPrestazioniPonteTest_(report);
+  const bytes=blob.getBytes();
+  if(bytes.length<5||String.fromCharCode.apply(null,bytes.slice(0,5))!=='%PDF-')
+    throw new Error('Conversione PDF non riuscita.');
+  if(bytes.length>8000000)throw new Error('PDF troppo grande: riduci il periodo.');
+  return {test:true,person:report.person,filename:blob.getName(),count:report.rows.length,
+    mimeType:'application/pdf',base64:Utilities.base64Encode(bytes),message:testoReportPrestazioniPonteTest_(report)};
 }
