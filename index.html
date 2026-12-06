@@ -53,12 +53,13 @@ footer{color:#786a67}
 <form id="workForm" method="POST" target="_self" accept-charset="UTF-8"><input type="text" name="website" value="" autocomplete="off" tabindex="-1" aria-hidden="true" style="position:absolute;left:-10000px;opacity:0" ><div class="field-grid">
 <label>Persona incaricata<select name="persona" required><option value="">Seleziona</option><option>Sara</option><option>Sonia</option></select></label>
 <label>Data della prestazione<input type="date" name="data" id="workDate" required><span id="workDatePreview" class="mini" aria-live="polite">Seleziona una data</span></label>
-<label>Ingresso<input type="time" name="ingresso" required></label>
-<label>Uscita<input type="time" name="uscita" required></label>
+<label><span id="workStartText">Ingresso</span><input type="time" name="ingresso" required></label>
+<label><span id="workEndText">Uscita</span><input type="time" name="uscita" required></label>
+<p id="workTimeHelp" class="mini" style="grid-column:1/-1;margin:0" hidden>Gli orari sono richiesti esclusivamente per la verifica delle prestazioni e non influiscono sul compenso forfettario.</p>
 <label>Attività<select name="attivita" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
 <label id="workMezzoLabel" hidden>Mezzo di trasporto<select id="workMezzo" name="mezzo" disabled><option value="">Seleziona</option><option>Treno</option><option>Autobus</option><option>Automobile</option></select></label>
 <label id="workRefundLabel" hidden><span id="workRefundText">Rimborso biglietti (€)</span><input id="workRefund" name="rimborso" type="text" inputmode="decimal" placeholder="Anche 0" maxlength="10" disabled></label>
-<p id="workForfaitNote" class="mini" hidden>Il compenso per l’accompagnamento è il forfait configurato più il rimborso. Gli orari servono solo per registrazione e verifica.</p>
+<p id="workForfaitNote" class="mini" hidden>Il compenso per l’accompagnamento è il forfait configurato più il rimborso.</p>
 <label>Codice personale<input id="workerCode" type="password" name="codice" autocomplete="off" minlength="4" maxlength="200" required placeholder="Il tuo codice personale" disabled></label>
 </div><label style="margin-top:14px">Note facoltative<input name="note" maxlength="160" placeholder="Eventuali osservazioni"></label>
 <button class="primary wide muted-button" id="submitWork" type="submit" disabled aria-disabled="true">Invia prestazione · non ancora attivo</button>
@@ -95,6 +96,9 @@ const help=document.getElementById("workHelp");
 const activity=form.elements.attivita,mezzo=document.getElementById("workMezzo"),refund=document.getElementById("workRefund");
 function updateTransport(){
  const accomp=activity.value==="Accompagnamento";
+ document.getElementById("workStartText").textContent=accomp?"Inizio accompagnamento":"Ingresso";
+ document.getElementById("workEndText").textContent=accomp?"Fine accompagnamento":"Uscita";
+ document.getElementById("workTimeHelp").hidden=!accomp;
  document.getElementById("workMezzoLabel").hidden=!accomp;
  mezzo.disabled=!accomp;mezzo.required=accomp;
  if(!accomp){mezzo.value="";refund.value="";}
