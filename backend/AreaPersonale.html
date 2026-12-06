@@ -32,6 +32,17 @@ body[data-preview=phone] .preview-picker select{max-width:112px;font-size:12px}
 body[data-preview=phone] header.app-header{padding:10px}
 @media(max-width:600px){header.app-header{padding:10px 12px}.header-left strong{font-size:16px}.header-left p{font-size:11px}.preview-picker>span{display:none}.preview-picker select{max-width:112px;font-size:12px}main{padding:12px}}
 @media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
+
+/* Avviso a pagina intera: non abbandona il modulo né il collegamento personale. */
+#conflictPage{position:fixed;inset:0;width:100%;max-width:none;height:100%;max-height:none;margin:0;padding:24px 16px;border:0;background:#fcfaf5;color:#322a2b;overflow:auto;z-index:1000}
+#conflictPage[open]{display:flex;align-items:center;justify-content:center}
+#conflictPage::backdrop{background:#fcfaf5}
+.conflict-card{width:min(100%,560px);margin:auto;text-align:center;padding:clamp(20px,5vw,36px);background:#fff;border:1px solid var(--line);border-radius:24px;box-shadow:0 12px 30px #673c3c1b}
+.conflict-symbol{display:inline-grid;place-items:center;width:76px;height:76px;border-radius:50%;background:#fff1c8;color:var(--dark);margin:0 auto 15px}
+.conflict-symbol svg{width:44px;height:44px}
+#conflictTitle{font-size:clamp(25px,5vw,34px);line-height:1.2;color:var(--red)}
+#conflictMessage{font-size:18px;line-height:1.5;overflow-wrap:anywhere}
+#conflictBack{min-height:56px;width:100%;font-size:18px;margin-top:18px}
 </style></head>
 <body><header class="app-header"><div class="header-left"><button type="button" id="menuToggle" aria-label="Apri o chiudi menu" aria-controls="sidebar" aria-expanded="false" hidden>☰</button><div><strong>Marianna · Area personale</strong><p id="headerName">Area personale delle assistenti</p></div></div><label class="preview-picker" id="previewLabel" hidden><span>Visualizzazione</span><select id="preview" aria-label="Visualizzazione"><option value="auto">Automatica</option><option value="desktop">Computer</option><option value="tablet">Tablet</option><option value="phone">Smartphone</option></select></label></header>
 <button type="button" id="menuBackdrop" aria-label="Chiudi menu" tabindex="-1" hidden></button>
@@ -63,6 +74,15 @@ body[data-preview=phone] header.app-header{padding:10px}
 <label>Visualizza<select id="filter"><option value="all">Tutte</option><option value="pending">In attesa o da verificare</option><option value="approved">Approvate</option><option value="paid">Saldate</option><option value="due">Approvate da saldare</option><option value="rejected">Rifiutate</option></select></label><div id="rows"></div></div>
 <div id="paymentsView" hidden><h2>I miei pagamenti</h2><p class="muted">Storico per data di pagamento, che può differire dalla data della prestazione.</p><div class="money">Ricevuti nel periodo<strong id="paymentTotal"></strong></div><div id="payments"></div></div></div></section>
 </div></div></main>
+<dialog id="conflictPage" aria-labelledby="conflictTitle" aria-describedby="conflictMessage conflictNoWrite">
+ <div class="conflict-card">
+  <span class="conflict-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.5 18a2 2 0 0 0 1.7 3h15.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4m0 4h.01"/></svg></span>
+  <h1 id="conflictTitle">Prestazione non registrata</h1>
+  <p id="conflictMessage"></p>
+  <p id="conflictNoWrite"><strong>Nessuna nuova prestazione è stata registrata.</strong></p>
+  <button type="button" class="primary" id="conflictBack" autofocus>← Indietro</button>
+ </div>
+</dialog>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -71,7 +91,7 @@ const euro=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('it-IT',{style:'curr
 const dateIt=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().join('/'):String(v||'');
 const duration=m=>Number.isSafeInteger(m)?Math.floor(m/60)+' h '+(m%60)+' min':'Non disponibile';
 const errText=e=>String(e&&e.message?e.message:e||'Servizio non disponibile.');
-function setGate(title,message){$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('previewLabel').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
+function setGate(title,message){if($('conflictPage').open)$('conflictPage').close();$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('previewLabel').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
 function secureFailure(e){const msg=errText(e);if(/collegamento non valido|accesso revocato|accesso non autorizzato/i.test(msg)){token='';sequence++;summary=null;$('rows').replaceChildren();$('payments').replaceChildren();$('summaryData').hidden=true;setGate('Collegamento non valido','Chiedi all’amministratore un nuovo collegamento personale.');return true;}return false;}
 function today(){const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');}
 function init(location){
@@ -124,8 +144,28 @@ function showPanel(which,focus=true){
 $('menuToggle').addEventListener('click',()=>{$('menuToggle').getAttribute('aria-expanded')==='true'?closeMenu():openMenu();});
 $('menuClose').addEventListener('click',()=>closeMenu());$('menuBackdrop').addEventListener('click',()=>closeMenu());
 $('preview').addEventListener('change',applyPreview);window.addEventListener('resize',applyPreview);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('menuToggle').getAttribute('aria-expanded')==='true')closeMenu();});
+document.addEventListener('keydown',e=>{if($('conflictPage').open)return;if(e.key==='Escape'&&$('menuToggle').getAttribute('aria-expanded')==='true')closeMenu();});
 document.querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>showPanel(b.dataset.section)));
+function showConflictPage(message){
+ if(!token)return;
+ showPanel('register',false);
+ $('workStatus').textContent='';
+ const text=String(message||'Esiste già una prestazione con un orario coincidente o sovrapposto nella stessa giornata.').replace(/\s*Nessuna nuova prestazione è stata registrata\.?\s*$/i,'').trim();
+ $('conflictMessage').textContent=text||'Esiste già una prestazione con un orario coincidente o sovrapposto nella stessa giornata.';
+ const dialog=$('conflictPage');
+ if(!dialog.open)dialog.showModal();
+ $('conflictBack').focus();
+}
+function returnFromConflict(){
+ const dialog=$('conflictPage');
+ if(dialog.open)dialog.close();
+ if(!token)return;
+ showPanel('register',false);
+ const input=$('workForm').elements.ingresso;
+ input.focus();
+}
+$('conflictBack').addEventListener('click',returnFromConflict);
+$('conflictPage').addEventListener('cancel',e=>{e.preventDefault();returnFromConflict();});
 function updateTransport(){
  const a=$('activity').value==='Accompagnamento',t=$('transport');
  $('startLabel').textContent=a?'Inizio accompagnamento':'Ingresso';$('endLabel').textContent=a?'Fine accompagnamento':'Uscita';
@@ -144,7 +184,7 @@ $('workForm').addEventListener('submit',e=>{
  registerBusy=true;$('workFields').disabled=true;$('workStatus').textContent='Invio in corso…';
  const release=()=>{registerBusy=false;$('workFields').disabled=false;};
  google.script.run.withSuccessHandler(r=>{release();if(!r||r.test!==true){$('workStatus').textContent='Esito non verificato. Controlla il riepilogo prima di riprovare.';return;}
- $('workStatus').textContent=r.message;if(r.ok){e.target.reset();$('date').value=today();updateTransport();summary=null;}else if(r.conflict){$('workStatus').focus();}else if(/accesso|collegamento/i.test(r.message))secureFailure(r.message);
+ $('workStatus').textContent=r.message;if(r.ok){e.target.reset();$('date').value=today();updateTransport();summary=null;}else if(r.ok===false&&r.conflict===true){showConflictPage(r.message);}else if(/accesso|collegamento/i.test(r.message))secureFailure(r.message);
  }).withFailureHandler(e=>{release();if(!secureFailure(e))$('workStatus').textContent='Invio non confermato. Controlla il riepilogo prima di riprovare.';}).registraPersonaleTest(token,p);
 });
 function elem(tag,value,cls){const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;return node;}
