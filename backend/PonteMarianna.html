@@ -255,7 +255,7 @@ body[data-preview="phone"] .report-card .actions button,body[data-preview="phone
 
 /* Accessibilità cognitiva: azioni testuali, contrasto, spaziature, focus. */
 .simple-nav button{display:flex;align-items:center;gap:12px;min-height:60px;text-align:left;white-space:normal;line-height:1.3}
-.simple-nav-icon{font-size:24px;flex:0 0 28px;text-align:center}.simple-nav-label{min-width:0;flex:1;font-size:16px;font-weight:700}.simple-nav-label small{display:block;font-weight:400;font-size:13px;margin-top:3px}
+.simple-nav-icon{font-size:24px;flex:0 0 28px;text-align:center}.simple-nav-label{min-width:0;flex:1;font-size:16px;font-weight:700}.simple-nav-label small{display:block;font-weight:400;font-size:13px;margin-top:3px}.sidebar-nav button .simple-nav-icon{width:28px;font-size:24px}.sidebar-nav button .simple-nav-label{width:auto;text-align:left;font-size:16px;flex:1;min-width:0;color:inherit}
 #appMain{font-size:17px}#appMain h2{font-size:24px;margin:24px 0 12px}#appMain h3{font-size:20px;line-height:1.3}#appMain button{min-height:48px;line-height:1.35;white-space:normal}#appMain label{font-size:16px;line-height:1.45}#appMain input:not([type=checkbox]):not([type=radio]),#appMain select,#appMain textarea{font-size:16px;min-height:48px}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #175c97!important;outline-offset:3px}
 .simple-test{background:#fff3d4;border:1px solid #d5bd85;border-radius:10px;padding:10px 14px;font-size:15px;margin-bottom:16px}
@@ -312,7 +312,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <main id="appMain">
  <button type="button" id="simpleHomeBack" class="simple-back" hidden>⌂ Torna alla pagina iniziale</button><h1 class="page-title" id="heading" tabindex="-1">Ciao Marianna!</h1>
  <p id="simplePageHelp" class="simple-help">Qui trovi quello che devi fare e i soldi che puoi ancora spendere.</p>
- <div class="simple-test">È una prova. Il portale non sposta soldi veri.</div>
+ <div class="simple-test">È una prova. Il portale non sposta soldi veri.</div><p id="simpleFeedback" class="simple-note" role="status" aria-live="polite" hidden></p>
 <section id="simpleHome" aria-label="Pagina iniziale">
 <div class="simple-home-top"><p id="simpleToday"></p><button type="button" id="simpleReload">↻ Aggiorna</button></div>
 <p id="simpleHomeStatus" class="simple-help" role="status" aria-live="polite">Carico le informazioni…</p>
@@ -414,7 +414,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
  </section>
  <section id="budgetPanel" class="card budget-panel" aria-labelledby="budgetTitle">
   <h2 id="budgetTitle">Quanto posso ancora spendere?</h2>
-  <p class="page-subtitle">Budget calcolato automaticamente dalla pensione mensile prevista e dalle uscite registrate. Non è il saldo del conto.</p>
+  <p class="page-subtitle">Qui vedi quanto avevi previsto di spendere e quanto hai già speso. Per sapere quanto resta dopo i lavori da pagare, torna alla pagina iniziale. Non è il saldo del conto.</p>
   <div id="budgetResult" role="status" aria-live="polite">Caricamento del budget…</div>
  </section>
 <section id="montePanel" class="card" hidden aria-labelledby="monteTitle">
@@ -571,7 +571,7 @@ $('#expenseForm').addEventListener('submit',async function(ev){
  $('#expenseStatus').textContent='Registrazione in corso…';
  google.script.run.withSuccessHandler(function(result){
   expenseRequest=null;button.disabled=false;
-  $('#expenseStatus').textContent='Hai registrato la spesa di '+eur(cents)+'.';
+  $('#expenseStatus').textContent='Hai registrato la spesa di '+eur(cents)+'.';if(tab==='newexpense')simpleFeedback_('Hai registrato la spesa di '+eur(cents)+'.');
   $('#expenseForm').reset();$('#expenseDate').value=periodoMeseCorrenteRoma(new Date()).today;
   refresh();
  }).withFailureHandler(function(e){
@@ -616,7 +616,7 @@ function renderBudgetPersonale(data){
    area.classList.add('budget-unknown');
   }else{
    const remaining=m.budgetRemainingCents;
-   primary.textContent=eur(remaining)+(past?' di budget residuo a fine mese':' di budget residuo previsto');
+   primary.textContent=eur(remaining)+(past?' rimasti a fine mese':' rimasti prima di pagare i lavori ancora dovuti');
    const spent=m.outgoingCents||0,pension=m.budgetBaseCents;
    const percentage=pension>0?Math.min(100,spent/pension*100):100;
    const track=document.createElement('div');track.className='budget-track';
@@ -665,7 +665,7 @@ function renderBudgetPersonale(data){
 function changeTab(next,options){
  const allowed=['home','review','newwork','newexpense','report','budget','spese','turni','pagamenti','monte','pressione','audit'];
  if(!allowed.includes(next))return;
- tab=next;requestSequence++;simpleSeq++;paymentRequest=null;
+ tab=next;requestSequence++;simpleSeq++;paymentRequest=null;$('#simpleFeedback').hidden=true;
  $('#refresh').disabled=false;
  if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
  document.querySelectorAll('[data-simple-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.simpleTab===tab)));
@@ -679,7 +679,8 @@ function changeTab(next,options){
  if(typeof pressData!=='undefined'&&pressData&&tab!=='pressione')pressInvalidate();
  if(['budget','spese','turni','pagamenti'].includes(tab)){
   const period=periodoMeseCorrenteRoma(new Date());$('#start').value=period.from;$('#end').value=period.to;
-  if(tab==='pagamenti'){ $('#person').value=options&&options.person||'all';$('#paymentMode').value='due';$('#paymentFilter').value='all';$('#start').value=simpleSnapshot&&simpleSnapshot.from||'2020-01-01';$('#end').value=simpleSnapshot&&simpleSnapshot.to||period.today;}
+  if(tab==='pagamenti'){ $('#person').value=options&&options.person||'all';$('#paymentMode').value='due';$('#paymentFilter').value='all';$('#start').value='2020-01-01';$('#end').value=period.today;}
+  if(tab==='budget'){const [y,m]=period.from.split('-').map(Number);$('#start').value=new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,10);}
  }
  aggiornaFiltriPagamentiMarianna();
  if(tab==='home'||tab==='review'){simpleReviewDeferred.clear();simpleLoad();}
@@ -891,10 +892,8 @@ function refresh(){
      let sums;try{sums=riepilogoImportiPagamento(data.items,data.totalCents);}catch(e){$('#status').textContent=e.message;return;}
      $('#summary').textContent=eur(data.totalCents);
      addLine('Devi pagare '+data.name+'.');const breakdown=document.createElement('details');breakdown.className='simple-details';const summary=document.createElement('summary');summary.textContent='Vedi i lavori e gli importi';breakdown.append(summary);righeRiepilogoPagamento(sums).forEach(v=>{const d=document.createElement('p');d.textContent=v;breakdown.append(d);});data.items.forEach(r=>{const d=document.createElement('p');d.textContent=displayDate(r.date)+' · '+r.start+'–'+r.end+' · '+dettaglioRigaPagamento(r);breakdown.append(d);});$('#list').append(breakdown);
-     if(data.excluded.length){
-       addLine('Esclusi dal pagamento: '+data.excluded.length+' turni');
-       data.excluded.forEach(function(r){addLine(displayDate(r.date)+' · '+r.reason);});
-     }
+     const excluded=data.excluded.filter(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato');
+     if(excluded.length){addLine('Ci sono '+excluded.length+' lavori da controllare con Alessandro o Valentina.');excluded.forEach(r=>addLine(displayDate(r.date)+' · '+r.reason));}
      if(data.canConfirm&&data.items.length>0&&data.totalCents>0&&!data.excluded.some(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato')){
        const box=document.createElement('div');box.className='payment-confirm';
        const label=document.createElement('label');
@@ -932,7 +931,7 @@ function refresh(){
          button.disabled=true;source.disabled=true;
          $('#status').textContent='Registrazione del pagamento fittizio in corso…';
          google.script.run.withSuccessHandler(function(result){
-           paymentRequest=null;$('#status').textContent='Pagamento registrato: '+eur(result.totalCents)+'.';
+           paymentRequest=null;$('#status').textContent='Pagamento registrato: '+eur(result.totalCents)+'.';simpleFeedback_('Hai registrato il pagamento di '+eur(result.totalCents)+' a '+data.name+'.');
            refresh();
          }).withFailureHandler(function(e){
            button.disabled=false;source.disabled=false;
@@ -999,7 +998,7 @@ function refresh(){
     row.append(cost);
     if(r.note){const note=document.createElement('div');note.className='page-subtitle';note.textContent='Note: '+r.note;row.append(note);}
     auditTraceUi_(row,r);
-    if(false&&['In attesa','Da verificare'].includes(r.status)&&
+    if(['In attesa','Da verificare'].includes(r.status)&&
        (!r.paid||r.paid==='Non saldato')){
       const actions=document.createElement('div');actions.className='decision';
       [['Approvato','Approva'],['Rifiutato','Rifiuta']].forEach(function(opt){
@@ -1007,14 +1006,13 @@ function refresh(){
         if(opt[0]==='Rifiutato')b.className='reject';
         b.textContent=opt[1];
         b.disabled=opt[0]==='Approvato'&&!breakdown.valid;
-        b.addEventListener('click',function(){
-          const ok=confirm('Confermi '+opt[1].toLowerCase()+' del turno di '+
-            r.person+' del '+displayDate(r.date)+'?'+(opt[0]==='Approvato'?'\n'+breakdown.total:'')+'\nOperazione nell’archivio di prova.');
-          if(!ok)return;
-          Array.from(actions.querySelectorAll('button')).forEach(function(x){x.disabled=true;});
+        b.addEventListener('click',async function(){
+          const buttons=Array.from(actions.querySelectorAll('button')),states=buttons.map(x=>x.disabled);buttons.forEach(x=>x.disabled=true);
+          const ok=await chiediConfermaPagamento('Vuoi '+opt[1].toLowerCase()+' il lavoro di '+r.person+' del '+displayDate(r.date)+'?'+(opt[0]==='Approvato'?' '+breakdown.total:'')+(r.date>periodoMeseCorrenteRoma(new Date()).today?' Attenzione: la data è futura.':'')+' È una prova.');
+          if(!ok||tab!=='turni'||currentRequest!==requestSequence){buttons.forEach((x,i)=>x.disabled=states[i]);return;}
           $('#status').textContent='Registrazione della decisione in corso…';
           google.script.run.withSuccessHandler(function(result){
-            $('#status').textContent='Decisione registrata: '+result.status+'.';
+            $('#status').textContent='Decisione registrata: '+result.status+'.';simpleFeedback_(result.status==='Approvato'?'Hai approvato il lavoro.':'Hai rifiutato il lavoro.');
             refresh();
           }).withFailureHandler(function(e){
             $('#status').textContent='Operazione non riuscita: '+(e.message||e);
@@ -1197,7 +1195,7 @@ async function manualShiftSave(event){
     showShiftConflictPage(r.message||'Esiste già una prestazione in questo intervallo. Nessuna nuova registrazione.');return;
    }
    if(r.id!==id||typeof r.duplicate!=='boolean'){failed('Esito non valido');return;}
-   manualShiftPending=null;form.reset();$('#manualShiftDate').value=manualShiftDay();
+   manualShiftPending=null;form.reset();$('#manualShiftDate').value=manualShiftDay();if(tab==='newwork')simpleFeedback_('Hai salvato il lavoro. Ora puoi andare in Approva i lavori.');
    release();manualShiftStatus((r.duplicate?'Prestazione già registrata: nessun duplicato creato.':'Prestazione registrata. In attesa di approvazione.')+
      (date<$('#start').value||date>$('#end').value?' La data è fuori dal periodo di consultazione: modifica il periodo per visualizzarla.':''));
    if(tab==='home'||tab==='review')simpleLoad();
@@ -1550,6 +1548,7 @@ $('#auditRefresh').addEventListener('click',auditLoad);
 function simpleNode(tag,value,cls){const e=document.createElement(tag);if(value!==undefined)e.textContent=String(value);if(cls)e.className=cls;return e;}
 function simpleButton(label,action,cls){const b=simpleNode('button',label,cls);b.type='button';b.addEventListener('click',action);return b;}
 function simpleText(id,value){document.getElementById(id).textContent=value;}
+function simpleFeedback_(message){const el=$('#simpleFeedback');el.textContent=message;el.hidden=false;}
 function simpleResetHome(){
  ['homePending','homeDue','homeRemaining','homeBase','homeSpent','homeReserve'].forEach(id=>simpleText(id,'—'));
  simpleText('homePendingHelp','Controlla i lavori di Sara e Sonia.');simpleText('homeDueHelp','Vedi chi devi ancora pagare.');simpleText('homeMoneyHelp','Aspetta che siano caricati i dati.');
@@ -1606,7 +1605,7 @@ async function simpleDecision(p,decision,card){
  const accepted=await chiediConfermaPagamento(decision==='Approvato'?'Vuoi approvare il lavoro di '+p.person+' del '+displayDate(p.date)+' da '+eur(p.compensation.totalCents)+'?':'Vuoi rifiutare il lavoro di '+p.person+' del '+displayDate(p.date)+'?');
  if(!accepted||tab!=='review'||seq!==simpleSeq){restore();return;}
  simpleText('simpleReviewStatus','Salvo la tua scelta…');
- google.script.run.withSuccessHandler(r=>{restore();if(tab!=='review'||seq!==simpleSeq)return;if(!r||r.status!==decision){simpleText('simpleReviewStatus','Non riesco a confermare il risultato. Premi Aggiorna.');return;}simpleLoad();}).withFailureHandler(()=>{restore();if(tab==='review'&&seq===simpleSeq)simpleText('simpleReviewStatus','Non riesco a salvare. Premi Aggiorna prima di riprovare.');}).decidiTurnoMariannaPonteTest(p.id,p.status,decision);
+ google.script.run.withSuccessHandler(r=>{restore();if(tab!=='review'||seq!==simpleSeq)return;if(!r||r.status!==decision){simpleText('simpleReviewStatus','Non riesco a confermare il risultato. Premi Aggiorna.');return;}simpleFeedback_(decision==='Approvato'?'Hai approvato il lavoro di '+p.person+'.':'Hai rifiutato il lavoro di '+p.person+'.');simpleLoad();}).withFailureHandler(()=>{restore();if(tab==='review'&&seq===simpleSeq)simpleText('simpleReviewStatus','Non riesco a salvare. Premi Aggiorna prima di riprovare.');}).decidiTurnoMariannaPonteTest(p.id,p.status,decision);
 }
 changeTab('home',{focus:false});
 
