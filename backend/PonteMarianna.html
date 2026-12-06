@@ -274,7 +274,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 @media(max-width:600px){.simple-grid{grid-template-columns:minmax(0,1fr)}.simple-card{padding:16px}.simple-totals dt{font-size:15px}.simple-totals dd{font-size:17px}}
 body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 
-[hidden]{display:none!important}.simple-card .monte-line{gap:12px}.simple-card .monte-line strong{text-align:right}.simple-card .budget-track{margin:8px 0}.simple-card .budget-fill{min-height:12px}.simple-remain{background:#eaf4e9;border-radius:12px;padding:14px;text-align:center;margin:12px 0}.simple-remain .simple-number{display:block;color:#32643b}.simple-money.caution .simple-remain{background:#fff1cd}.simple-money.caution .simple-remain .simple-number{color:#80550a}.simple-money.over .simple-remain{background:#fbe8e8}.simple-money.over .simple-remain .simple-number{color:#a82b36}.simple-remain p:empty{display:none}.simple-person-group{margin:18px 0;scroll-margin-top:85px}.simple-person-title{background:#8e1f2f;color:white;border-radius:10px;padding:12px}.simple-person-group .simple-card{margin:10px 0}.simple-person-group .simple-card h3{font-size:18px}.simple-person-group button,.simple-review-card button,.simple-pay-source button{min-height:48px;width:100%;margin-top:8px}.simple-pay-source select{width:100%;min-height:48px;margin:6px 0}.simple-person-group [tabindex],#simpleReviewHeading,#simplePayHeading{scroll-margin-top:85px}.simple-card .monte-line strong{white-space:normal}.simple-pick{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.simple-pick button{flex:1;min-width:110px;min-height:50px;font-weight:bold}.simple-pick button[aria-pressed=true]{background:#8e1f2f;color:white}.simple-card .monte-line strong{white-space:normal}</style>
+[hidden]{display:none!important}.simple-card .monte-line{gap:12px}.simple-card .monte-line strong{text-align:right}.simple-card .budget-track{margin:8px 0}.simple-card .budget-fill{min-height:12px}.simple-remain{background:#eaf4e9;border-radius:12px;padding:14px;text-align:center;margin:12px 0}.simple-remain .simple-number{display:block;color:#32643b}.simple-money.caution .simple-remain{background:#fff1cd}.simple-money.caution .simple-remain .simple-number{color:#80550a}.simple-money.over .simple-remain{background:#fbe8e8}.simple-money.over .simple-remain .simple-number{color:#a82b36}.simple-remain p:empty{display:none}.simple-person-group{margin:18px 0;scroll-margin-top:85px}.simple-person-title{background:#8e1f2f;color:white;border-radius:10px;padding:12px}.simple-person-group .simple-card{margin:10px 0}.simple-person-group .simple-card h3{font-size:18px}.simple-person-group button,.simple-review-card button,.simple-pay-source button{min-height:48px;width:100%;margin-top:8px}.simple-pay-source select{width:100%;min-height:48px;margin:6px 0}.simple-person-group [tabindex],#simpleReviewHeading,#simplePayHeading{scroll-margin-top:85px}.simple-card .monte-line strong{white-space:normal}.simple-pick{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.simple-pick button{flex:1;min-width:110px;min-height:50px;font-weight:bold}.simple-pick button[aria-pressed=true]{background:#8e1f2f;color:white}.simple-card .monte-line strong{white-space:normal}#manualPickPerson button[aria-pressed="true"]{background:#28734b!important;border-color:#28734b!important;color:#fff!important}#manualPickKind .simple-pick{display:grid;grid-template-columns:1fr}#manualPickKind button{width:100%;white-space:normal;overflow-wrap:anywhere;min-height:48px}#manualShiftSubmit,.simple-full,#manualSaved button,#pressSave,#pressAddReading{width:100%;min-height:48px;white-space:normal}#manualSelected{font-weight:bold;font-size:16px;color:#8e1f2f}.simple-success-card,.simple-success-note{background:#eaf4e9!important;color:#32643b!important;border-radius:12px;padding:12px}.simple-success-card button{margin:8px 0}.simple-card .monte-line>span{min-width:0;flex:1;overflow-wrap:anywhere}.simple-card .monte-line>strong{flex:0 0 auto;white-space:nowrap;max-width:65%;text-align:right}.simple-expense-row{padding:9px 0;border-bottom:1px solid #e8e2de}.simple-expense-row p{margin:4px 0 0}.press-simple-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.press-simple-metric{background:#f7f3eb;border-radius:10px;padding:12px;text-align:center;display:grid;gap:3px}.press-simple-metric:last-child{grid-column:1/-1}.press-simple-metric strong{font-size:30px;color:#452a2f;line-height:1.2}.press-simple-metric small{font-size:12px;color:#675358}.press-reading .press-grid{grid-template-columns:1fr}.press-reading input{font-size:20px;min-height:48px}#pressPanel .press-chart{width:100%;height:auto}.sr-only{position:absolute!important;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}</style>
 </head>
 <body data-preview="auto">
 <header class="app-header">
@@ -342,8 +342,8 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
   </form>
  </section>
  <section class="expense-form" id="manualShiftSection" aria-labelledby="manualShiftTitle" hidden>
-<h2 id="manualShiftTitle" style="margin-top:0">Chi è stata con te?</h2><div id="manualPickPerson" class="simple-pick"><button type="button" data-pick-person="sara" disabled>Sara</button><button type="button" data-pick-person="sonia" disabled>Sonia</button></div><div id="manualPickKind" hidden><h3>Che cosa ha fatto?</h3><div class="simple-pick"><button type="button" data-pick-kind="hours">Assistenza o pulizie</button><button type="button" data-pick-kind="accomp">Accompagnamento</button></div></div><button type="button" id="manualPickBack" hidden>Cambia scelta</button>
-<p class="expense-help">Scrivi chi ha lavorato, il giorno, gli orari e il lavoro fatto. Dopo aver salvato, vai in Controlla Sara e Sonia.</p>
+<h2 id="manualShiftTitle" style="margin-top:0">Chi è stata con te?</h2><div id="manualPickPerson" class="simple-pick"><button type="button" data-pick-person="sara" disabled>Sara</button><button type="button" data-pick-person="sonia" disabled>Sonia</button></div><div id="manualPickKind" hidden><h3 id="manualPickQuestion">Che cosa ha fatto?</h3><div class="simple-pick"><button type="button" data-pick-kind="hours">Assistenza o pulizie</button><button type="button" data-pick-kind="accomp">Accompagnamento</button></div></div><button type="button" id="manualPickBack" hidden>Cambia scelta</button>
+<div id="manualSaved" class="simple-success-card" role="status" hidden><h3>Hai salvato!</h3><p id="manualSavedMessage"></p><button type="button" class="simple-primary" id="manualSavedApprove">Controlla e approva</button><button type="button" id="manualSavedMore">Aggiungi altre ore o accompagnamenti</button><button type="button" id="manualSavedHome">Torna alla pagina iniziale</button></div><p id="manualSelected" class="simple-small" hidden></p>
 <form id="manualShiftForm" hidden>
 <fieldset id="manualShiftFields" style="border:0;padding:0;margin:0;min-width:0">
 <div class="expense-grid">
@@ -356,7 +356,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <label id="manualShiftMezzoLabel" hidden>Mezzo di trasporto<select id="manualShiftMezzo" disabled><option value="">Seleziona</option><option>Treno</option><option>Autobus</option><option>Automobile</option></select></label>
 <label id="manualShiftTicketLabel" hidden><span id="manualShiftTicketText">Rimborso (€)</span><input id="manualShiftTicket" type="text" inputmode="decimal" placeholder="Anche 0" maxlength="10" disabled></label>
 <div id="manualShiftForfaitLabel" hidden style="display:none"><span id="manualShiftForfaitText"></span></div>
-<label class="wide">Note facoltative<textarea id="manualShiftNotes" rows="2" maxlength="160"></textarea></label>
+<label class="wide">Vuoi aggiungere qualcosa? (facoltativo)<textarea id="manualShiftNotes" rows="2" maxlength="160"></textarea></label>
 </div>
 <p class="expense-help" id="manualShiftDuration" aria-live="polite"></p>
 <button type="submit" class="primary" id="manualShiftSubmit" disabled>Salva le ore</button>
@@ -422,22 +422,22 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <p id="monteStatus" class="monte-status" role="status" aria-live="polite"></p><div id="monteResult"></div></div>
 </section>
 <section id="pressPanel" class="card" hidden aria-labelledby="pressTitle">
-<h2 id="pressTitle">Pressione arteriosa</h2><p class="press-private">Ambiente di prova – solo dati fittizi. Diario sanitario riservato.</p>
-<div class="press-card"><h3 id="pressFormTitle">Nuova sessione di misurazione</h3><p class="press-note">Scrivi massima, minima e battiti della prima misurazione. Se hai misurato altre volte, scrivi anche quei numeri. Puoi lasciare vuote le altre due.</p>
-<form id="pressForm"><div class="press-grid"><label>Data<input id="pressDate" type="date" required></label><label>Ora<input id="pressTime" type="time" required></label><label>Periodo del giorno<select id="pressPeriod"><option value="Mattina">Mattina</option><option value="Metà giornata">Metà giornata</option><option value="Pomeriggio">Pomeriggio</option><option value="Sera">Sera</option><option value="Notte">Notte</option></select></label></div>
-<div class="press-reading"><strong>1ª rilevazione </strong><div class="press-grid"><label>Massima (mmHg)<input id="pressR00" type="number" inputmode="numeric" min="1" max="999" step="1" required></label><label>Minima (mmHg)<input id="pressR01" type="number" inputmode="numeric" min="1" max="999" step="1" required></label><label>Pulsazioni (bpm)<input id="pressR02" type="number" inputmode="numeric" min="1" max="999" step="1" required></label></div></div><div class="press-reading"><strong>2ª rilevazione (facoltativa)</strong><div class="press-grid"><label>Massima (mmHg)<input id="pressR10" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Minima (mmHg)<input id="pressR11" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Pulsazioni (bpm)<input id="pressR12" type="number" inputmode="numeric" min="1" max="999" step="1" ></label></div></div><div class="press-reading"><strong>3ª rilevazione (facoltativa)</strong><div class="press-grid"><label>Massima (mmHg)<input id="pressR20" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Minima (mmHg)<input id="pressR21" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Pulsazioni (bpm)<input id="pressR22" type="number" inputmode="numeric" min="1" max="999" step="1" ></label></div></div>
-<div id="pressPreview" aria-live="polite"></div><label class="press-notes">Note facoltative<textarea id="pressNotes" maxlength="500" rows="3" placeholder="Osservazioni da riportare nel diario"></textarea></label>
+<h2 id="pressTitle" class="sr-only">Pressione arteriosa</h2><p class="press-private">Solo dati di prova, non valori reali.</p><div class="press-card"><h3>L’ultima misurazione</h3><div id="pressLatest" role="status" aria-live="polite">Caricamento…</div></div>
+<div class="press-card"><h3 id="pressFormTitle">Scrivi la tua pressione</h3><p class="press-note">Copia i numeri che vedi sul misuratore.</p>
+<form id="pressForm"><div class="press-grid"><label>Giorno<input id="pressDate" type="date" required></label><label>Ora<input id="pressTime" type="time" required></label><label hidden>Periodo del giorno<select id="pressPeriod"><option value="Mattina">Mattina</option><option value="Metà giornata">Metà giornata</option><option value="Pomeriggio">Pomeriggio</option><option value="Sera">Sera</option><option value="Notte">Notte</option></select></label></div>
+<div class="press-reading"><strong>Prima misurazione</strong><div class="press-grid"><label>Massima<input id="pressR00" type="number" inputmode="numeric" min="1" max="999" step="1" required></label><label>Minima<input id="pressR01" type="number" inputmode="numeric" min="1" max="999" step="1" required></label><label>Battiti del cuore<input id="pressR02" type="number" inputmode="numeric" min="1" max="999" step="1" required></label></div></div><div class="press-reading" id="pressExtra2" hidden><strong>Seconda misurazione</strong><div class="press-grid"><label>Massima<input id="pressR10" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Minima<input id="pressR11" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Battiti del cuore<input id="pressR12" type="number" inputmode="numeric" min="1" max="999" step="1" ></label></div></div><div class="press-reading" id="pressExtra3" hidden><strong>Terza misurazione</strong><div class="press-grid"><label>Massima<input id="pressR20" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Minima<input id="pressR21" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Battiti del cuore<input id="pressR22" type="number" inputmode="numeric" min="1" max="999" step="1" ></label></div></div>
+<button type="button" id="pressAddReading" class="simple-full">+ Ho misurato un’altra volta</button><div id="pressPreview" aria-live="polite" hidden></div><label class="press-notes">Vuoi aggiungere qualcosa? (facoltativo)<textarea id="pressNotes" maxlength="500" rows="3" placeholder="Osservazioni da riportare nel diario"></textarea></label>
 <div class="press-actions"><button type="submit" class="primary" id="pressSave">Salva la pressione</button><button type="button" id="pressCancel" hidden>Annulla correzione</button></div><p id="pressSaveStatus" class="press-status" role="status" aria-live="polite"></p></form></div>
-<div class="press-card"><h3>Grafici e storico</h3><div class="press-grid"><label>Periodo<select id="pressPreset"><option value="day">Oggi</option><option value="7">Ultimi 7 giorni</option><option value="30" selected>Ultimi 30 giorni</option><option value="month">Mese corrente</option><option value="year">Anno corrente</option><option value="custom">Personalizzato</option></select></label><label>Dal<input id="pressFrom" type="date"></label><label>Al<input id="pressTo" type="date"></label><label>Fascia oraria<select id="pressFilter"><option value="all">Tutte</option><option value="Mattina">Mattina</option><option value="Metà giornata">Metà giornata</option><option value="Pomeriggio">Pomeriggio</option><option value="Sera">Sera</option><option value="Notte">Notte</option></select></label><label>Grafico<select id="pressMode"><option value="session">Medie per sessione</option><option value="daily">Medie giornaliere</option></select></label></div>
-<div class="press-actions"><button type="button" class="primary" id="pressRefresh">Aggiorna storico</button><button type="button" id="pressPdf" disabled>Genera PDF</button></div><p id="pressStatus" class="press-status" role="status" aria-live="polite"></p>
-<div id="pressSummary"></div><div id="pressCharts"></div><div id="pressDaily"></div><div id="pressHistory" class="press-history"></div>
+<div class="press-card"><h3>La pressione degli ultimi 7 giorni</h3><div class="press-grid" hidden><label>Periodo<select id="pressPreset"><option value="day">Oggi</option><option value="7" selected>Ultimi 7 giorni</option><option value="30">Ultimi 30 giorni</option><option value="month">Mese corrente</option><option value="year">Anno corrente</option><option value="custom">Personalizzato</option></select></label><label>Dal<input id="pressFrom" type="date"></label><label>Al<input id="pressTo" type="date"></label><label>Fascia oraria<select id="pressFilter"><option value="all">Tutte</option><option value="Mattina">Mattina</option><option value="Metà giornata">Metà giornata</option><option value="Pomeriggio">Pomeriggio</option><option value="Sera">Sera</option><option value="Notte">Notte</option></select></label><label>Grafico<select id="pressMode"><option value="session">Medie per sessione</option><option value="daily">Medie giornaliere</option></select></label></div>
+<div class="press-actions"><button type="button" class="primary" id="pressRefresh">Aggiorna</button><button type="button" id="pressPdf" disabled hidden>Genera PDF</button></div><p id="pressStatus" class="press-status" role="status" aria-live="polite"></p>
+<div id="pressSummary" hidden></div><div id="pressCharts"></div><div id="pressDaily" hidden></div><div id="pressHistory" class="press-history" hidden></div>
 <div id="pressShare" hidden><h3>Report PDF riservato</h3><p class="press-note">Scarica il documento e allegalo soltanto a un destinatario autorizzato. Nessun dato sanitario viene inserito nell'indirizzo di condivisione.</p><div class="press-actions"><button type="button" id="pressDownload">Scarica PDF</button><button type="button" id="pressWhatsApp">Condividi su WhatsApp</button><label class="press-notes">Destinatario email<select id="pressMailContact"><option value="">Inserisci il destinatario manualmente</option></select></label><button type="button" id="pressEmail" disabled>Invia per email</button><button type="button" id="pressCopy">Copia riepilogo</button></div><p id="pressShareStatus" class="press-status" role="status" aria-live="polite"></p></div></div></section>
 <section id="auditPanel" class="card" hidden aria-labelledby="auditTitle"><div class="card"><h2 id="auditTitle">Registro operazioni</h2><p>Autore e momento delle operazioni registrate nell'archivio di prova. Le informazioni storiche mancanti non vengono inventate.</p><div class="monte-fields"><label>Dal<input id="auditFrom" type="date"></label><label>Al<input id="auditTo" type="date"></label></div><button type="button" class="primary" id="auditRefresh">Aggiorna registro</button><p id="auditStatus" role="status"></p><div id="auditResults"></div></div></section>
 </main>
 <section id="shiftConflictPage" class="shift-conflict-page" role="dialog" aria-modal="true" aria-labelledby="shiftConflictTitle" aria-describedby="shiftConflictMessage" hidden>
  <div class="shift-conflict-content">
   <span class="shift-conflict-symbol" aria-hidden="true">!</span>
-  <h2 id="shiftConflictTitle">Prestazione non registrata</h2>
+  <h2 id="shiftConflictTitle">Non puoi salvare questa attività</h2>
   <p id="shiftConflictMessage"></p>
   <button type="button" id="shiftConflictBack">Torna alla registrazione</button>
  </div>
@@ -579,32 +579,54 @@ function renderBudgetPersonale(data){
  if(!data||data.test!==true||!Array.isArray(data.months)||!/^\d{4}-\d{2}-\d{2}$/.test(data.asOf)){output.textContent='Riepilogo non disponibile. Riprova.';return;}
  const current=simpleNode('section',undefined,'simple-card simple-money');
  current.append(simpleNode('h3',new Date(data.asOf+'T12:00:00Z').toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'Europe/Rome'})));
- const values=simpleNode('div',undefined,'simple-totals'),amount=simpleNode('strong','Caricamento…','simple-number'),note=simpleNode('p','');current.append(values,amount,note);output.append(current);
+ const values=simpleNode('div',undefined,'simple-totals'),amount=simpleNode('strong','Caricamento…','simple-number'),note=simpleNode('p',''),remain=simpleNode('div',undefined,'simple-remain');remain.append(simpleNode('span','Quanto puoi ancora spendere'),amount,note);current.append(values,remain);output.append(current);const detail=simpleNode('section',undefined,'simple-card simple-expense-detail');detail.append(simpleNode('h3','Le spese di questo mese'),simpleNode('p','Caricamento…'));output.append(detail);
  google.script.run.withSuccessHandler(r=>{
   if(seq!==requestSequence||tab!=='budget')return;
-  if(!r||r.test!==true||!r.month||typeof r.today!=='string'||r.today.slice(0,7)!==data.asOf.slice(0,7)){amount.textContent='Non disponibile';return;}
-  const m=r.month,a=r.available;
+  if(!r||r.test!==true||!r.month||typeof r.today!=='string'||r.today.slice(0,7)!==data.asOf.slice(0,7)){amount.textContent='Non disponibile';detail.replaceChildren(simpleNode('h3','Le spese di questo mese'),simpleNode('p','Non riesco a leggere le spese. Premi Aggiorna.'));return;}
+  const m=r.month,a=r.available;simpleBudgetExpenses(seq,r,detail);
   values.append(monteLine('Pensione del mese',Number.isSafeInteger(m.budgetBaseCents)?eur(m.budgetBaseCents):'Non disponibile'),monteLine('Hai già speso',eur(m.outgoingCents)),monteLine('Devi ancora pagare Sara e Sonia',r.complete?eur(r.due):'Da controllare'));
   if(!a||!Number.isSafeInteger(a.remaining)||!Number.isSafeInteger(a.over)){amount.textContent='Non disponibile';note.textContent='Chiedi aiuto prima di spendere.';return;}
-  amount.textContent=a.over>0?'Hai superato il budget di '+eur(a.over):'Ti rimangono '+eur(a.remaining);
+  amount.textContent=eur(a.remaining);
   current.classList.add(a.over>0||a.remaining===0?'over':a.remaining<=m.budgetBaseCents*.2?'caution':'good');
-  note.textContent=a.over>0?'Prima di spendere ancora, parla con Alessandro o Valentina.':a.remaining===0?'Hai finito i soldi previsti. Parla con Alessandro o Valentina.':a.remaining<=m.budgetBaseCents*.2?'Fai attenzione alle spese!':'';
- }).withFailureHandler(()=>{if(seq===requestSequence&&tab==='budget'){amount.textContent='Non disponibile';note.textContent='Riprova.';}}).homeMariannaTest();
+  note.textContent=a.over>0?'Hai superato i soldi previsti di '+eur(a.over)+'. Parla con Alessandro o Valentina.':a.remaining===0?'Hai finito i soldi previsti. Parla con Alessandro o Valentina.':a.remaining<=m.budgetBaseCents*.2?'Fai attenzione alle spese!':'';
+ }).withFailureHandler(()=>{if(seq===requestSequence&&tab==='budget'){amount.textContent='Non disponibile';note.textContent='Riprova.';detail.replaceChildren(simpleNode('h3','Le spese di questo mese'),simpleNode('p','Non riesco a leggere le spese. Premi Aggiorna.'));}}).homeMariannaTest();
  const past=data.months.filter(m=>m.budgetBasis==='planned'&&Number.isSafeInteger(m.budgetBaseCents)&&m.budgetBaseCents>0&&Number.isSafeInteger(m.budgetRemainingCents)&&Number.isSafeInteger(m.budgetOverCents)).sort((a,b)=>a.month.localeCompare(b.month));
- const history=simpleNode('section',undefined,'simple-card');history.append(simpleNode('h3','Come sono andati i mesi passati'),simpleNode('p','Quanto è rimasto alla fine di ogni mese. I soldi rimasti non si sommano alla pensione del mese dopo.','simple-small'));
+ const history=simpleNode('section',undefined,'simple-card');history.append(simpleNode('h3','Come sono andati i mesi passati'),simpleNode('p','Soldi previsti rimasti a fine mese, in base alle spese segnate. Non sono il saldo del conto.','simple-small'));
  if(!past.length)history.append(simpleNode('p','Non ci sono ancora mesi da mostrare.'));
  else {
   const scale=Math.max(1,...past.map(m=>Math.max(m.budgetRemainingCents,m.budgetOverCents)));
   past.forEach(m=>{
-   const n=m.budgetOverCents>0?-m.budgetOverCents:m.budgetRemainingCents,label=new Date(m.month+'-01T12:00:00Z').toLocaleDateString('it-IT',{month:'short',year:'numeric',timeZone:'Europe/Rome'});
+   const n=m.budgetOverCents>0?-m.budgetOverCents:m.budgetRemainingCents,label=new Date(m.month+'-01T12:00:00Z').toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'Europe/Rome'});
    const line=simpleNode('div',undefined,'simple-card');line.append(monteLine(label,n<0?'Superato di '+eur(-n):eur(n)));
    const track=simpleNode('div',undefined,'budget-track'),bar=simpleNode('div',undefined,'budget-fill');bar.style.width=(Math.abs(n)/scale*100)+'%';bar.style.background=n<0?'#a82b36':'#39845c';track.append(bar);track.setAttribute('aria-hidden','true');line.append(track);history.append(line);
   });
  }
- output.append(history,simpleButton('Segna una spesa',()=>changeTab('newexpense'),'simple-primary'));
+ output.append(history,simpleButton('Segna una spesa',()=>changeTab('newexpense'),'simple-primary simple-full'));
+}
+function simpleBudgetExpenses(seq,snapshot,detail){
+ const from=snapshot.today.slice(0,7)+'-01',to=snapshot.today,expected=snapshot.month.outgoingCents;
+ const header=()=>detail.replaceChildren(simpleNode('h3','Le spese di questo mese'));
+ const failed=()=>{if(seq!==requestSequence||tab!=='budget')return;header();detail.append(simpleNode('p','Non riesco a leggere le spese. Premi Aggiorna.'));};
+ google.script.run.withSuccessHandler(d=>{
+  if(seq!==requestSequence||tab!=='budget')return;
+  try{
+   if(!d||d.from!==from||d.to!==to||!Array.isArray(d.entries)||![d.expenseCents,d.paidCents,d.totalCents,d.count,d.extra].every(n=>Number.isSafeInteger(n)&&n>=0)||d.expenseCents+d.paidCents!==d.totalCents||d.entries.length+d.extra!==d.count||!d.entries.every(x=>x&&['expense','payment'].includes(x.kind)&&typeof x.date==='string'&&x.date>=from&&x.date<=to&&Number.isSafeInteger(x.cents)&&x.cents>=0))throw Error('Dati incompleti');
+   header();detail.append(monteLine('Spese personali',eur(d.expenseCents)),monteLine('Soldi già dati a Sara e Sonia',eur(d.paidCents)),monteLine('Totale speso',eur(d.totalCents)));
+   if(d.totalCents!==expected)detail.append(simpleNode('p','I totali sono cambiati. Premi Aggiorna.','simple-warning'));
+   if(!d.extra&&d.entries.reduce((n,x)=>n+x.cents,0)!==d.totalCents)throw Error('Dettaglio non coerente');
+   if(!d.entries.length){detail.append(simpleNode('p','Non ci sono ancora spese.'));return;}
+   const list=simpleNode('div',undefined,'simple-expense-list');
+   d.entries.forEach(x=>{
+    const row=simpleNode('article',undefined,'simple-expense-row'),label=x.kind==='payment'?'Pagamento a '+x.description:x.description||x.category||'Spesa';
+    row.append(monteLine(label,eur(x.cents)),simpleNode('p',displayDate(x.date)+' · '+(x.source==='Poste'?'Poste':x.source==='Contanti'?'Contanti':'Pagamento non specificato'),'simple-small'));
+    list.append(row);
+   });detail.append(list);
+   if(d.extra)detail.append(simpleNode('p','Sono mostrate le ultime '+d.entries.length+' spese. Altre '+d.extra+' sono comprese nel totale. Chiedi ad Alessandro o Valentina per vederle.','simple-small'));
+  }catch(e){failed();}
+ }).withFailureHandler(failed).leggiDatiMariannaPonteTest('spese',from,to);
 }
 function changeTab(next,options){
- if(simplePayBusy||simpleReviewBusy||manualShiftSaving)return;
+ if(simplePayBusy||simpleReviewBusy||manualShiftSaving||pressBusy)return;
  const allowed=['home','review','newwork','newexpense','budget','pressione']; if(next==='pagamenti'||next==='monte')next='review';
  if(!allowed.includes(next))return;
  tab=next;requestSequence++;simpleSeq++;paymentRequest=null;$('#simpleFeedback').hidden=true;
@@ -618,18 +640,18 @@ function changeTab(next,options){
  $('#archiveDataPanel').hidden=true;$('#archiveFilters').hidden=tab==='review';$('#simpleAllPayments').hidden=true;$('#auditPanel').hidden=tab!=='audit';$('#montePanel').hidden=tab!=='monte';$('#pressPanel').hidden=tab!=='pressione';$('#personLabel').hidden=tab!=='pagamenti';
  $('#expenseFormSection').hidden=tab!=='newexpense';$('#manualShiftSection').hidden=tab!=='newwork';$('#reportSection').hidden=tab!=='report';$('#budgetPanel').hidden=tab!=='budget';
  reportReset();mailConfirmClose_();
- if(typeof pressData!=='undefined'&&pressData&&tab!=='pressione')pressInvalidate();
+ if(tab!=='pressione')pressInvalidate();
  if(['budget','spese','turni','pagamenti','review'].includes(tab)){
   const period=periodoMeseCorrenteRoma(new Date());$('#start').value=period.from;$('#end').value=period.to;
   if(tab==='pagamenti'||tab==='review'){ $('#person').value=options&&options.person||'all';$('#paymentMode').value='due';$('#paymentFilter').value='all';$('#start').value='2020-01-01';$('#end').value=period.today;}
   if(tab==='budget'){const [y,m]=period.from.split('-').map(Number);$('#start').value=new Date(Date.UTC(y-1,m-1,1)).toISOString().slice(0,10);$('#end').value=new Date(Date.UTC(y,m-1,0)).toISOString().slice(0,10);}
  }
  aggiornaFiltriPagamentiMarianna();
- if(tab==='home'||tab==='review'){simpleReviewDeferred.clear();simpleReviewFilter=null;simplePayFocusId=null;simpleLoad();}
- else if(tab==='newwork')manualShiftLoad();
+ if(tab==='home'||tab==='review'){simpleReviewDeferred.clear();simpleReviewFilter=options&&options.reviewTarget||null;simplePayFocusId=null;simpleLoad();}
+ else if(tab==='newwork'){manualShiftUpdate();manualShiftLoad();}
  else if(tab==='newexpense')loadExpenseCategories();
  else if(tab==='audit')auditLoad();
- else if(tab==='pressione')pressLoad();
+ else if(tab==='pressione'){if(!pressRequest&&!pressEditing&&!Array.from($('#pressForm').querySelectorAll('input[type=number]')).some(x=>x.value))pressResetForm();pressLoad();}
  else if(tab==='monte')monteLoad();
  else if(tab!=='report')refresh();
  if(options&&options.focus===false)return;
@@ -1020,7 +1042,7 @@ function periodoMeseCorrenteRoma(now){
  const last=String(new Date(Date.UTC(Number(year),Number(month),0)).getUTCDate()).padStart(2,'0');
  return {from:year+'-'+month+'-01',to:year+'-'+month+'-'+last,today:year+'-'+month+'-'+day};
 }
-let manualShiftPeople=[],manualShiftLoaded=false,manualShiftLoading=false,manualShiftSaving=false,manualShiftPending=null,manualPickedKind='';
+let manualShiftPeople=[],manualShiftLoaded=false,manualShiftLoading=false,manualShiftSaving=false,manualShiftPending=null,manualPickedKind='',manualSavedTarget=null;
 function manualShiftStatus(message){$('#manualShiftStatus').textContent=message;}
 function manualShiftDay(){
  const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
@@ -1028,14 +1050,14 @@ function manualShiftDay(){
 }
 function manualShiftUpdate(){
  const picked=$('#manualShiftPerson').value,show=!!picked&&!!manualPickedKind;
- $('#manualPickKind').hidden=!picked||show;$('#manualPickBack').hidden=!picked;$('#manualShiftForm').hidden=!show;
- document.querySelectorAll('[data-pick-person]').forEach(b=>{b.disabled=manualShiftSaving||!!manualShiftPending||!manualShiftLoaded||!manualShiftPeople.some(p=>p.id===b.dataset.pickPerson);b.setAttribute('aria-pressed',String(picked===b.dataset.pickPerson));});
+ const name=picked==='sara'?'Sara':picked==='sonia'?'Sonia':'';const saved=!!manualSavedTarget;$('#manualSaved').hidden=!saved;$('#manualPickPerson').hidden=saved;$('#manualShiftTitle').hidden=saved;$('#manualPickKind').hidden=saved||!picked||show;$('#manualPickBack').hidden=saved||!picked;$('#manualShiftForm').hidden=saved||!show;$('#manualPickQuestion').textContent=name?'Che cosa ha fatto '+name+'?':'Che cosa ha fatto?';$('#manualSelected').hidden=saved||!show;$('#manualSelected').textContent=name+' – '+(manualPickedKind==='accomp'?'Accompagnamento':'Assistenza o pulizie');
+ document.querySelectorAll('[data-pick-person]').forEach(b=>{b.disabled=manualShiftSaving||!!manualShiftPending||!manualShiftLoaded||!manualShiftPeople.some(p=>p.id===b.dataset.pickPerson);b.setAttribute('aria-pressed',String(picked===b.dataset.pickPerson));b.textContent=(picked===b.dataset.pickPerson?'✓ ':'')+(b.dataset.pickPerson==='sara'?'Sara':'Sonia');});
  $('#manualPickBack').disabled=manualShiftSaving||!!manualShiftPending;
  $('#manualActivityLabel').hidden=manualPickedKind==='accomp';
  const opt=[...$('#manualShiftActivity').options].find(o=>o.value==='Accompagnamento');if(opt)opt.disabled=manualPickedKind==='hours';
  const accomp=$('#manualShiftActivity').value==='Accompagnamento';
- $('#manualShiftStartText').textContent=accomp?'Inizio accompagnamento':'Ingresso';
- $('#manualShiftEndText').textContent=accomp?'Fine accompagnamento':'Uscita';
+ $('#manualShiftStartText').textContent=accomp?'A che ora siete partite?':'A che ora è arrivata?';
+ $('#manualShiftEndText').textContent=accomp?'A che ora siete tornate?':'A che ora è andata via?';
  $('#manualShiftTimeHelp').hidden=!accomp;
  const a=$('#manualShiftStart').value,b=$('#manualShiftEnd').value;
  const mins=s=>{const p=s.split(':').map(Number);return p[0]*60+p[1];};
@@ -1145,11 +1167,10 @@ async function manualShiftSave(event){
    if(r.conflict===true){
     manualShiftPending=null;release();
     manualShiftStatus('');
-    showShiftConflictPage(r.message||'Esiste già una prestazione in questo intervallo. Nessuna nuova registrazione.');return;
+    showShiftConflictPage((person==='sara'?'Sara':'Sonia')+' ha già un’attività in questo orario, oppure c’è un orario da controllare. Controlla il giorno e gli orari, oppure chiedi aiuto. Non è stato aggiunto nulla.');return;
    }
    if(r.id!==id||typeof r.duplicate!=='boolean'){failed('Esito non valido');return;}
-   manualShiftPending=null;form.reset();manualPickedKind='';$('#manualShiftDate').value=manualShiftDay();if(tab==='newwork')simpleFeedback_('Hai salvato. Vai in Controlla Sara e Sonia per approvare.');
-   release();manualShiftStatus(r.duplicate?'Era già salvato. Non è stato aggiunto due volte.':'Hai salvato. Ora è da approvare.');
+   manualShiftPending=null;form.reset();manualPickedKind='';$('#manualShiftDate').value=manualShiftDay();manualSavedTarget={id:r.id,person,accomp};$('#manualSavedMessage').textContent=(r.duplicate?'Era già salvato. ': '')+(accomp?'L’accompagnamento di ':'Le ore di ')+(person==='sara'?'Sara':'Sonia')+(accomp?' è stato salvato.':' sono state salvate.');release();manualShiftStatus('');if(tab==='newwork')$('#manualSavedApprove').focus();
    if(tab==='home'||tab==='review')simpleLoad();
   }).withFailureHandler(failed).registraPrestazioneMariannaTest(id,person,date,start,end,activity,payload.ticketCents,payload.withForfait,notes,mezzo);
  }catch(e){failed(e);}
@@ -1158,6 +1179,9 @@ $('#manualShiftDate').value=manualShiftDay();
 document.querySelectorAll('[data-pick-person]').forEach(b=>b.addEventListener('click',()=>{if(manualShiftSaving||manualShiftPending)return;$('#manualShiftPerson').value=b.dataset.pickPerson;manualPickedKind='';$('#manualShiftActivity').value='';manualShiftUpdate();}));
 document.querySelectorAll('[data-pick-kind]').forEach(b=>b.addEventListener('click',()=>{if(manualShiftSaving||manualShiftPending||!$('#manualShiftPerson').value)return;manualPickedKind=b.dataset.pickKind;$('#manualShiftActivity').value=manualPickedKind==='accomp'?'Accompagnamento':'';manualShiftUpdate();}));
 $('#manualPickBack').addEventListener('click',()=>{if(manualShiftSaving||manualShiftPending)return;manualPickedKind='';$('#manualShiftPerson').value='';$('#manualShiftActivity').value='';manualShiftUpdate();});
+$('#manualSavedApprove').addEventListener('click',()=>{if(!manualSavedTarget)return;const target=manualSavedTarget;manualSavedTarget=null;manualShiftUpdate();changeTab('review',{reviewTarget:target});});
+$('#manualSavedMore').addEventListener('click',()=>{manualSavedTarget=null;manualShiftUpdate();$('#manualPickPerson').querySelector('button:not(:disabled)')?.focus();});
+$('#manualSavedHome').addEventListener('click',()=>{manualSavedTarget=null;manualShiftUpdate();changeTab('home');});
 $('#manualShiftForm').addEventListener('submit',manualShiftSave);
 $('#manualShiftForm').addEventListener('input',manualShiftUpdate);
 $('#manualShiftForm').addEventListener('change',manualShiftUpdate);
@@ -1358,30 +1382,31 @@ function pressAvg(a){return [0,1,2].map(i=>Math.round(a.reduce((s,v)=>s+v[i],0)/
 function pressTriplet(a){return a?a[0]+'/'+a[1]+' mmHg · '+a[2]+' bpm':'—';}
 function pressMetrics(target,values){const grid=pressNode('div',undefined,'press-grid');values.forEach(([label,value])=>{const box=pressNode('div',undefined,'press-metric');box.append(pressNode('span',label),pressNode('strong',value));grid.append(box);});target.append(grid);}
 function pressPreview(){const t=pressEl('pressPreview');t.replaceChildren();try{const a=pressReadForm(),avg=pressAvg(a);pressMetrics(t,[['Massima media',avg[0]+' mmHg'],['Minima media',avg[1]+' mmHg'],['Pulsazioni medie',avg[2]+' bpm']]);t.append(pressNode('p','Media di '+a.length+' rilevazioni.','press-note'));}catch(e){t.append(pressNode('p','Media disponibile quando è compilata almeno una rilevazione completa.','press-note'));}}
+function pressUpdatePeriod(){const h=Number(pressEl('pressTime').value.slice(0,2));pressEl('pressPeriod').value=h<6?'Notte':h<11?'Mattina':h<14?'Metà giornata':h<19?'Pomeriggio':'Sera';}
 function pressResetForm(){
  const now=pressNow();pressEditing=null;pressRequest=null;pressEl('pressForm').reset();pressEl('pressDate').value=now.date;pressEl('pressTime').value=now.time;pressEl('pressDate').max=now.date;
- const h=Number(now.time.slice(0,2));pressEl('pressPeriod').value=h<6?'Notte':h<11?'Mattina':h<14?'Metà giornata':h<19?'Pomeriggio':h<24?'Sera':'Notte';
- pressEl('pressFormTitle').textContent='Nuova sessione di misurazione';pressEl('pressSave').textContent='Registra sessione';pressEl('pressCancel').hidden=true;pressPreview();
+ pressUpdatePeriod();pressEl('pressExtra2').hidden=true;pressEl('pressExtra3').hidden=true;pressEl('pressAddReading').hidden=false;
+ pressEl('pressFormTitle').textContent='Scrivi la tua pressione';pressEl('pressSave').textContent='Salva la pressione';pressEl('pressCancel').hidden=true;pressPreview();
 }
 function pressClearPdf(){mailConfirmClose_();pressPdfSeq++;pressFile=null;pressMailTicket=null;pressMailBase64=null;pressEl('pressShare').hidden=true;pressEl('pressShareStatus').textContent='';pressEl('pressPdf').disabled=!pressData||!pressData.rows.length;}
-function pressInvalidate(){pressSeq++;pressData=null;pressClearPdf();['pressSummary','pressCharts','pressDaily','pressHistory'].forEach(id=>pressEl(id).replaceChildren());pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Aggiorna lo storico per il periodo selezionato.';}
+function pressInvalidate(){pressSeq++;pressData=null;pressClearPdf();['pressSummary','pressCharts','pressDaily','pressHistory'].forEach(id=>pressEl(id).replaceChildren());pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='';pressEl('pressLatest').textContent='Caricamento…';}
 function pressFilterArgs(){const from=pressEl('pressFrom').value,to=pressEl('pressTo').value,period=pressEl('pressFilter').value;if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Seleziona un periodo valido, al massimo 367 giorni.');return {from,to,period};}
 function pressLoad(){
- pressInvalidate();let p;try{p=pressFilterArgs();}catch(e){pressEl('pressStatus').textContent=e.message;return;}
+ if(tab!=='pressione')return;pressEl('pressPreset').value='7';pressEl('pressFilter').value='all';pressEl('pressMode').value='session';pressPresetApply();pressInvalidate();let p;try{p=pressFilterArgs();}catch(e){pressEl('pressStatus').textContent=e.message;return;}
  const seq=pressSeq;pressEl('pressRefresh').disabled=true;pressEl('pressStatus').textContent='Caricamento…';
  const service=google.script.run.withSuccessHandler(d=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;
- try{if(!d||d.test!==true||d.from!==p.from||d.to!==p.to||d.period!==p.period||!Array.isArray(d.rows)||!Array.isArray(d.daily))throw Error('Risposta non valida.');pressData=d;pressRender();pressEl('pressPdf').disabled=!d.rows.length;pressEl('pressStatus').textContent=d.rows.length?'Storico aggiornato.':'Nessuna sessione nel periodo selezionato.';}catch(e){pressInvalidate();pressEl('pressStatus').textContent='Dati non disponibili. Riprova.';}
- }).withFailureHandler(()=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Diario non disponibile. Riprova.';});
+ try{if(!d||d.test!==true||d.from!==p.from||d.to!==p.to||d.period!==p.period||!Array.isArray(d.rows)||!Array.isArray(d.daily))throw Error('Risposta non valida.');pressData=d;pressRender();pressEl('pressPdf').disabled=!d.rows.length;pressEl('pressStatus').textContent=d.rows.length?'':'Non hai misurazioni segnate negli ultimi 7 giorni.';if(!d.rows.length)pressFindOlder(seq,p.to);}catch(e){pressInvalidate();pressEl('pressLatest').textContent='Non riesco a leggere la pressione. Premi Aggiorna.';pressEl('pressStatus').textContent='Dati non disponibili. Riprova.';}
+ }).withFailureHandler(()=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Diario non disponibile. Riprova.';pressEl('pressLatest').textContent='Non riesco a leggere la pressione. Premi Aggiorna.';});
  service.pressioneLeggiMariannaTest(p.from,p.to,p.period);
 }
 function pressSave(e){
- e.preventDefault();if(pressBusy)return;let p;
+ e.preventDefault();if(pressBusy)return;let p;pressUpdatePeriod();
  try{p={id:pressEditing?pressEditing.id:'',revision:pressEditing?pressEditing.revision:0,date:pressEl('pressDate').value,time:pressEl('pressTime').value,period:pressEl('pressPeriod').value,readings:pressReadForm(),notes:pressEl('pressNotes').value.trim()};
  if(!p.date||!p.time||p.date>pressNow().date)throw Error('Seleziona data e ora valide.');const key=JSON.stringify(p);if(!pressRequest||pressRequest.key!==key)pressRequest={key,id:pressUuid()};p.requestId=pressRequest.id;
  }catch(e){pressEl('pressSaveStatus').textContent=e.message;return;}
- pressBusy=true;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=true);pressEl('pressSaveStatus').textContent='Registrazione…';
+ pressBusy=true;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=true);pressEl('pressSaveStatus').classList.remove('simple-success-note');pressEl('pressSaveStatus').textContent='Salvataggio…';
  const finish=()=>{pressBusy=false;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=false);};
- const service=google.script.run.withSuccessHandler(r=>{finish();if(!r||r.test!==true||!r.item||r.item.revision!==p.revision+1){pressEl('pressSaveStatus').textContent='Esito non confermato. Aggiorna lo storico prima di riprovare.';return;}pressResetForm();pressEl('pressSaveStatus').textContent=p.id?'Correzione registrata; originale conservato.':'Sessione registrata.';pressLoad();}).withFailureHandler(()=>{finish();pressEl('pressSaveStatus').textContent='Registrazione non confermata. Puoi riprovare senza cambiare i campi; per una correzione verifica prima lo storico.';});
+ const service=google.script.run.withSuccessHandler(r=>{finish();if(!r||r.test!==true||!r.item||r.item.revision!==p.revision+1){pressEl('pressSaveStatus').textContent='Esito non confermato. Aggiorna lo storico prima di riprovare.';return;}pressResetForm();pressEl('pressSaveStatus').textContent=p.id?'Hai salvato la correzione.':'Hai salvato la pressione!';pressEl('pressSaveStatus').classList.add('simple-success-note');pressLoad();}).withFailureHandler(()=>{finish();pressEl('pressSaveStatus').textContent='Registrazione non confermata. Puoi riprovare senza cambiare i campi; per una correzione verifica prima lo storico.';});
  service.pressioneSalvaMariannaTest(p);
 }
 function pressEdit(r){
@@ -1402,16 +1427,40 @@ function pressChart(points,indices,title,unit){
  indices.forEach(i=>{el('polyline',{points:points.map((p,j)=>x(j)+','+y(p.avg[i])).join(' '),fill:'none',stroke:colors[i],'stroke-width':2.5});if(points.length<=100)points.forEach((p,j)=>{const dot=el('circle',{cx:x(j),cy:y(p.avg[i]),r:3.5,fill:colors[i]});const tip=document.createElementNS(ns,'title');tip.textContent=p.label+' · '+names[i]+': '+p.avg[i]+' '+unit+' · '+p.count+' rilevazioni';dot.append(tip);});});
  box.append(svg);const legend=pressNode('div',undefined,'press-legend');indices.forEach(i=>{const s=pressNode('span','● '+names[i]);s.style.color=colors[i];legend.append(s);});box.append(legend);return box;
 }
-function pressRenderCharts(){const target=pressEl('pressCharts');target.replaceChildren();if(!pressData||!pressData.rows.length)return;const daily=pressEl('pressMode').value==='daily',points=daily?pressData.daily.map(r=>({label:pressFmtDate(r.date),avg:r.avg,count:r.count})):pressData.rows.map(r=>({label:pressFmtDate(r.date)+' '+r.time,avg:r.avg,count:r.count}));target.append(pressChart(points,[0,1],'Andamento pressione – '+(daily?'medie giornaliere':'medie delle sessioni'),'mmHg'),pressChart(points,[2],'Andamento pulsazioni','bpm'),pressNode('p','Punti ordinati per data e ora, con spaziatura uniforme. Consulta lo storico per date, valori e numero di rilevazioni.','press-note'));}
+function pressShowLatest(rows){
+ const t=pressEl('pressLatest');t.replaceChildren();
+ if(!rows.length){t.textContent='Non hai ancora misurazioni negli ultimi 12 mesi.';return;}
+ const r=rows[rows.length-1];if(!r||!Array.isArray(r.avg)||r.avg.length!==3||!r.avg.every(Number.isFinite))throw Error('Dati non validi');
+ t.append(pressNode('p',pressFmtDate(r.date)+' alle '+r.time,'press-note'));
+ if(r.count>1)t.append(pressNode('p','Media di '+r.count+' misurazioni','press-note'));
+ const grid=pressNode('div',undefined,'press-simple-metrics');
+ [['Massima',r.avg[0],'mmHg'],['Minima',r.avg[1],'mmHg'],['Battiti del cuore',r.avg[2],'battiti/min']].forEach(([name,value,unit])=>{const box=pressNode('div',undefined,'press-simple-metric');box.append(pressNode('span',name),pressNode('strong',value),pressNode('small',unit));grid.append(box);});
+ t.append(grid);
+}
+function pressFindOlder(seq,to){
+ const from=pressShift(to,-365);
+ google.script.run.withSuccessHandler(d=>{
+  if(seq!==pressSeq||tab!=='pressione')return;
+  try{if(!d||d.test!==true||d.from!==from||d.to!==to||d.period!=='all'||!Array.isArray(d.rows))throw Error('Dati non validi');pressShowLatest(d.rows);}catch(e){pressEl('pressLatest').textContent='Non riesco a leggere l’ultima misurazione. Premi Aggiorna.';}
+ }).withFailureHandler(()=>{if(seq===pressSeq&&tab==='pressione')pressEl('pressLatest').textContent='Non riesco a leggere l’ultima misurazione. Premi Aggiorna.';}).pressioneLeggiMariannaTest(from,to,'all');
+}
+function pressRenderCharts(){
+ const target=pressEl('pressCharts');target.replaceChildren();if(!pressData||!pressData.rows.length)return;
+ const rows=pressData.rows,ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),colors=['#8e1f2f','#32649b'];
+ svg.setAttribute('viewBox','0 0 320 210');svg.setAttribute('class','press-chart');svg.setAttribute('role','img');svg.setAttribute('aria-label','Massima e minima negli ultimi 7 giorni, medie per misurazione.');
+ const add=(tag,attrs,value)=>{const n=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,String(v)));if(value!==undefined)n.textContent=value;svg.append(n);return n;};
+ const vals=rows.flatMap(r=>r.avg.slice(0,2)),lo=Math.max(0,Math.floor((Math.min(...vals)-10)/10)*10),hi=Math.max(lo+20,Math.ceil((Math.max(...vals)+10)/10)*10);
+ const first=Date.parse(pressData.from+'T00:00:00Z'),last=Date.parse(pressData.to+'T23:59:59Z'),x=r=>35+270*(Date.parse(r.date+'T'+r.time+':00Z')-first)/(last-first),y=v=>170-(v-lo)*145/(hi-lo);
+ for(let i=0;i<=4;i++){const value=lo+(hi-lo)*i/4,yy=y(value);add('line',{x1:35,x2:305,y1:yy,y2:yy,stroke:'#deded8'});add('text',{x:30,y:yy+4,'text-anchor':'end',fill:'#675358','font-size':11},Math.round(value));}
+ [0,3,6].forEach(i=>{const date=pressShift(pressData.from,i);add('text',{x:35+270*i/7,y:190,'text-anchor':i===0?'start':'middle',fill:'#675358','font-size':12},date.slice(8,10)+'/'+date.slice(5,7));});
+ [0,1].forEach(i=>{add('polyline',{points:rows.map(r=>x(r)+','+y(r.avg[i])).join(' '),fill:'none',stroke:colors[i],'stroke-width':2.5});rows.forEach(r=>{const dot=add('circle',{cx:x(r),cy:y(r.avg[i]),r:3.5,fill:colors[i]});const tip=document.createElementNS(ns,'title');tip.textContent=pressFmtDate(r.date)+' '+r.time+' · '+(i===0?'Massima':'Minima')+' '+r.avg[i]+' mmHg';dot.append(tip);});});
+ target.append(svg);const legend=pressNode('div',undefined,'press-legend');['Massima','Minima'].forEach((v,i)=>{const l=pressNode('span','● '+v);l.style.color=colors[i];legend.append(l);});target.append(legend,pressNode('p','Ogni punto mostra la pressione registrata o la media se hai misurato più volte.','press-note'));
+ const exact=pressNode('details');exact.append(pressNode('summary','Vedi i numeri degli ultimi 7 giorni'));rows.slice().reverse().forEach(r=>exact.append(pressNode('p',pressFmtDate(r.date)+' · '+r.time+' — '+r.avg[0]+'/'+r.avg[1]+' mmHg · '+r.avg[2]+' battiti/min','press-note')));target.append(exact);
+}
 function pressRender(){
- const d=pressData,t=pressEl('pressSummary'),daily=pressEl('pressDaily'),history=pressEl('pressHistory');t.replaceChildren();daily.replaceChildren();history.replaceChildren();
- if(!d.rows.length)return;
- pressMetrics(t,[['Sessioni',d.rows.length],['Rilevazioni',d.count],['Media complessiva',pressTriplet(d.avg)]]);
- t.append(pressNode('p','Minimi osservati: '+pressTriplet(d.min)+' | Massimi osservati: '+pressTriplet(d.max),'press-note'));
+ const d=pressData;['pressSummary','pressDaily','pressHistory'].forEach(id=>pressEl(id).replaceChildren());
+ if(d.rows.length)pressShowLatest(d.rows);else pressEl('pressLatest').textContent='Cerco l’ultima misurazione…';
  pressRenderCharts();
- daily.append(pressNode('h3','Medie giornaliere'),pressTable(['Data','N.','Massima','Minima','Pulsazioni'],d.daily.slice().reverse().map(r=>[pressFmtDate(r.date),r.count,...r.avg])));
- history.append(pressNode('h3','Sessioni registrate'));
- d.rows.slice().reverse().forEach(r=>{const e=pressNode('details');e.append(pressNode('summary',pressFmtDate(r.date)+' · '+r.time+' · '+r.period+' · '+pressTriplet(r.avg)+' ('+r.count+' rilev.)'),pressTable(['Rilevazione','Massima','Minima','Pulsazioni'],r.readings.map((a,i)=>[i+1,...a])),pressNode('p',r.notes?'Note: '+r.notes:'Nessuna nota.','press-note'));if(r.revision>1)e.append(pressNode('p','Revisione '+r.revision+'; originale conservato.','press-note'));auditActorUi_(e,r.revision>1?'Corretto da':'Registrato da',r.actor);const b=pressNode('button','Correggi sessione');b.type='button';b.addEventListener('click',()=>pressEdit(r));e.append(b);history.append(e);});
 }
 function pressGenerate(){
  if(!pressData||!pressData.rows.length)return;pressClearPdf();const seq=pressPdfSeq,p=pressFilterArgs(),mode=pressEl('pressMode').value;pressEl('pressPdf').disabled=true;pressEl('pressStatus').textContent='Generazione PDF…';
@@ -1420,7 +1469,7 @@ function pressGenerate(){
 }
 function pressDownload(){if(!pressFile)return;const url=URL.createObjectURL(pressFile),a=document.createElement('a');a.href=url;a.download=pressFile.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
 function pressInit(){
- pressResetForm();pressPresetApply();pressEl('pressForm').addEventListener('input',pressPreview);pressEl('pressForm').addEventListener('submit',pressSave);pressEl('pressCancel').addEventListener('click',()=>{pressResetForm();pressEl('pressSaveStatus').textContent='Correzione annullata.';});
+ pressResetForm();pressPresetApply();pressEl('pressForm').addEventListener('input',pressPreview);pressEl('pressTime').addEventListener('input',pressUpdatePeriod);pressEl('pressAddReading').addEventListener('click',()=>{const second=pressEl('pressExtra2'),third=pressEl('pressExtra3');if(second.hidden){second.hidden=false;pressEl('pressR10').focus();}else if(third.hidden){third.hidden=false;pressEl('pressAddReading').hidden=true;pressEl('pressR20').focus();}});pressEl('pressForm').addEventListener('submit',pressSave);pressEl('pressCancel').addEventListener('click',()=>{pressResetForm();pressEl('pressSaveStatus').textContent='Correzione annullata.';});
  pressEl('pressRefresh').addEventListener('click',pressLoad);pressEl('pressPreset').addEventListener('change',()=>{pressPresetApply();pressLoad();});['pressFrom','pressTo'].forEach(id=>pressEl(id).addEventListener('change',()=>{pressEl('pressPreset').value='custom';pressInvalidate();}));pressEl('pressFilter').addEventListener('change',pressLoad);pressEl('pressMode').addEventListener('change',()=>{pressClearPdf();pressRenderCharts();});
  pressEl('pressPdf').addEventListener('click',pressGenerate);pressEl('pressDownload').addEventListener('click',pressDownload);
  pressEl('pressWhatsApp').addEventListener('click',()=>sharePdfWa_(pressFile,'',s=>pressEl('pressShareStatus').textContent=s));
@@ -1503,7 +1552,7 @@ $('#auditRefresh').addEventListener('click',auditLoad);
 function simpleNode(tag,value,cls){const e=document.createElement(tag);if(value!==undefined)e.textContent=String(value);if(cls)e.className=cls;return e;}
 function simpleButton(label,action,cls){const b=simpleNode('button',label,cls);b.type='button';b.addEventListener('click',action);return b;}
 function simpleText(id,value){document.getElementById(id).textContent=value;}
-function simpleFeedback_(message){const el=$('#simpleFeedback');el.textContent=message;el.hidden=false;}
+function simpleFeedback_(message){const el=$('#simpleFeedback');el.textContent=message;el.hidden=false;el.classList.toggle('simple-success-note',!message.startsWith('Non hai'));}
 function simpleResetHome(){
  ['homePending','homeDue','homeRemaining','homeBase','homeSpent','homeReserve'].forEach(id=>simpleText(id,'—'));
  simpleText('homePendingHelp','Controlla le ore di Sara e Sonia.');simpleText('homeDueHelp','Vedi chi devi ancora pagare.');simpleText('homeMoneyHelp','Caricamento…');simpleText('homeMonthLabel','Questo mese');
@@ -1517,7 +1566,7 @@ function simpleLoad(){
  const fail=()=>{if(seq!==simpleSeq||tab!==current)return;simpleSnapshot=null;$('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;simpleText(current==='home'?'simpleHomeStatus':'simpleHoursStatus','Non riesco a leggere i dati. Premi Aggiorna. Se non funziona, chiedi aiuto ad Alessandro o Valentina.');};
  google.script.run.withSuccessHandler(r=>{if(seq!==simpleSeq||tab!==current)return;
   try{if(!r||r.test!==true||!Array.isArray(r.pending)||!Array.isArray(r.people)||!Number.isSafeInteger(r.pendingCount)||r.pendingCount<r.pending.length||!Number.isSafeInteger(r.due)||r.due<0||typeof r.complete!=='boolean'||!/^\d{4}-\d{2}-\d{2}$/.test(r.today))throw Error('Dati incompleti');simpleSnapshot=r;
-   if(current==='home')simpleRenderHome(r);else{simpleRenderReview(r);simpleLoadHours(seq,r);simpleLoadPayments(seq,r);}
+   if(current==='home')simpleRenderHome(r);else{simpleRenderReview(r);simpleLoadHours(seq,r);simpleLoadPayments(seq,r);if(simpleReviewFilter&&simpleReviewFilter.id&&!$('#simpleReviewArea').hidden){const jump=()=>{if(seq===simpleSeq&&tab==='review')simpleJump('simpleReviewHeading');};requestAnimationFrame(jump);}}
    $('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;
   }catch(e){fail();}
  }).withFailureHandler(fail).homeMariannaTest();
@@ -1581,13 +1630,13 @@ function simpleLoadHours(seq,snapshot){
 }
 function simpleRenderReview(r,message){
  const out=$('#simpleReviewList');out.replaceChildren();const area=$('#simpleReviewArea');
- const match=p=>!simpleReviewFilter||(String(p.person).toLowerCase()===simpleReviewFilter.person&&(p.activity==='Accompagnamento')===simpleReviewFilter.accomp);
+ const match=p=>!simpleReviewFilter||(String(p.person).toLowerCase()===simpleReviewFilter.person&&(p.activity==='Accompagnamento')===simpleReviewFilter.accomp&&(!simpleReviewFilter.id||p.id===simpleReviewFilter.id));
  const remaining=r.pending.filter(p=>match(p)&&!simpleReviewDeferred.has(p.id));
- area.hidden=!r.pendingCount&&!simpleReviewFilter;$('#simpleReviewAll').hidden=!simpleReviewFilter;
+ area.hidden=!r.pendingCount&&!simpleReviewFilter;$('#simpleReviewAll').hidden=!simpleReviewFilter||!r.pendingCount;
  $('#simpleReviewHeading').textContent=simpleReviewFilter?(simpleReviewFilter.person==='sara'?'Sara':'Sonia')+' – '+(simpleReviewFilter.accomp?'Accompagnamenti da approvare':'Ore da approvare'):'Da approvare';
  simpleText('simpleReviewStatus',message||(!remaining.length?'Non ci sono altre schede da approvare in questo elenco.':remaining.length+' da controllare.'));
  if(r.pendingCount>r.pending.length)out.append(simpleNode('p','Ci sono altre registrazioni. Premi Aggiorna dopo aver controllato quelle visibili.','simple-warning'));
- if(!remaining.length)return;
+ if(!remaining.length){if(simpleReviewFilter&&simpleReviewFilter.id)simpleText('simpleReviewStatus','Questa attività non è nell’elenco da approvare. Potrebbe essere già approvata.');return;}
  const p=remaining[0],card=simpleNode('article',undefined,'simple-card simple-review-card'),d=p.compensation,accomp=p.activity==='Accompagnamento',breakdown=descrizioneCompensoScheda(p),valid=breakdown.valid&&d&&Number.isSafeInteger(d.totalCents)&&d.totalCents>0;
  card.append(simpleNode('h3',p.person),simpleNode('p',displayDate(p.date)),simpleNode('p',p.activity+(accomp&&d&&d.mezzo?' in '+d.mezzo.toLowerCase():'')),simpleNode('p','Dalle '+p.start+' alle '+p.end));
  if(!accomp&&d&&Number.isSafeInteger(d.durationMinutes))card.append(monteLine('Ore fatte',monteHours(d.durationMinutes)));
@@ -1645,7 +1694,7 @@ function simplePayControls(card,r,items,name,seq,label){
   const requestId=simplePayRequests.get(key);status.textContent='Registro il pagamento…';
   google.script.run.withSuccessHandler(result=>{
    release();if(!result||result.test!==true||result.paymentId!==requestId||result.totalCents!==total||result.count!==ids.length||result.source!==source){simplePayNeedsRefresh=true;confirm.disabled=true;if(tab==='review'&&seq===simpleSeq)status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';return;}
-   simplePayRequests.delete(key);if(tab!=='review'||seq!==simpleSeq)return;simpleFeedback_('Hai registrato '+eur(total)+' pagati a '+name+'.');simpleLoad();
+   simplePayRequests.delete(key);if(tab!=='review'||seq!==simpleSeq)return;simpleFeedback_('Hai registrato '+eur(total)+' pagati a '+name+'.');simpleReviewFilter=null;simpleLoad();
   }).withFailureHandler(()=>{release();simplePayNeedsRefresh=true;if(tab==='review'&&seq===simpleSeq){status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';confirm.disabled=true;}}).confermaPagamentoMariannaPonteTest(requestId,r.person,r.from,r.to,ids,total,source);
  },'simple-approve');confirm.disabled=true;
  select.addEventListener('change',()=>{confirm.disabled=!select.value||simplePayBusy||simplePayNeedsRefresh;});
@@ -1659,7 +1708,7 @@ async function simpleDecision(p,decision,card){
  const accepted=await chiediConfermaPagamento(decision==='Approvato'?'Vuoi approvare la registrazione di '+p.person+' del '+displayDate(p.date)+' da '+eur(p.compensation.totalCents)+'?':'Vuoi non approvare la registrazione di '+p.person+' del '+displayDate(p.date)+'?');
  if(!accepted||tab!=='review'||seq!==simpleSeq){restore();return;}
  simpleText('simpleReviewStatus','Salvo la tua scelta…');
- google.script.run.withSuccessHandler(r=>{restore();if(tab!=='review'||seq!==simpleSeq)return;if(!r||r.status!==decision){simpleText('simpleReviewStatus','Non riesco a confermare il risultato. Premi Aggiorna.');return;}simpleFeedback_(decision==='Approvato'?'Hai approvato. Puoi registrare il pagamento di '+p.person+'.':'Non hai approvato la registrazione di '+p.person+'.');if(decision==='Approvato')simplePayFocusId=p.id;simpleLoad();}).withFailureHandler(()=>{restore();if(tab==='review'&&seq===simpleSeq)simpleText('simpleReviewStatus','Non riesco a salvare. Premi Aggiorna prima di riprovare.');}).decidiTurnoMariannaPonteTest(p.id,p.status,decision);
+ google.script.run.withSuccessHandler(r=>{restore();if(tab!=='review'||seq!==simpleSeq)return;if(!r||r.status!==decision){simpleText('simpleReviewStatus','Non riesco a confermare il risultato. Premi Aggiorna.');return;}simpleFeedback_(decision==='Approvato'?'Hai approvato. Puoi registrare il pagamento di '+p.person+'.':'Non hai approvato la registrazione di '+p.person+'.');if(decision==='Approvato')simplePayFocusId=p.id;simpleReviewFilter=null;simpleLoad();}).withFailureHandler(()=>{restore();if(tab==='review'&&seq===simpleSeq)simpleText('simpleReviewStatus','Non riesco a salvare. Premi Aggiorna prima di riprovare.');}).decidiTurnoMariannaPonteTest(p.id,p.status,decision);
 }
 changeTab('home',{focus:false});
 
