@@ -71,6 +71,8 @@ function pressioneLeggiPonteTest_(p){
  const all=pressioneLeggiRevisioni_(pressioneFoglio_(false)),map=new Map();all.forEach(r=>map.set(r.id,r));
  const rows=[...map.values()].filter(r=>r.date>=p.from&&r.date<=p.to&&(p.period==='all'||r.period===p.period)).sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time)||a.id.localeCompare(b.id)).map(pressionePubblica_);
  if(rows.length>2000)throw Error('Troppe sessioni: ridurre il periodo.');
+ const index=new Map(auditRigheTest_(archivioPonte_(),'Audit',6).filter(r=>String(r[1])==='REGISTRA_PRESSIONE_TEST').map(r=>[String(r[4])+'|'+String(r[5]),r]));
+ rows.forEach(r=>{const entry=index.get(r.id+'|Revisione '+r.revision);r.actor=auditRecordTest_(entry&&entry[2],entry&&entry[0]);});
  return {test:true,from:p.from,to:p.to,period:p.period,rows,...pressioneRiepilogo_(rows)};
 }
 function pressioneGraficoPdf_(points,indices,title,unit){
