@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','auditLeggiTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','auditLeggiTest','homeMariannaTest']
 });
 
 function doGet(){
@@ -22,7 +22,8 @@ function doPost(e){
     const req=JSON.parse(String(e&&e.postData&&e.postData.contents||''));
     const p=verificaFirmaPonte_(req);
     let response;
-    if(req.action==='adminAuditLeggiTest'||req.action==='auditLeggiTest')response=auditElencoTest_(p,req.action.startsWith('admin')?'admin':'marianna');
+    if(req.action==='homeMariannaTest')response=homeMariannaPonteTest_(p);
+    else if(req.action==='adminAuditLeggiTest'||req.action==='auditLeggiTest')response=auditElencoTest_(p,req.action.startsWith('admin')?'admin':'marianna');
     else if(req.action==='adminOperazioneArchivioTest')response=eseguiArchivioAdminMultiTest_(p,req.email);
     else if(req.action==='riepilogoSpese')response=leggiSpesePonte_(p);
     else if(req.action==='turniDaVerificare')response=leggiTurniPonte_(p);
@@ -622,4 +623,52 @@ function auditElencoTest_(p,role){
  auditRigheTest_(book,'Monte ore assistenti',5).forEach(r=>{if(r[0]&&r[1]&&r[3])add(r[3],'IMPOSTA_MONTE_ORE_TEST',r[4],'amministratore',String(r[0])+' '+dataPonte_(r[1]),String(r[0])+' · '+Number(r[2])+' minuti settimanali · decorrenza '+dataPonte_(r[1]));});
  entries.sort((a,b)=>b.day.localeCompare(a.day)||b.at.localeCompare(a.at));
  return {test:true,from:period.from,to:period.to,total:entries.length,entries:entries.slice(0,200)};
+}
+
+
+/** Pagina iniziale di Marianna: solo lettura, nessuna nuova regola contabile.
+ * Riepilogo dei lavori fino a oggi e di tutti gli importi approvati da pagare,
+ * anche dei mesi precedenti. Nessun saldo bancario o dato patrimoniale.
+ */
+function homeDisponibilitaTest_(month,due,complete){
+ if(!month||month.budgetBasis!=='planned'||!Number.isSafeInteger(month.budgetBaseCents)||month.budgetBaseCents<=0||!Number.isSafeInteger(month.outgoingCents)||month.outgoingCents<0||!Number.isSafeInteger(due)||due<0||!complete)return null;
+ return {remaining:Math.max(0,month.budgetBaseCents-month.outgoingCents-due),over:Math.max(0,month.outgoingCents+due-month.budgetBaseCents)};
+}
+function homeMariannaPonteTest_(p){
+ if(!p||Object.keys(p).length)throw Error('Parametri non validi.');
+ const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd'),[y,m]=today.split('-').map(Number);
+ const first=today.slice(0,7)+'-01',last=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10),previous=new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,10);
+ const book=archivioPonte_(),sh=book.getSheetByName('Prestazioni');
+ if(!sh)throw Error('Archivio non disponibile.');
+ const head=sh.getRange(1,1,1,22).getDisplayValues()[0];if(head[0]!=='ID prestazione'||head[3]!=='ID persona'||head[14]!=='Stato verifica'||head[20]!=='ID saldo'||head[21]!=='Stato pagamento')throw Error('Struttura prestazioni non valida.');
+ const n=sh.getLastRow();if(n>30001)throw Error('Archivio troppo grande.');
+ const rows=n>1?sh.getRange(2,1,n-1,22).getValues():[],rates=tariffeSchedePrestazioni_(book),index=auditIndiceTest_(book);
+ const pending=[],ids=new Set();let futurePending=0,futureApproved=0,anomalies=0,earliest=today;
+ const validDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
+ const time=v=>v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'').trim();
+ const refs=new Set(auditRigheTest_(book,'Dettaglio saldi',4).map(r=>String(r[1]||'').trim()));
+ rows.forEach(r=>{
+  if(!r.some(v=>v!==''&&v!=null))return;
+  const person=String(r[3]||'').trim().toLowerCase(),date=dataPonte_(r[2]),id=String(r[0]||'').trim(),status=String(r[14]||'In attesa').trim(),paid=String(r[21]||'').trim();
+  if(!['sara','sonia'].includes(person)||!validDate(date)||!id||ids.has(id)||!['In attesa','Da verificare','Approvato','Rifiutato'].includes(status)||!['','Non saldato','Saldato'].includes(paid)){anomalies++;return;}ids.add(id);
+  const linked=!!String(r[20]||'').trim()||refs.has(id);
+  if(paid==='Saldato'||linked){if(paid!=='Saldato'||!linked||status!=='Approvato')anomalies++;return;}
+  if(date>today){if(['In attesa','Da verificare'].includes(status))futurePending++;if(status==='Approvato')futureApproved++;return;}
+  if(date<earliest)earliest=date;
+  if(!['In attesa','Da verificare'].includes(status))return;
+  const start=time(r[5]),end=time(r[6]);
+  pending.push({id,date,person:person==='sara'?'Sara':'Sonia',start,end,activity:String(r[8]||''),note:String(r[19]||''),status,paid,compensation:dettaglioSchedaPrestazione_(r,start,end,rates.get(person)??null),trace:auditPrestazioneTest_(r,index)});
+ });
+ pending.sort((a,b)=>a.date.localeCompare(b.date)||a.start.localeCompare(b.start)||a.id.localeCompare(b.id));
+ const people=['sara','sonia'].map(person=>{
+  try{const r=anteprimaPagamentoPonteTest_({person,from:earliest,to:today});
+   const blocked=r.excluded.filter(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato').length;
+   if(!Number.isSafeInteger(r.totalCents)||r.totalCents<0)throw Error('Importo non valido.');
+   return {person,name:r.name,cents:r.totalCents,count:r.items.length,blocked,available:true,canConfirm:r.canConfirm===true};
+  }catch(e){return {person,name:person==='sara'?'Sara':'Sonia',cents:null,count:null,blocked:null,available:false,canConfirm:false};}
+ });
+ const due=people.reduce((s,r)=>s+(r.cents||0),0),complete=anomalies===0&&people.every(r=>r.available&&r.blocked===0);
+ let month=null,prior=null;
+ try{const result=budgetMensilePonteTest_({from:previous,to:last});month=result.months.find(x=>x.month===first.slice(0,7))||null;prior=result.months.find(x=>x.month===previous.slice(0,7))||null;}catch(e){}
+ return {test:true,today,from:earliest,to:today,month,prior,pendingCount:pending.length,pending:pending.slice(0,100),futurePending,futureApproved,anomalies,people,due,complete,available:homeDisponibilitaTest_(month,due,complete)};
 }
