@@ -148,6 +148,25 @@ body.shift-conflict-open{overflow:hidden}
 .report-card #reportText{box-sizing:border-box;width:100%;margin-top:8px;resize:vertical;font:inherit;border:1px solid #d5c7c2;border-radius:10px;padding:10px;background:white}
 .report-card #reportActions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .report-card #reportActions[hidden]{display:none!important}
+
+.monte-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:12px;margin:12px 0}
+.monte-fields label{display:flex;flex-direction:column;gap:6px;font-weight:650;font-size:14px}
+.monte-fields input,.monte-fields select{box-sizing:border-box;width:100%;min-height:44px;border:1px solid #d5c7c2;border-radius:10px;padding:8px;font:inherit;background:#fff;color:#322a2b}
+.monte-fields input:focus-visible,.monte-fields select:focus-visible,.monte-card button:focus-visible{outline:3px solid #d79c23;outline-offset:2px}
+.monte-card{background:white;border:1px solid #eadfd8;border-radius:16px;padding:16px;margin:12px 0;color:#322a2b}
+.monte-card h3{margin:0 0 10px;color:#54121e}
+.monte-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin:12px 0}
+.monte-metric{background:#fffaf0;border:1px solid #eadfd8;border-radius:10px;padding:10px;overflow-wrap:anywhere}
+.monte-metric strong{display:block;color:#54121e;font-size:20px;margin-top:3px}
+.monte-line{display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #eadfd8}
+.monte-line strong{text-align:right}
+.monte-note{color:#675358;font-size:14px;line-height:1.45}
+.monte-progress{height:14px;border-radius:8px;background:#e8e2de;overflow:hidden;display:flex;margin:12px 0}
+.monte-progress span{display:block;height:100%}
+.monte-history summary,.monte-weeks summary{cursor:pointer;color:#54121e;font-weight:700;min-height:44px;padding:10px 0}
+.monte-week{border:1px solid #eadfd8;border-radius:10px;padding:10px;margin:8px 0}
+.monte-week h4{margin:0 0 6px}
+.monte-status{min-height:1.4em;font-size:14px;color:#54121e}
 </style>
 </head>
 <body data-preview="auto">
@@ -171,6 +190,7 @@ body.shift-conflict-open{overflow:hidden}
   <button type="button" id="tabBudget" aria-pressed="true"><span aria-hidden="true">◉</span> Il mio budget</button>
   <button type="button" id="tabSpese" aria-pressed="false"><span aria-hidden="true">≡</span> Spese</button>
   <button type="button" id="tabTurni" aria-pressed="false"><span aria-hidden="true">◷</span> Prestazioni</button>
+  <button type="button" id="tabMonte" aria-pressed="false"><span aria-hidden="true">◷</span> Monte ore</button>
   <button type="button" id="tabPagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
  </nav>
  <p class="sidebar-caption">Solo archivio di prova · ruolo Marianna</p>
@@ -240,7 +260,7 @@ body.shift-conflict-open{overflow:hidden}
 <p class="page-subtitle" id="reportLinkHelp">WhatsApp ed email aprono un messaggio da controllare e inviare manualmente. Il PDF è facoltativo.</p>
 <details id="reportTextPreview" hidden><summary>Visualizza il testo del riepilogo</summary><label>Testo completo<textarea id="reportText" readonly rows="12"></textarea></label></details>
 </section>
- <section class="card" aria-label="Dati archivio">
+ <section id="archiveDataPanel" class="card" aria-label="Dati archivio">
   <h2>Periodo di consultazione</h2>
   <div class="filters">
    <label id="personLabel" hidden>Assistente
@@ -265,6 +285,16 @@ body.shift-conflict-open{overflow:hidden}
   <p class="page-subtitle">Budget calcolato automaticamente dalla pensione mensile prevista e dalle uscite registrate. Non è il saldo del conto.</p>
   <div id="budgetResult" role="status" aria-live="polite">Caricamento del budget…</div>
  </section>
+<section id="montePanel" class="card" hidden aria-labelledby="monteTitle">
+<h2 id="monteTitle">Monte ore assistenti</h2>
+<p class="monte-note">Controllo informativo. Gli accompagnamenti non concorrono al monte ore. Nessun blocco, penalizzazione o riporto automatico.</p>
+<div class="monte-card"><div class="monte-fields">
+<label>Assistente<select id="montePerson"><option value="all">Tutte le assistenti</option><option value="sara">Sara</option><option value="sonia">Sonia</option></select></label>
+<label>Periodo<select id="montePreset"><option value="week">Settimana corrente</option><option value="lastweek">Settimana precedente</option><option value="month">Mese corrente</option><option value="lastmonth">Mese precedente</option><option value="custom">Personalizzato</option></select></label>
+<label>Dal<input id="monteFrom" type="date"></label><label>Al<input id="monteTo" type="date"></label></div>
+<button type="button" class="primary" id="monteRefresh">Aggiorna monte ore</button>
+<p id="monteStatus" class="monte-status" role="status" aria-live="polite"></p><div id="monteResult"></div></div>
+</section>
 </main>
 <section id="shiftConflictPage" class="shift-conflict-page" role="dialog" aria-modal="true" aria-labelledby="shiftConflictTitle" aria-describedby="shiftConflictMessage" hidden>
  <div class="shift-conflict-content">
@@ -490,7 +520,7 @@ function renderBudgetPersonale(data){
  output.append(footer);
 }
 function changeTab(next){
- if(!['budget','spese','turni','pagamenti'].includes(next))return;
+ if(!['budget','spese','turni','pagamenti','monte'].includes(next))return;
  tab=next;
  paymentRequest=null;
  if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
@@ -498,6 +528,8 @@ function changeTab(next){
  $('#tabSpese').setAttribute('aria-pressed',String(tab==='spese'));
  $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
  $('#tabPagamenti').setAttribute('aria-pressed',String(tab==='pagamenti'));
+ $('#tabMonte').setAttribute('aria-pressed',String(tab==='monte'));
+ $('#archiveDataPanel').hidden=tab==='monte';$('#montePanel').hidden=tab!=='monte';
  $('#personLabel').hidden=tab!=='pagamenti';
  aggiornaFiltriPagamentiMarianna();
  $('#expenseFormSection').hidden=tab!=='spese';
@@ -506,8 +538,8 @@ function changeTab(next){
  if(tab==='turni')manualShiftLoad();
  $('#budgetPanel').hidden=tab!=='budget';
  $('#heading').textContent=tab==='budget'?'Il mio budget mensile':
-  tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':'Pagamenti delle assistenti';
- refresh();
+  tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':tab==='monte'?'Monte ore assistenti':'Pagamenti delle assistenti';
+ if(tab==='monte'){requestSequence++;$('#refresh').disabled=false;monteLoad();}else refresh();
 }
 
 function descrizioneCompensoScheda(p){
@@ -884,7 +916,7 @@ $('#devicePreview').addEventListener('change',function(){
 $('#tabBudget').addEventListener('click',()=>changeTab('budget'));
 $('#tabSpese').addEventListener('click',()=>changeTab('spese'));
 $('#tabTurni').addEventListener('click',()=>changeTab('turni'));
-$('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));
+$('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));$('#tabMonte').addEventListener('click',()=>changeTab('monte'));
 $('#person').addEventListener('change',()=>{if(tab==='pagamenti')refresh();});
 ['paymentMode','paymentFilter'].forEach(id=>$('#'+id).addEventListener('change',()=>{if(tab==='pagamenti')refresh();}));
 $('#refresh').addEventListener('click',refresh);
@@ -1156,6 +1188,63 @@ $('#end').value=initialPeriod.to;
 $('#expenseDate').value=initialPeriod.today;
 loadExpenseCategories();
 changeTab('budget');
+
+
+function monteEl(id){return document.getElementById(id);}
+function monteNode(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;return e;}
+function monteDate(s){return String(s||'').split('-').reverse().join('/');}
+function monteHours(m){if(!Number.isSafeInteger(m))return 'Non disponibile';return Math.floor(Math.abs(m)/60)+' h '+String(Math.abs(m)%60).padStart(2,'0')+' min';}
+function monteSigned(m){return m===null?'Non disponibile':(m<0?'−':m>0?'+':'')+monteHours(m);}
+function monteToday(){const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');}
+function monteShift(s,n){return new Date(Date.parse(s+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);}
+function montePresetApply(){
+ const p=monteEl('montePreset').value,t=monteToday();let from,to;
+ if(p==='custom')return;
+ if(p==='week'||p==='lastweek'){from=monteShift(t,-((new Date(t+'T00:00:00Z').getUTCDay()+6)%7)-(p==='lastweek'?7:0));to=monteShift(from,6);}
+ else{const [y,m]=t.split('-').map(Number),offset=p==='lastmonth'?-1:0;from=new Date(Date.UTC(y,m-1+offset,1)).toISOString().slice(0,10);to=new Date(Date.UTC(y,m+offset,0)).toISOString().slice(0,10);}
+ monteEl('monteFrom').value=from;monteEl('monteTo').value=to;
+}
+function monteLine(label,value){const row=monteNode('div',undefined,'monte-line');row.append(monteNode('span',label),monteNode('strong',value));return row;}
+function monteMetric(label,value){const e=monteNode('div',undefined,'monte-metric');e.append(monteNode('span',label),monteNode('strong',value));return e;}
+function monteRender(data){
+ const output=monteEl('monteResult');output.replaceChildren();
+ if(!data||data.test!==true||!Array.isArray(data.people))throw Error('Risposta non valida.');
+ data.people.forEach(p=>{
+ const t=p.total,card=monteNode('article',undefined,'monte-card'),metrics=monteNode('div',undefined,'monte-grid');
+ card.append(monteNode('h3',p.name),monteNode('p',p.current?'Monte ore attuale: '+monteHours(p.current.minutes)+' / settimana dal '+monteDate(p.current.from):'Monte ore non ancora configurato.','monte-note'));
+ metrics.append(monteMetric('Ore previste',monteHours(t.expected)),monteMetric('Ore effettuate e approvate',monteHours(t.actual)),monteMetric('Ore in attesa',monteHours(t.pending)),monteMetric('Saldo netto del periodo',monteSigned(t.net)));card.append(metrics);
+ if(t.complete&&t.expected!==null&&(t.expected||t.actual)){
+  const track=monteNode('div',undefined,'monte-progress'),base=Math.max(t.expected,t.actual),a=monteNode('span'),b=monteNode('span');a.style.background='#39845c';b.style.background='#d49b30';a.style.width=(Math.min(t.actual,t.expected)/base*100)+'%';b.style.width=(Math.max(0,t.actual-t.expected)/base*100)+'%';track.append(a,b);track.setAttribute('role','img');track.setAttribute('aria-label','Ore effettuate rispetto alle previste');card.append(track);
+ }
+ card.append(monteLine('Ore mancanti (somma delle settimane)',monteHours(t.missing)),monteLine('Ore eccedenti (somma delle settimane)',monteHours(t.extra)),monteLine('Accompagnamenti approvati, esclusi',monteHours(t.accomp)),monteLine('Accompagnamenti in attesa, esclusi',monteHours(t.pendingAccomp)));
+ if(t.unknownDays||t.invalid)card.append(monteNode('p',(t.unknownDays?'Giorni senza monte ore configurato: '+t.unknownDays+'. ':'')+(t.invalid?'Prestazioni da verificare: '+t.invalid+'. ':'' )+'Il confronto completo non è disponibile.','monte-note'));
+ const weeks=monteNode('details',undefined,'monte-weeks');weeks.open=true;weeks.append(monteNode('summary','Dettaglio settimane'));
+ p.weeks.forEach(w=>{const e=monteNode('div',undefined,'monte-week');e.append(monteNode('h4',monteDate(w.from)+' – '+monteDate(w.to)),monteLine('Previste',monteHours(w.expected)),monteLine('Effettuate',monteHours(w.actual)),monteLine('In attesa',monteHours(w.pending)),monteLine('Mancanti',monteHours(w.missing)),monteLine('Eccedenti',monteHours(w.extra)));weeks.append(e);});card.append(weeks);
+ const history=monteNode('details',undefined,'monte-history');history.append(monteNode('summary','Storico variazioni del monte ore'));
+ if(!p.history.length)history.append(monteNode('p','Nessuna decorrenza registrata.','monte-note'));
+ p.history.forEach(h=>history.append(monteLine(monteDate(h.from)+' · '+(h.from>p.today?'Futuro':p.current&&h.from===p.current.from?'In vigore':'Precedente'),monteHours(h.minutes)+' / settimana')));
+ card.append(history,monteNode('p','Settimane da lunedì a domenica. Obiettivi proporzionati ai giorni selezionati, anche per periodi parziali. Prestazioni effettuate fino al '+monteDate(p.today)+'. Le ore mancanti ed eccedenti non si riportano.','monte-note'));output.append(card);
+ });
+}
+function monteInvalidate(){monteEl('montePanel').dataset.seq=String(Number(monteEl('montePanel').dataset.seq||0)+1);monteEl('monteRefresh').disabled=false;monteEl('monteResult').replaceChildren();monteEl('monteStatus').textContent='Premi Aggiorna monte ore.';}
+function monteLoad(){
+ const panel=monteEl('montePanel');
+ if(!monteEl('monteFrom').value||!monteEl('monteTo').value)montePresetApply();
+ monteInvalidate();const seq=panel.dataset.seq,from=monteEl('monteFrom').value,to=monteEl('monteTo').value;
+ if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){monteEl('monteStatus').textContent='Seleziona un intervallo valido, al massimo 367 giorni.';return;}
+ const status=monteEl('monteStatus');monteEl('monteRefresh').disabled=true;status.textContent='Caricamento…';
+ const service=google.script.run.withSuccessHandler(r=>{if(panel.dataset.seq!==seq)return;monteEl('monteRefresh').disabled=false;try{if(r.from!==from||r.to!==to)throw Error('Periodo errato');monteRender(r);status.textContent='Monte ore aggiornato.';}catch(e){monteEl('monteResult').replaceChildren();status.textContent='Monte ore non disponibile.';}}).withFailureHandler(e=>{if(panel.dataset.seq!==seq)return;monteEl('monteRefresh').disabled=false;status.textContent='Monte ore non disponibile. Riprova.';});
+ service.monteOreMariannaTest(monteEl('montePerson').value,from,to);
+}
+function monteInit(){
+ montePresetApply();
+ monteEl('monteRefresh').addEventListener('click',monteLoad);
+ monteEl('montePreset').addEventListener('change',()=>{montePresetApply();monteLoad();});
+ ['monteFrom','monteTo'].forEach(id=>monteEl(id).addEventListener('change',()=>{monteEl('montePreset').value='custom';monteInvalidate();}));
+ const person=monteEl('montePerson');if(person)person.addEventListener('change',monteLoad);
+}
+
+monteInit();
 
 </script>
 </body></html>
