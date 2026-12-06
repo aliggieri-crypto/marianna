@@ -377,7 +377,7 @@ function monteOreMariannaTest(person,from,to){return chiamaMonteOreMariannaPonte
 
 function chiamaPressioneMariannaPonteTest_(action,data){
   const email=verificaIdentitaPonte_();
-  if(!['pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','auditLeggiTest'].includes(action))throw Error('Operazione non consentita.');
+  if(!['pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','auditLeggiTest','homeMariannaTest'].includes(action))throw Error('Operazione non consentita.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('BRIDGE_URL')||'').trim();
   const key=String(props.getProperty('BRIDGE_SECRET')||'');
@@ -465,3 +465,5 @@ function inviaReportMariannaTest(kind,person,recipient,filename,base64,ticket,dr
 function verificaAutorizzazioneEmailMariannaTest(){verificaIdentitaPonte_();return {test:true,mailAvailable:MailApp.getRemainingDailyQuota()>0};}
 
 function auditMariannaTest(from,to){return chiamaPressioneMariannaPonteTest_('auditLeggiTest',{from,to});}
+
+function homeMariannaTest(){return chiamaPressioneMariannaPonteTest_('homeMariannaTest',{});}
