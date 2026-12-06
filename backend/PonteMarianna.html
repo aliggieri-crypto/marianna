@@ -274,7 +274,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 @media(max-width:600px){.simple-grid{grid-template-columns:minmax(0,1fr)}.simple-card{padding:16px}.simple-totals dt{font-size:15px}.simple-totals dd{font-size:17px}}
 body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 
-[hidden]{display:none!important}.simple-card .monte-line{gap:12px}.simple-card .monte-line strong{text-align:right}.simple-card .budget-track{margin:8px 0}.simple-card .budget-fill{min-height:12px}.simple-remain{background:#eaf4e9;border-radius:12px;padding:14px;text-align:center;margin:12px 0}.simple-remain .simple-number{display:block;color:#32643b}.simple-money.caution .simple-remain{background:#fff1cd}.simple-money.caution .simple-remain .simple-number{color:#80550a}.simple-money.over .simple-remain{background:#fbe8e8}.simple-money.over .simple-remain .simple-number{color:#a82b36}.simple-remain p:empty{display:none}.simple-person-group{margin:18px 0;scroll-margin-top:85px}.simple-person-title{background:#8e1f2f;color:white;border-radius:10px;padding:12px}.simple-person-group .simple-card{margin:10px 0}.simple-person-group .simple-card h3{font-size:18px}.simple-person-group button,.simple-review-card button,.simple-pay-source button{min-height:48px;width:100%;margin-top:8px}.simple-pay-source select{width:100%;min-height:48px;margin:6px 0}.simple-person-group [tabindex],#simpleReviewHeading,#simplePayHeading{scroll-margin-top:85px}.simple-card .monte-line strong{white-space:normal}</style>
+[hidden]{display:none!important}.simple-card .monte-line{gap:12px}.simple-card .monte-line strong{text-align:right}.simple-card .budget-track{margin:8px 0}.simple-card .budget-fill{min-height:12px}.simple-remain{background:#eaf4e9;border-radius:12px;padding:14px;text-align:center;margin:12px 0}.simple-remain .simple-number{display:block;color:#32643b}.simple-money.caution .simple-remain{background:#fff1cd}.simple-money.caution .simple-remain .simple-number{color:#80550a}.simple-money.over .simple-remain{background:#fbe8e8}.simple-money.over .simple-remain .simple-number{color:#a82b36}.simple-remain p:empty{display:none}.simple-person-group{margin:18px 0;scroll-margin-top:85px}.simple-person-title{background:#8e1f2f;color:white;border-radius:10px;padding:12px}.simple-person-group .simple-card{margin:10px 0}.simple-person-group .simple-card h3{font-size:18px}.simple-person-group button,.simple-review-card button,.simple-pay-source button{min-height:48px;width:100%;margin-top:8px}.simple-pay-source select{width:100%;min-height:48px;margin:6px 0}.simple-person-group [tabindex],#simpleReviewHeading,#simplePayHeading{scroll-margin-top:85px}.simple-card .monte-line strong{white-space:normal}.simple-pick{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.simple-pick button{flex:1;min-width:110px;min-height:50px;font-weight:bold}.simple-pick button[aria-pressed=true]{background:#8e1f2f;color:white}.simple-card .monte-line strong{white-space:normal}</style>
 </head>
 <body data-preview="auto">
 <header class="app-header">
@@ -342,17 +342,17 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
   </form>
  </section>
  <section class="expense-form" id="manualShiftSection" aria-labelledby="manualShiftTitle" hidden>
-<h2 id="manualShiftTitle" style="margin-top:0">Aggiungi le ore</h2>
+<h2 id="manualShiftTitle" style="margin-top:0">Chi è stata con te?</h2><div id="manualPickPerson" class="simple-pick"><button type="button" data-pick-person="sara" disabled>Sara</button><button type="button" data-pick-person="sonia" disabled>Sonia</button></div><div id="manualPickKind" hidden><h3>Che cosa ha fatto?</h3><div class="simple-pick"><button type="button" data-pick-kind="hours">Assistenza o pulizie</button><button type="button" data-pick-kind="accomp">Accompagnamento</button></div></div><button type="button" id="manualPickBack" hidden>Cambia scelta</button>
 <p class="expense-help">Scrivi chi ha lavorato, il giorno, gli orari e il lavoro fatto. Dopo aver salvato, vai in Controlla Sara e Sonia.</p>
-<form id="manualShiftForm">
+<form id="manualShiftForm" hidden>
 <fieldset id="manualShiftFields" style="border:0;padding:0;margin:0;min-width:0">
 <div class="expense-grid">
-<label>Chi ha lavorato?<select id="manualShiftPerson" required><option value="">Caricamento…</option></select></label>
+<label hidden>Chi ha lavorato?<select id="manualShiftPerson" required><option value="">Caricamento…</option></select></label>
 <label>In quale giorno?<input id="manualShiftDate" type="date" min="2020-01-01" max="2100-12-31" required></label>
 <label><span id="manualShiftStartText">Ingresso</span><input id="manualShiftStart" type="time" required></label>
 <label><span id="manualShiftEndText">Uscita</span><input id="manualShiftEnd" type="time" required></label>
 <p id="manualShiftTimeHelp" class="expense-help wide" style="grid-column:1/-1;margin:0" hidden>Gli orari sono richiesti esclusivamente per la verifica delle prestazioni e non influiscono sul compenso forfettario.</p>
-<label>Che lavoro ha fatto?<select id="manualShiftActivity" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
+<label id="manualActivityLabel">Che cosa ha fatto?<select id="manualShiftActivity" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
 <label id="manualShiftMezzoLabel" hidden>Mezzo di trasporto<select id="manualShiftMezzo" disabled><option value="">Seleziona</option><option>Treno</option><option>Autobus</option><option>Automobile</option></select></label>
 <label id="manualShiftTicketLabel" hidden><span id="manualShiftTicketText">Rimborso (€)</span><input id="manualShiftTicket" type="text" inputmode="decimal" placeholder="Anche 0" maxlength="10" disabled></label>
 <div id="manualShiftForfaitLabel" hidden style="display:none"><span id="manualShiftForfaitText"></span></div>
@@ -604,6 +604,7 @@ function renderBudgetPersonale(data){
  output.append(history,simpleButton('Segna una spesa',()=>changeTab('newexpense'),'simple-primary'));
 }
 function changeTab(next,options){
+ if(simplePayBusy||simpleReviewBusy||manualShiftSaving)return;
  const allowed=['home','review','newwork','newexpense','budget','pressione']; if(next==='pagamenti'||next==='monte')next='review';
  if(!allowed.includes(next))return;
  tab=next;requestSequence++;simpleSeq++;paymentRequest=null;$('#simpleFeedback').hidden=true;
@@ -1019,13 +1020,19 @@ function periodoMeseCorrenteRoma(now){
  const last=String(new Date(Date.UTC(Number(year),Number(month),0)).getUTCDate()).padStart(2,'0');
  return {from:year+'-'+month+'-01',to:year+'-'+month+'-'+last,today:year+'-'+month+'-'+day};
 }
-let manualShiftPeople=[],manualShiftLoaded=false,manualShiftLoading=false,manualShiftSaving=false,manualShiftPending=null;
+let manualShiftPeople=[],manualShiftLoaded=false,manualShiftLoading=false,manualShiftSaving=false,manualShiftPending=null,manualPickedKind='';
 function manualShiftStatus(message){$('#manualShiftStatus').textContent=message;}
 function manualShiftDay(){
  const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
  return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
 }
 function manualShiftUpdate(){
+ const picked=$('#manualShiftPerson').value,show=!!picked&&!!manualPickedKind;
+ $('#manualPickKind').hidden=!picked||show;$('#manualPickBack').hidden=!picked;$('#manualShiftForm').hidden=!show;
+ document.querySelectorAll('[data-pick-person]').forEach(b=>{b.disabled=manualShiftSaving||!!manualShiftPending||!manualShiftLoaded||!manualShiftPeople.some(p=>p.id===b.dataset.pickPerson);b.setAttribute('aria-pressed',String(picked===b.dataset.pickPerson));});
+ $('#manualPickBack').disabled=manualShiftSaving||!!manualShiftPending;
+ $('#manualActivityLabel').hidden=manualPickedKind==='accomp';
+ const opt=[...$('#manualShiftActivity').options].find(o=>o.value==='Accompagnamento');if(opt)opt.disabled=manualPickedKind==='hours';
  const accomp=$('#manualShiftActivity').value==='Accompagnamento';
  $('#manualShiftStartText').textContent=accomp?'Inizio accompagnamento':'Ingresso';
  $('#manualShiftEndText').textContent=accomp?'Fine accompagnamento':'Uscita';
@@ -1046,7 +1053,7 @@ function manualShiftUpdate(){
  const label=$('#manualShiftForfaitLabel');
  label.hidden=!accomp;label.style.display=accomp?'block':'none';
  $('#manualShiftForfaitText').textContent=accomp?(person&&person.forfaitCents>0?'Costo fisso: '+eur(person.forfaitCents)+' più il rimborso del viaggio. Il costo non cambia con le ore.':'Forfait non configurato: chiedi all’amministratore.'):'';
- $('#manualShiftSubmit').disabled=manualShiftSaving||!manualShiftLoaded||!person||(accomp&&person.forfaitCents<=0);
+ $('#manualShiftSubmit').textContent=accomp?'Salva l’accompagnamento':'Salva le ore';$('#manualShiftSubmit').disabled=manualShiftSaving||!manualShiftLoaded||!person||!show||(accomp&&person.forfaitCents<=0);
 }
 function manualShiftLoad(){
  if(manualShiftLoaded||manualShiftLoading)return;
@@ -1141,13 +1148,16 @@ async function manualShiftSave(event){
     showShiftConflictPage(r.message||'Esiste già una prestazione in questo intervallo. Nessuna nuova registrazione.');return;
    }
    if(r.id!==id||typeof r.duplicate!=='boolean'){failed('Esito non valido');return;}
-   manualShiftPending=null;form.reset();$('#manualShiftDate').value=manualShiftDay();if(tab==='newwork')simpleFeedback_('Hai salvato. Vai in Controlla Sara e Sonia per approvare.');
+   manualShiftPending=null;form.reset();manualPickedKind='';$('#manualShiftDate').value=manualShiftDay();if(tab==='newwork')simpleFeedback_('Hai salvato. Vai in Controlla Sara e Sonia per approvare.');
    release();manualShiftStatus(r.duplicate?'Era già salvato. Non è stato aggiunto due volte.':'Hai salvato. Ora è da approvare.');
    if(tab==='home'||tab==='review')simpleLoad();
   }).withFailureHandler(failed).registraPrestazioneMariannaTest(id,person,date,start,end,activity,payload.ticketCents,payload.withForfait,notes,mezzo);
  }catch(e){failed(e);}
 }
 $('#manualShiftDate').value=manualShiftDay();
+document.querySelectorAll('[data-pick-person]').forEach(b=>b.addEventListener('click',()=>{if(manualShiftSaving||manualShiftPending)return;$('#manualShiftPerson').value=b.dataset.pickPerson;manualPickedKind='';$('#manualShiftActivity').value='';manualShiftUpdate();}));
+document.querySelectorAll('[data-pick-kind]').forEach(b=>b.addEventListener('click',()=>{if(manualShiftSaving||manualShiftPending||!$('#manualShiftPerson').value)return;manualPickedKind=b.dataset.pickKind;$('#manualShiftActivity').value=manualPickedKind==='accomp'?'Accompagnamento':'';manualShiftUpdate();}));
+$('#manualPickBack').addEventListener('click',()=>{if(manualShiftSaving||manualShiftPending)return;manualPickedKind='';$('#manualShiftPerson').value='';$('#manualShiftActivity').value='';manualShiftUpdate();});
 $('#manualShiftForm').addEventListener('submit',manualShiftSave);
 $('#manualShiftForm').addEventListener('input',manualShiftUpdate);
 $('#manualShiftForm').addEventListener('change',manualShiftUpdate);
@@ -1529,7 +1539,7 @@ function simpleRenderHome(r){
  const target=$('#homePeople');r.people.forEach(p=>{const card=simpleNode('article',undefined,'simple-card');card.append(simpleNode('h3',p.name),simpleNode('strong',p.available?(p.blocked?'Almeno ':'')+eur(p.cents):'Da controllare','simple-number'),simpleNode('p',!p.available||p.blocked?'Chiedi aiuto prima di pagare.':p.cents?'Questi lavori sono già approvati.':'Non ci sono lavori approvati da pagare fino a oggi.'));card.append(simpleButton('Vedi i pagamenti di '+p.name,()=>changeTab('pagamenti',{person:p.person}),'simple-primary'));target.append(card);});
  if(r.futurePending||r.futureApproved) simpleText('simpleHomeStatus','Dati aggiornati. Ci sono anche ore registrate per giorni futuri.');
 }
-let simpleReviewFilter=null,simplePayFocusId=null,simplePayBusy=false;
+let simpleReviewFilter=null,simplePayFocusId=null,simplePayBusy=false,simplePayNeedsRefresh=false;
 const simplePayRequests=new Map();
 function simpleJump(id){const el=document.getElementById(id);if(el){el.scrollIntoView({block:'start',behavior:'smooth'});el.focus({preventScroll:true});}}
 function simplePendingOpen(person,accomp){
@@ -1555,7 +1565,7 @@ function simpleLoadHours(seq,snapshot){
      if(t.missing>0)card.append(monteLine('Ore non fatte nelle settimane finite',monteHours(t.missing)));
      if(t.extra>0)card.append(simpleNode('p','Attenzione: hai superato le ore previste in una o più settimane di '+monteHours(t.extra)+'.','simple-warning'));
     }else card.append(simpleNode('p','Non riesco a confrontare le ore. Chiedi aiuto.','simple-warning'));
-    if(counts.hourPending>0)card.append(simpleButton('Ore da approvare: '+monteHours(t.pending)+(t.pending===0?' (mesi passati)':''),()=>simplePendingOpen(person,false),'simple-primary'));
+    if(counts.hourPending>0)card.append(simpleButton(t.pending>0?'Ore da approvare: '+monteHours(t.pending):'Ore dei mesi passati da approvare',()=>simplePendingOpen(person,false),'simple-primary'));
     else card.append(monteLine('Ore da approvare',monteHours(t.pending)));
     const acc=simpleNode('article',undefined,'simple-card');acc.append(simpleNode('h3','Accompagnamenti'),monteLine('Accompagnamenti fatti',counts.accomp));
     if(counts.accompPending>0)acc.append(simpleButton('Da approvare: '+counts.accompPending,()=>simplePendingOpen(person,true),'simple-primary'));
@@ -1590,7 +1600,7 @@ function simpleRenderReview(r,message){
 }
 function simpleLoadPayments(seq,snapshot){
  const area=$('#simplePayArea'),out=$('#simplePayList'),status=$('#simplePayStatus');out.replaceChildren();
- area.hidden=false;status.textContent='Carico i soldi da pagare…';
+ area.hidden=false;simplePayNeedsRefresh=true;status.textContent='Carico i soldi da pagare…';
  const from=snapshot.from,to=snapshot.to;
  const read=person=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).anteprimaPagamentoMariannaPonteTest(person,from,to));
  Promise.all(['sara','sonia'].map(read)).then(results=>{
@@ -1616,7 +1626,7 @@ function simpleLoadPayments(seq,snapshot){
    if(r.items.length>1&&r.items.length<=40){const all=simpleNode('article',undefined,'simple-card');all.append(simpleNode('h3','Paga tutto insieme'),monteLine('Totale',eur(r.totalCents)));simplePayControls(all,r,r.items,name,seq,'Ho pagato tutto a '+name);group.append(all);}
    out.append(group);
   });
-  area.hidden=visible===0;const focus=simplePayFocusId;simplePayFocusId=null;if(focus){const id='simple-pay-item-'+focus;if(document.getElementById(id))simpleJump(id);else if(!area.hidden)simpleJump('simplePayHeading');}
+  simplePayNeedsRefresh=false;area.hidden=visible===0;const focus=simplePayFocusId;simplePayFocusId=null;if(focus){const id='simple-pay-item-'+focus;if(document.getElementById(id))simpleJump(id);else if(!area.hidden)simpleJump('simplePayHeading');}
  }).catch(()=>{if(seq===simpleSeq&&tab==='review'){out.replaceChildren();status.textContent='Non riesco a leggere i pagamenti. Premi Aggiorna.';area.hidden=false;}});
 }
 function simplePayControls(card,r,items,name,seq,label){
@@ -1624,7 +1634,7 @@ function simplePayControls(card,r,items,name,seq,label){
  const open=simpleButton(label,()=>{if(simplePayBusy||simpleReviewBusy)return;panel.hidden=false;open.hidden=true;},'simple-primary');card.append(open,panel);
  const select=simpleNode('select');select.setAttribute('aria-label','Come hai pagato '+name+'?');select.append(new Option('Scegli come hai pagato',''),new Option('Con Poste','Poste'),new Option('In contanti','Contanti'));
  const confirm=simpleButton('Conferma pagamento di '+eur(total),async()=>{
-  if(simplePayBusy||simpleReviewBusy||seq!==simpleSeq||tab!=='review'||!['Poste','Contanti'].includes(select.value))return;
+  if(simplePayBusy||simpleReviewBusy||simplePayNeedsRefresh||seq!==simpleSeq||tab!=='review'||!['Poste','Contanti'].includes(select.value))return;
   simplePayBusy=true;confirm.disabled=true;cancel.disabled=true;select.disabled=true;
   const source=select.value,status=$('#simplePayStatus'),key=JSON.stringify([r.person,r.from,r.to,ids.slice().sort(),total,source]);
   const release=()=>{simplePayBusy=false;confirm.disabled=false;cancel.disabled=false;select.disabled=false;};
@@ -1634,11 +1644,11 @@ function simplePayControls(card,r,items,name,seq,label){
   if(!simplePayRequests.has(key))simplePayRequests.set(key,'mpay-'+crypto.randomUUID());
   const requestId=simplePayRequests.get(key);status.textContent='Registro il pagamento…';
   google.script.run.withSuccessHandler(result=>{
-   release();if(!result||result.test!==true||result.paymentId!==requestId||result.totalCents!==total||result.count!==ids.length||result.source!==source){if(tab==='review'&&seq===simpleSeq)status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';return;}
+   release();if(!result||result.test!==true||result.paymentId!==requestId||result.totalCents!==total||result.count!==ids.length||result.source!==source){simplePayNeedsRefresh=true;confirm.disabled=true;if(tab==='review'&&seq===simpleSeq)status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';return;}
    simplePayRequests.delete(key);if(tab!=='review'||seq!==simpleSeq)return;simpleFeedback_('Hai registrato '+eur(total)+' pagati a '+name+'.');simpleLoad();
-  }).withFailureHandler(()=>{release();if(tab==='review'&&seq===simpleSeq){status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';confirm.disabled=true;}}).confermaPagamentoMariannaPonteTest(requestId,r.person,r.from,r.to,ids,total,source);
+  }).withFailureHandler(()=>{release();simplePayNeedsRefresh=true;if(tab==='review'&&seq===simpleSeq){status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';confirm.disabled=true;}}).confermaPagamentoMariannaPonteTest(requestId,r.person,r.from,r.to,ids,total,source);
  },'simple-approve');confirm.disabled=true;
- select.addEventListener('change',()=>{confirm.disabled=!select.value||simplePayBusy;});
+ select.addEventListener('change',()=>{confirm.disabled=!select.value||simplePayBusy||simplePayNeedsRefresh;});
  const cancel=simpleButton('Annulla',()=>{if(simplePayBusy)return;panel.hidden=true;open.hidden=false;select.value='';confirm.disabled=true;},'simple-defer');
  panel.append(simpleNode('p','Come hai pagato '+name+'?'),select,confirm,cancel,simpleNode('p','Registra solo dopo aver dato i soldi. Il portale non fa bonifici.','simple-small'));
 }
