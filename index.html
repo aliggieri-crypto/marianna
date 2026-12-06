@@ -40,6 +40,7 @@ input:focus,select:focus{outline-color:#dfa739}
 .status{background:#fff4d6;border-color:#efdca5;color:#684718}
 button:focus-visible,a:focus-visible{outline:3px solid #dfa739;outline-offset:3px}
 footer{color:#786a67}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -55,6 +56,9 @@ footer{color:#786a67}
 <label>Ingresso<input type="time" name="ingresso" required></label>
 <label>Uscita<input type="time" name="uscita" required></label>
 <label>Attività<select name="attivita" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
+<label id="workMezzoLabel" hidden>Mezzo di trasporto<select id="workMezzo" name="mezzo" disabled><option value="">Seleziona</option><option>Treno</option><option>Autobus</option><option>Automobile</option></select></label>
+<label id="workRefundLabel" hidden><span id="workRefundText">Rimborso biglietti (€)</span><input id="workRefund" name="rimborso" type="text" inputmode="decimal" placeholder="Anche 0" maxlength="10" disabled></label>
+<p id="workForfaitNote" class="mini" hidden>Il compenso per l’accompagnamento è il forfait configurato più il rimborso. Gli orari servono solo per registrazione e verifica.</p>
 <label>Codice personale<input id="workerCode" type="password" name="codice" autocomplete="off" minlength="4" maxlength="200" required placeholder="Il tuo codice personale" disabled></label>
 </div><label style="margin-top:14px">Note facoltative<input name="note" maxlength="160" placeholder="Eventuali osservazioni"></label>
 <button class="primary wide muted-button" id="submitWork" type="submit" disabled aria-disabled="true">Invia prestazione · non ancora attivo</button>
@@ -88,6 +92,21 @@ const form=document.getElementById("workForm");
 const button=document.getElementById("submitWork");
 const code=document.getElementById("workerCode");
 const help=document.getElementById("workHelp");
+const activity=form.elements.attivita,mezzo=document.getElementById("workMezzo"),refund=document.getElementById("workRefund");
+function updateTransport(){
+ const accomp=activity.value==="Accompagnamento";
+ document.getElementById("workMezzoLabel").hidden=!accomp;
+ mezzo.disabled=!accomp;mezzo.required=accomp;
+ if(!accomp){mezzo.value="";refund.value="";}
+ const show=accomp&&["Treno","Autobus","Automobile"].includes(mezzo.value);
+ document.getElementById("workRefundLabel").hidden=!show;
+ refund.disabled=!show;refund.required=show;
+ document.getElementById("workRefundText").textContent=mezzo.value==="Automobile"?"Rimborso benzina (€)":"Rimborso biglietti (€)";
+ document.getElementById("workForfaitNote").hidden=!accomp;
+ if(!show)refund.value="";
+}
+activity.addEventListener("change",updateTransport);mezzo.addEventListener("change",()=>{refund.value="";updateTransport();});updateTransport();
+
 if(!trusted){help.textContent="Il servizio di registrazione non è ancora attivo. Non inserire dati reali.";return;}
 form.action=endpoint;
 button.disabled=false;
@@ -102,6 +121,11 @@ form.addEventListener("submit",function(event){
  const toMin=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
  if(!begin||!end||toMin(end)<=toMin(begin)){
   event.preventDefault();alert("L’ora di uscita deve essere successiva all’ingresso.");return;
+ }
+ if(activity.value==="Accompagnamento"){
+ const raw=refund.value.trim().replace(",",".");
+ if(!["Treno","Autobus","Automobile"].includes(mezzo.value)||!/^\d{1,4}(?:\.\d{1,2})?$/.test(raw)||Number(raw)>1000){
+ event.preventDefault();alert("Inserisci il rimborso, anche 0, e seleziona il mezzo.");return;}
  }
  if(!confirm("Confermi la registrazione di questa prestazione?"))event.preventDefault();
 });
