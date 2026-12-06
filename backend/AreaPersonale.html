@@ -99,7 +99,7 @@ body[data-preview=phone] header.app-header{padding:10px}
 <div id="summaryOverview"><p class="muted">Importi relativi alle prestazioni svolte nel periodo selezionato.</p>
 <div class="grid"><div class="money">Già saldato<strong id="paid"></strong></div><div class="money">Approvato da saldare<strong id="due"></strong></div><div class="money">In attesa<strong id="pending"></strong></div><div class="money">Prestazioni<strong id="count"></strong></div></div>
 <p id="anomalies" class="warn"></p></div>
-<div id="reportView" hidden><p>Scarica il riepilogo delle tue prestazioni nel periodo selezionato, con compensi, rimborsi e stato dei pagamenti.</p><button type="button" class="wide" id="pdf">Scarica il mio report PDF</button><p id="pdfStatus" class="status" role="status"></p></div><div id="shiftsView" hidden><h2>Le mie prestazioni</h2>
+<div id="reportView" hidden><p>Scarica il riepilogo delle tue prestazioni nel periodo selezionato, con compensi, rimborsi e stato dei pagamenti.</p><button type="button" class="wide" id="pdf">Prepara il mio report PDF</button><p id="pdfStatus" class="status" role="status"></p><div id="staffPdfActions" hidden><button type="button" class="wide" id="staffPdfDownload">Scarica PDF</button><button type="button" class="wide" id="staffPdfEmail">Invia per email</button><button type="button" class="wide" id="staffPdfWa">Condividi su WhatsApp</button><button type="button" class="wide" id="staffPdfCopy">Copia riepilogo</button><p id="staffPdfRecipient"></p></div></div><div id="shiftsView" hidden><h2>Le mie prestazioni</h2>
 <label>Visualizza<select id="filter"><option value="all">Tutte</option><option value="pending">In attesa o da verificare</option><option value="approved">Approvate</option><option value="paid">Saldate</option><option value="due">Approvate da saldare</option><option value="rejected">Rifiutate</option></select></label><div id="rows"></div></div>
 <div id="paymentsView" hidden><p class="muted">Storico per data di pagamento, che può differire dalla data della prestazione.</p><label>Fonte del pagamento<select id="paymentSource"><option value="all">Tutte le fonti</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option><option value="Non specificato">Non specificato</option></select></label><div class="money" style="margin-top:12px">Ricevuti nella selezione<strong id="paymentTotal"></strong></div><div id="paymentBreakdown" class="payment-summary"></div><div id="payments"></div></div></div></section>
 <section id="montePanel" class="card" hidden aria-labelledby="monteTitle">
@@ -131,7 +131,7 @@ const dateIt=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().join('/'):S
 const duration=m=>Number.isSafeInteger(m)?Math.floor(m/60)+' h '+(m%60)+' min':'Non disponibile';
 const errText=e=>String(e&&e.message?e.message:e||'Servizio non disponibile.');
 function setGate(title,message){if($('conflictPage').open)$('conflictPage').close();$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('previewLabel').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
-function secureFailure(e){const msg=errText(e);if(/collegamento non valido|accesso revocato|accesso non autorizzato/i.test(msg)){token='';sequence++;monteInvalidate();summary=null;$('rows').replaceChildren();$('payments').replaceChildren();$('summaryData').hidden=true;setGate('Collegamento non valido','Chiedi all’amministratore un nuovo collegamento personale.');return true;}return false;}
+function secureFailure(e){const msg=errText(e);if(/collegamento non valido|accesso revocato|accesso non autorizzato/i.test(msg)){token='';staffPdfReset();sequence++;monteInvalidate();summary=null;$('rows').replaceChildren();$('payments').replaceChildren();$('summaryData').hidden=true;setGate('Collegamento non valido','Chiedi all’amministratore un nuovo collegamento personale.');return true;}return false;}
 function today(){const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');}
 function init(location){
  const hash=String(location&&location.hash||'').replace(/^#/,'');
@@ -291,7 +291,7 @@ function renderSummary(r){
  $('anomalies').textContent=r.totals.unquantified?'Prestazioni approvate con importo o pagamento da verificare: '+r.totals.unquantified:'';
  renderPayments();renderRows();$('summaryData').hidden=false;
 }
-function invalidate(){sequence++;summary=null;$('pdfStatus').textContent='';$('summaryData').hidden=true;$('refresh').disabled=false;$('summaryStatus').textContent='Premi Aggiorna riepilogo.';}
+function invalidate(){staffPdfReset();sequence++;summary=null;$('pdfStatus').textContent='';$('summaryData').hidden=true;$('refresh').disabled=false;$('summaryStatus').textContent='Premi Aggiorna riepilogo.';}
 function refresh(){
  if(!token)return;const from=$('from').value,to=$('to').value;invalidate();const seq=sequence;
  if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){$('summaryStatus').textContent='Seleziona un periodo valido, di massimo un anno.';return;}
@@ -302,14 +302,14 @@ function refresh(){
  }).withFailureHandler(e=>{if(seq!==sequence)return;$('refresh').disabled=false;if(!secureFailure(e))$('summaryStatus').textContent='Riepilogo non disponibile. Riprova.';}).riepilogoPersonaleTest(token,from,to);
 }
 $('pdf').addEventListener('click',()=>{
- if(!token||!summary||pdfBusy)return;const from=summary.from,to=summary.to,seq=sequence;
+ if(!token||!summary||pdfBusy)return;staffPdfReset();const from=summary.from,to=summary.to,seq=sequence;
  pdfBusy=true;$('pdf').disabled=true;$('pdfStatus').textContent='Preparazione del PDF…';
  const release=()=>{pdfBusy=false;$('pdf').disabled=false;};
  google.script.run.withSuccessHandler(r=>{release();if(seq!==sequence)return;try{
  const expected='Prestazioni_'+person+'_'+from+'_'+to+'_TEST.pdf';
  if(!r||r.test!==true||r.person!==person.toLowerCase()||r.filename!==expected||r.mimeType!=='application/pdf'||typeof r.base64!=='string'||!r.base64.startsWith('JVBERi0')||r.base64.length>10666668)throw Error('PDF non valido');
  const raw=atob(r.base64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
- const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download=r.filename;a.target='_blank';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);$('pdfStatus').textContent='Download richiesto.';
+ staffPdfFile=new File([bytes],r.filename,{type:'application/pdf'});staffPdfData=r;staffPdfSequence=seq;$('staffPdfActions').hidden=false;$('staffPdfEmail').disabled=!(r.mailTicket&&r.recipient&&r.recipient.email);$('staffPdfCopy').disabled=!(r.message&&typeof r.message.body==='string');$('staffPdfRecipient').textContent='Destinatario email autorizzato: '+(r.recipient&&r.recipient.email||'non configurato');$('pdfStatus').textContent='PDF pronto.';
  }catch(e){$('pdfStatus').textContent='PDF non disponibile. Riprova.';}}).withFailureHandler(e=>{release();if(seq!==sequence)return;if(!secureFailure(e))$('pdfStatus').textContent='PDF non disponibile. Riprova.';}).pdfPersonaleTest(token,from,to);
 });
 $('refresh').addEventListener('click',refresh);$('from').addEventListener('change',invalidate);$('to').addEventListener('change',invalidate);$('filter').addEventListener('change',renderRows);$('paymentSource').addEventListener('change',renderPayments);
@@ -376,4 +376,27 @@ function monteInit(){
 
 monteInit();
 
+
+function sharePdfDownload_(file){const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=file.name;a.target='_blank';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+async function sharePdfWa_(file,phone,status){
+ if(!file)return;
+ try{if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Documento riservato – TEST'});status('Condivisione richiesta al dispositivo. Scegli WhatsApp e controlla il destinatario.');return;}}catch(e){if(e.name==='AbortError'){status('Condivisione annullata.');return;}}
+ sharePdfDownload_(file);window.open('https://wa.me/'+(phone||'')+'?text='+encodeURIComponent('Ti invio un documento riservato in allegato.'),'_blank','noopener,noreferrer');status('PDF scaricato. Allega il file manualmente su WhatsApp; se non si apre, apri WhatsApp dal dispositivo.');
+}
+async function sharePdfCopy_(text,status){try{await navigator.clipboard.writeText(text);status('Riepilogo copiato. Condividilo solo con destinatari autorizzati.');}catch(e){status('Copia non disponibile. Usa il PDF.');}}
+
+var staffPdfFile=null,staffPdfData=null,staffPdfSequence=-1;
+function staffPdfReset(){staffPdfFile=null;staffPdfData=null;staffPdfSequence=-1;$('staffPdfActions').hidden=true;}
+function staffPdfValid(){return !!(token&&staffPdfFile&&staffPdfData&&staffPdfSequence===sequence);}
+function staffPdfStatus(s){$('pdfStatus').textContent=s;}
+$('staffPdfDownload').addEventListener('click',()=>{if(staffPdfValid())sharePdfDownload_(staffPdfFile);});
+$('staffPdfWa').addEventListener('click',()=>{if(staffPdfValid())sharePdfWa_(staffPdfFile,'',staffPdfStatus);});
+$('staffPdfCopy').addEventListener('click',()=>{if(staffPdfValid()&&staffPdfData.message)sharePdfCopy_(staffPdfData.message.body,staffPdfStatus);});
+$('staffPdfEmail').addEventListener('click',()=>{
+ if(!staffPdfValid()||!staffPdfData.mailTicket||!staffPdfData.recipient||!staffPdfData.recipient.email)return;
+ const d=staffPdfData,recipient=d.recipient.email,seq=sequence;
+ if(!window.confirm('Inviare il tuo PDF TEST '+d.filename+' a '+recipient+'?'))return;
+ $('staffPdfEmail').disabled=true;staffPdfStatus('Invio email in corso…');
+ google.script.run.withSuccessHandler(r=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;staffPdfStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(e=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;if(!secureFailure(e))staffPdfStatus('Invio non confermato. Controlla la posta e chiedi all’amministratore prima di riprovare.');}).inviaReportPersonaleTest(token,recipient,d.filename,d.base64,d.mailTicket);
+});
 </script></body></html>
