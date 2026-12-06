@@ -178,7 +178,7 @@ function datiEconomiciTest(from, to) {
     .map(function(r) { return {
       id:String(r[0]),date:giornoEconomico_(r[2]),category:String(r[3]),
       description:String(r[4]),cents:centesimiLettura_(r[5]),note:String(r[7]||''),
-      source:String(r[8]||'Non specificato')
+      source:String(r[8]||'Non specificato'),actor:auditRecordTest_(r[6],r[1])
     }; }).filter(function(r) {return r.id && r.date >= from && r.date <= to;});
 
   // Solo lettura: i compensi confermati restano nel foglio Pagamenti.
@@ -196,16 +196,17 @@ function datiEconomiciTest(from, to) {
     const prev=paidByPerson.get(key)||{person:person,cents:0};
     prev.cents+=cents;paidByPerson.set(key,prev);
     paidCents+=cents;
-    payments.push({id:id,date:date,person:person,cents:cents,source:String(r[10]||'Non specificato')});
+    payments.push({id:id,date:date,person:person,cents:cents,source:String(r[10]||'Non specificato'),actor:auditRecordTest_(r[7],r[8]||r[1])});
   });
   payments.sort(function(a,b){return b.date.localeCompare(a.date);});
   const expenseCents=expenses.reduce(function(s,r){return s+r.cents;},0);
 
+  const incomeAudit=new Map(auditRigheTest_(book,'Audit',6).filter(r=>r[1]==='REGISTRA_ENTRATA_TEST').map(r=>[String(r[4]),r]));
   const income = leggiTabEconomica_(book, ECON_TEST.income, 7)
     .map(function(r) {return {
       id:String(r[0]),date:giornoEconomico_(r[1]),kind:String(r[2]),
       cents:centesimiLettura_(r[3]),period:String(r[4]||''),
-      arrearsCents:centesimiLettura_(r[5]),note:String(r[6]||'')
+      arrearsCents:centesimiLettura_(r[5]),note:String(r[6]||''),actor:auditRecordTest_((incomeAudit.get(String(r[0]))||[])[2],(incomeAudit.get(String(r[0]))||[])[0])
     };}).filter(function(r) {return r.id && r.date >= from && r.date <= to;});
 
   const balances = leggiTabEconomica_(book, ECON_TEST.balances, 5)
@@ -769,7 +770,7 @@ function datiLiquiditaTest(from,to){
   const book=ensureLiquiditaTest_();
   const transfers=leggiTabEconomica_(book,LIQ_TEST.transfer,7).map(function(r){
     return {id:String(r[0]),date:isoDate_(r[1]),from:String(r[2]),to:String(r[3]),
-      cents:centesimiLettura_(r[4]),note:String(r[6]||'')};
+      cents:centesimiLettura_(r[4]),note:String(r[6]||''),actor:auditRecordTest_(r[5],'')};
   }).filter(function(r){return r.date>=from&&r.date<=to;});
   const expenses=leggiTabEconomica_(book,LIQ_TEST.expense,9).map(function(r){
     return {date:isoDate_(r[2]),cents:centesimiLettura_(r[5]),
