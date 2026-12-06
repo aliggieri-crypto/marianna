@@ -184,8 +184,9 @@ body[data-preview=phone] #manualShiftSection .expense-grid{grid-template-columns
 <div class="expense-grid">
 <label>Persona incaricata<select id="manualShiftPerson" required><option value="">Caricamento…</option></select></label>
 <label>Data della prestazione<input id="manualShiftDate" type="date" min="2020-01-01" max="2100-12-31" required></label>
-<label>Ingresso<input id="manualShiftStart" type="time" required></label>
-<label>Uscita<input id="manualShiftEnd" type="time" required></label>
+<label><span id="manualShiftStartText">Ingresso</span><input id="manualShiftStart" type="time" required></label>
+<label><span id="manualShiftEndText">Uscita</span><input id="manualShiftEnd" type="time" required></label>
+<p id="manualShiftTimeHelp" class="expense-help wide" style="grid-column:1/-1;margin:0" hidden>Gli orari sono richiesti esclusivamente per la verifica delle prestazioni e non influiscono sul compenso forfettario.</p>
 <label>Attività<select id="manualShiftActivity" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
 <label id="manualShiftMezzoLabel" hidden>Mezzo di trasporto<select id="manualShiftMezzo" disabled><option value="">Seleziona</option><option>Treno</option><option>Autobus</option><option>Automobile</option></select></label>
 <label id="manualShiftTicketLabel" hidden><span id="manualShiftTicketText">Rimborso (€)</span><input id="manualShiftTicket" type="text" inputmode="decimal" placeholder="Anche 0" maxlength="10" disabled></label>
@@ -673,12 +674,16 @@ function manualShiftDay(){
  return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');
 }
 function manualShiftUpdate(){
+ const accomp=$('#manualShiftActivity').value==='Accompagnamento';
+ $('#manualShiftStartText').textContent=accomp?'Inizio accompagnamento':'Ingresso';
+ $('#manualShiftEndText').textContent=accomp?'Fine accompagnamento':'Uscita';
+ $('#manualShiftTimeHelp').hidden=!accomp;
  const a=$('#manualShiftStart').value,b=$('#manualShiftEnd').value;
  const mins=s=>{const p=s.split(':').map(Number);return p[0]*60+p[1];};
  const duration=a&&b?mins(b)-mins(a):0;
- $('#manualShiftDuration').textContent=a&&b?(duration>0?'Durata: '+Math.floor(duration/60)+' h '+(duration%60)+' min':'L’uscita deve essere successiva all’ingresso.'):'';
+ $('#manualShiftDuration').textContent=a&&b?(duration>0?(accomp?'Durata informativa: ':'Durata retribuita: ')+Math.floor(duration/60)+' h '+(duration%60)+' min':(accomp?'La fine deve essere successiva all’inizio.':'L’uscita deve essere successiva all’ingresso.')):'';
  const person=manualShiftPeople.find(p=>p.id===$('#manualShiftPerson').value);
- const accomp=$('#manualShiftActivity').value==='Accompagnamento';
+
  const mezzo=$('#manualShiftMezzo'),ticket=$('#manualShiftTicket');
  $('#manualShiftMezzoLabel').hidden=!accomp;mezzo.disabled=!accomp;mezzo.required=accomp;
  if(!accomp){mezzo.value='';ticket.value='';}
