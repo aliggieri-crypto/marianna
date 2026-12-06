@@ -43,6 +43,16 @@ body[data-preview=phone] header.app-header{padding:10px}
 #conflictTitle{font-size:clamp(25px,5vw,34px);line-height:1.2;color:var(--red)}
 #conflictMessage{font-size:18px;line-height:1.5;overflow-wrap:anywhere}
 #conflictBack{min-height:56px;width:100%;font-size:18px;margin-top:18px}
+
+.payment-summary{margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:14px;background:#fffaf0}
+.payment-card{margin:14px 0;padding:15px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.payment-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.payment-head h3{margin:0}.payment-amount{font-size:22px;font-weight:750;color:var(--dark)}
+.payment-line{display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding:7px 0;font-size:15px}.payment-line strong{text-align:right}
+.payment-detail{margin-top:12px}.payment-detail summary{cursor:pointer;min-height:44px;padding:10px 12px;border:1px solid var(--red);border-radius:10px;color:var(--red);font-weight:700}
+.payment-detail summary:focus-visible{outline:3px solid #d79c23;outline-offset:2px}
+.payment-item{background:#fcfaf5;border-radius:12px;margin:10px 0 0;padding:12px}.payment-item h3{font-size:16px}
+.payment-note{color:#8e1f2f;font-size:14px;margin:8px 0}
 </style></head>
 <body><header class="app-header"><div class="header-left"><button type="button" id="menuToggle" aria-label="Apri o chiudi menu" aria-controls="sidebar" aria-expanded="false" hidden>☰</button><div><strong>Marianna · Area personale</strong><p id="headerName">Area personale delle assistenti</p></div></div><label class="preview-picker" id="previewLabel" hidden><span>Visualizzazione</span><select id="preview" aria-label="Visualizzazione"><option value="auto">Automatica</option><option value="desktop">Computer</option><option value="tablet">Tablet</option><option value="phone">Smartphone</option></select></label></header>
 <button type="button" id="menuBackdrop" aria-label="Chiudi menu" tabindex="-1" hidden></button>
@@ -72,7 +82,7 @@ body[data-preview=phone] header.app-header{padding:10px}
 <p id="anomalies" class="warn"></p></div>
 <div id="reportView" hidden><p>Scarica il riepilogo delle tue prestazioni nel periodo selezionato, con compensi, rimborsi e stato dei pagamenti.</p><button type="button" class="wide" id="pdf">Scarica il mio report PDF</button><p id="pdfStatus" class="status" role="status"></p></div><div id="shiftsView" hidden><h2>Le mie prestazioni</h2>
 <label>Visualizza<select id="filter"><option value="all">Tutte</option><option value="pending">In attesa o da verificare</option><option value="approved">Approvate</option><option value="paid">Saldate</option><option value="due">Approvate da saldare</option><option value="rejected">Rifiutate</option></select></label><div id="rows"></div></div>
-<div id="paymentsView" hidden><h2>I miei pagamenti</h2><p class="muted">Storico per data di pagamento, che può differire dalla data della prestazione.</p><div class="money">Ricevuti nel periodo<strong id="paymentTotal"></strong></div><div id="payments"></div></div></div></section>
+<div id="paymentsView" hidden><p class="muted">Storico per data di pagamento, che può differire dalla data della prestazione.</p><label>Fonte del pagamento<select id="paymentSource"><option value="all">Tutte le fonti</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option><option value="Non specificato">Non specificato</option></select></label><div class="money" style="margin-top:12px">Ricevuti nella selezione<strong id="paymentTotal"></strong></div><div id="paymentBreakdown" class="payment-summary"></div><div id="payments"></div></div></div></section>
 </div></div></main>
 <dialog id="conflictPage" aria-labelledby="conflictTitle" aria-describedby="conflictMessage conflictNoWrite">
  <div class="conflict-card">
@@ -199,13 +209,58 @@ function renderRows(){
  item.append(elem('p',(r.paid?'Saldato: ':r.state==='Approvato'&&r.payment==='Non saldato'?'Da saldare (stima): ':'Importo indicativo, non liquidabile ora: ')+euro(r.total),'total'));target.append(item);
  });
 }
+
+function paymentBreakdown(entries){
+ const sum={total:0,work:0,forfait:0,refund:0,service:0,accomp:0,count:0,unknown:0,unverified:0,payments:entries.length};
+ entries.forEach(p=>{
+  if(!Number.isSafeInteger(p.cents)||p.cents<0)throw Error('Importo storico non valido.');
+  sum.total+=p.cents;
+  const items=p.items;
+  const valid=p.breakdownValid===true&&Array.isArray(items)&&items.length>0&&items.every(i=>[i.workCents,i.forfaitCents,i.refundCents,i.cents,i.minutes].every(v=>Number.isSafeInteger(v)&&v>=0)&&i.minutes>0&&i.workCents+i.forfaitCents+i.refundCents===i.cents)&&items.reduce((a,i)=>a+i.cents,0)===p.cents;
+  if(!valid){sum.unknown+=p.cents;sum.unverified++;return;}
+  items.forEach(i=>{sum.count++;sum.work+=i.workCents;sum.forfait+=i.forfaitCents;sum.refund+=i.refundCents;sum[i.activity==='Accompagnamento'?'accomp':'service']+=i.minutes;});
+ });
+ return sum;
+}
+function paymentLine(label,value){
+ const row=elem('div','','payment-line');row.append(elem('span',label),elem('strong',value));return row;
+}
+function renderPaymentBreakdown(target,s,includePayments){
+ if(includePayments)target.append(paymentLine('Pagamenti confermati',String(s.payments)));
+ target.append(paymentLine('Compensi orari',euro(s.work)),paymentLine('Forfait accompagnamenti',euro(s.forfait)),paymentLine('Rimborsi trasporto',euro(s.refund)),paymentLine('Prestazioni saldate'+(s.unverified?' (dettaglio disponibile)':''),String(s.count)),paymentLine('Ore retribuite',duration(s.service)),paymentLine('Durata informativa accompagnamenti',duration(s.accomp)));
+ if(s.unverified)target.append(paymentLine('Importi senza dettaglio riconciliato',euro(s.unknown)),elem('p','Il totale ricevuto include '+s.unverified+' pagamenti con dettaglio non disponibile. Ore, prestazioni e componenti economiche si riferiscono solo ai pagamenti con dettaglio verificato.','payment-note'));
+}
+function renderPayments(){
+ if(!summary)return;
+ const source=$('paymentSource').value,entries=summary.payments.filter(p=>source==='all'||p.source===source);
+ const target=$('payments'),breakdown=$('paymentBreakdown');target.replaceChildren();breakdown.replaceChildren();
+ try{
+  const sum=paymentBreakdown(entries);$('paymentTotal').textContent=euro(sum.total);
+  renderPaymentBreakdown(breakdown,sum,true);
+  if(!entries.length){target.append(elem('p','Nessun pagamento nella selezione.','muted'));return;}
+  entries.forEach(p=>{
+   const s=paymentBreakdown([p]),a=elem('article','','payment-card'),head=elem('div','','payment-head'),left=elem('div','');
+   left.append(elem('h3',dateIt(p.date)),elem('p','Fonte: '+p.source,'muted'),elem('span','Saldato','badge paid'));
+   head.append(left,elem('div',euro(p.cents),'payment-amount'));a.append(head,elem('p','Periodo prestazioni: '+dateIt(p.from)+' – '+dateIt(p.to),'muted'));
+   if(s.unverified){a.append(elem('p','Pagamento confermato. Il dettaglio delle prestazioni non è disponibile o non è riconciliato.','payment-note'));target.append(a);return;}
+   renderPaymentBreakdown(a,s,false);
+   const detail=document.createElement('details');detail.className='payment-detail';
+   detail.append(elem('summary','Dettaglio prestazioni saldate ('+s.count+')'));
+   p.items.forEach(i=>{
+    const item=elem('div','','payment-item'),accomp=i.activity==='Accompagnamento';
+    item.append(elem('h3',dateIt(i.date)+' · '+i.start+'–'+i.end),elem('p',i.activity+(i.mezzo?' · '+i.mezzo:'')),elem('p',(accomp?'Durata informativa: ':'Durata retribuita: ')+duration(i.minutes),'muted'));
+    if(!accomp||i.workCents)item.append(paymentLine('Compenso orario',euro(i.workCents)));
+    if(accomp||i.forfaitCents)item.append(paymentLine('Forfait',euro(i.forfaitCents)));
+    if(accomp||i.refundCents)item.append(paymentLine(i.mezzo==='Automobile'?'Rimborso benzina':i.mezzo?'Rimborso biglietti':'Rimborso',euro(i.refundCents)));
+    item.append(paymentLine('Saldato',euro(i.cents)));detail.append(item);
+   });a.append(detail);target.append(a);
+  });
+ }catch(e){target.replaceChildren(elem('p','Dettaglio pagamenti non disponibile. Aggiorna il riepilogo.','payment-note'));breakdown.replaceChildren();$('paymentTotal').textContent='Non disponibile';}
+}
 function renderSummary(r){
  summary=r;$('paid').textContent=euro(r.totals.paid);$('due').textContent=euro(r.totals.approvedDue);$('pending').textContent=String(r.rows.filter(x=>['In attesa','Da verificare'].includes(x.state)).length);$('count').textContent=String(r.rows.length);
  $('anomalies').textContent=r.totals.unquantified?'Prestazioni approvate con importo o pagamento da verificare: '+r.totals.unquantified:'';
- $('paymentTotal').textContent=euro(r.paymentTotal);$('payments').replaceChildren();
- if(!r.payments.length)$('payments').append(elem('p','Nessun pagamento nel periodo.','muted'));
- r.payments.forEach(p=>{const a=elem('article','','entry');a.append(elem('h3',dateIt(p.date)+' · '+euro(p.cents)),elem('p','Periodo prestazioni: '+dateIt(p.from)+' – '+dateIt(p.to),'muted'),elem('p','Fonte: '+p.source));$('payments').append(a);});
- renderRows();$('summaryData').hidden=false;
+ renderPayments();renderRows();$('summaryData').hidden=false;
 }
 function invalidate(){sequence++;summary=null;$('pdfStatus').textContent='';$('summaryData').hidden=true;$('refresh').disabled=false;$('summaryStatus').textContent='Premi Aggiorna riepilogo.';}
 function refresh(){
@@ -228,7 +283,7 @@ $('pdf').addEventListener('click',()=>{
  const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download=r.filename;a.target='_blank';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);$('pdfStatus').textContent='Download richiesto.';
  }catch(e){$('pdfStatus').textContent='PDF non disponibile. Riprova.';}}).withFailureHandler(e=>{release();if(seq!==sequence)return;if(!secureFailure(e))$('pdfStatus').textContent='PDF non disponibile. Riprova.';}).pdfPersonaleTest(token,from,to);
 });
-$('refresh').addEventListener('click',refresh);$('from').addEventListener('change',invalidate);$('to').addEventListener('change',invalidate);$('filter').addEventListener('change',renderRows);
+$('refresh').addEventListener('click',refresh);$('from').addEventListener('change',invalidate);$('to').addEventListener('change',invalidate);$('filter').addEventListener('change',renderRows);$('paymentSource').addEventListener('change',renderPayments);
 const now=today(),ym=now.slice(0,7),y=+ym.slice(0,4),m=+ym.slice(5,7);$('date').value=now;$('from').value=ym+'-01';$('to').value=ym+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0');updateTransport();
 try{google.script.url.getLocation(init);}catch(e){setGate('Accesso non disponibile','Apri il collegamento direttamente nel browser.');}
 </script></body></html>
