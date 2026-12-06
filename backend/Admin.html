@@ -293,7 +293,7 @@ body[data-preview="phone"] .report-card .actions button,body[data-preview="phone
 <header class="app-header">
   <div class="app-header-left">
     <button type="button" class="menu-toggle" id="menuToggle" aria-label="Apri o chiudi il menu laterale" aria-controls="appSidebar" aria-expanded="true">☰</button>
-    <div><h1>Marianna · amministrazione</h1><p>Ambiente di test · accesso riservato</p></div>
+    <div><h1>Marianna · amministrazione</h1><p id="adminIdentityHeader">Ambiente di test · accesso riservato</p></div>
   </div>
   <label class="preview-picker">Visualizzazione
     <select id="devicePreview" aria-label="Anteprima interfaccia">
@@ -307,6 +307,7 @@ body[data-preview="phone"] .report-card .actions button,body[data-preview="phone
 <div id="menuBackdrop" class="menu-backdrop" hidden></div>
 <aside id="appSidebar" class="app-sidebar" aria-label="Menu laterale">
   <div class="sidebar-head"><strong>Menu</strong><button type="button" id="closeMenu" aria-label="Chiudi menu laterale">×</button></div>
+  <p id="adminIdentitySidebar" style="font-size:13px;overflow-wrap:anywhere;color:#675358;padding:8px 4px;margin:0" aria-live="polite">Verifica account Google…</p>
   <nav id="appNav" class="sidebar-nav" aria-label="Sezioni dell'amministrazione">
     <button type="button" data-tab="quadro" aria-pressed="true"><span aria-hidden="true">▦</span> Riepilogo</button>
     <button type="button" data-tab="budget" aria-pressed="false"><span aria-hidden="true">◉</span> Budget mensile</button>
@@ -1988,5 +1989,6 @@ function mailConfirmOpen_(button,filename,recipient,isValid,send,status,subject,
  status('Controlla i dati e premi Conferma e invia.');to.focus();
 }
 
+google.script.run.withSuccessHandler(function(result){if(result&&result.test===true&&typeof result.user==='string'){document.getElementById('adminIdentityHeader').textContent='TEST · '+result.user;document.getElementById('adminIdentitySidebar').textContent='Account: '+result.user;}}).withFailureHandler(function(){document.getElementById('adminIdentitySidebar').textContent='Identità non verificata. Riapri con l’account autorizzato.';}).identitaAdminTest();
 </script>
 </body></html>
