@@ -72,6 +72,40 @@ body[data-preview=phone] header.app-header{padding:10px}
 .monte-week{border:1px solid #eadfd8;border-radius:10px;padding:10px;margin:8px 0}
 .monte-week h4{margin:0 0 6px}
 .monte-status{min-height:1.4em;font-size:14px;color:#54121e}
+
+/* Native date/time controls must fit their grid cells, including iOS Safari. */
+input[type=date],input[type=time]{min-width:0;max-width:100%;box-sizing:border-box}
+input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and-time-value{min-width:0;text-align:left}
+.monte-fields>*,.monte-grid>*{min-width:0;max-width:100%}
+.monte-fields input,.monte-fields select{min-width:0;max-width:100%}
+#mailConfirmPanel{min-width:0;max-width:100%}
+#mailConfirmPanel input,#mailConfirmPanel textarea{min-width:0;max-width:100%;font-size:16px!important}
+.grid>*{min-width:0;max-width:100%}
+@media(max-width:600px){
+input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select{font-size:16px;min-width:0;max-width:100%}
+input[type=date],input[type=time]{display:block;width:100%;min-height:44px}
+.monte-fields{grid-template-columns:minmax(0,1fr)}
+.monte-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.preview-picker{flex-shrink:0}
+.preview-picker select{font-size:12px;min-height:40px}
+#mailConfirmPanel button{min-height:44px;max-width:100%;white-space:normal}
+.grid.form{grid-template-columns:minmax(0,1fr)}
+.grid>*{min-width:0;max-width:100%}
+.header-left{gap:8px;min-width:0}
+.header-left strong{overflow-wrap:anywhere}
+}
+body[data-preview="phone"] input:not([type=checkbox]):not([type=radio]):not([type=hidden]),body[data-preview="phone"] textarea,body[data-preview="phone"] select{font-size:16px;min-width:0;max-width:100%}
+body[data-preview="phone"] input[type=date],body[data-preview="phone"] input[type=time]{display:block;width:100%;min-height:44px}
+body[data-preview="phone"] .monte-fields{grid-template-columns:minmax(0,1fr)}
+body[data-preview="phone"] .monte-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+body[data-preview="phone"] .preview-picker{flex-shrink:0}
+body[data-preview="phone"] .preview-picker select{font-size:12px;min-height:40px}
+body[data-preview="phone"] #mailConfirmPanel button{min-height:44px;max-width:100%;white-space:normal}
+body[data-preview="phone"] .grid.form{grid-template-columns:minmax(0,1fr)}
+body[data-preview="phone"] .grid>*{min-width:0;max-width:100%}
+body[data-preview="phone"] .header-left{gap:8px;min-width:0}
+body[data-preview="phone"] .header-left strong{overflow-wrap:anywhere}
+
 </style></head>
 <body><header class="app-header"><div class="header-left"><button type="button" id="menuToggle" aria-label="Apri o chiudi menu" aria-controls="sidebar" aria-expanded="false" hidden>☰</button><div><strong>Marianna · Area personale</strong><p id="headerName">Area personale delle assistenti</p></div></div><label class="preview-picker" id="previewLabel" hidden><span>Visualizzazione</span><select id="preview" aria-label="Visualizzazione"><option value="auto">Automatica</option><option value="desktop">Computer</option><option value="tablet">Tablet</option><option value="phone">Smartphone</option></select></label></header>
 <button type="button" id="menuBackdrop" aria-label="Chiudi menu" tabindex="-1" hidden></button>
