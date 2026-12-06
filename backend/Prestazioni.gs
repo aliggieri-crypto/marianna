@@ -690,7 +690,7 @@ function mailReportSecret_(){
 }
 function mailReportEqual_(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
 function mailReportPdfValido_(r){return r&&r.test===true&&r.mimeType==='application/pdf'&&typeof r.filename==='string'&&/^(Prestazioni_(Sara|Sonia)|Pressione_Marianna)_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)&&typeof r.base64==='string'&&r.base64.length<=10666668&&r.base64.startsWith('JVBERi0');}
-function mailReportFirma_(data,key){return mailReportHex_(Utilities.computeHmacSha256Signature(JSON.stringify(data),key));}
+function mailReportFirma_(data,key){return mailReportHex_(Utilities.computeHmacSha256Signature(JSON.stringify([data.scope,data.filename,data.digest,data.expires,data.nonce]),key));}
 function mailReportAutorizza_(report,scope){
  if(!mailReportPdfValido_(report))throw Error('PDF non valido.');
  const data={scope,filename:report.filename,digest:mailReportDigest_(report.base64),expires:Date.now()+30*60000,nonce:Utilities.getUuid()};
@@ -706,13 +706,14 @@ function mailReportInvia_(scope,recipient,filename,base64,ticket,verify){
  try{
   verify();const props=PropertiesService.getScriptProperties(),day=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd'),stored=JSON.parse(props.getProperty('REPORT_MAIL_STATE_TEST')||'{}');
   // Un ticket puo essere spedito una sola volta, anche con due schede aperte.
-  const entries=stored.day===day&&Array.isArray(stored.entries)?stored.entries:[];
+  const entries=Array.isArray(stored.entries)?stored.entries.filter(x=>x.day===day||Number.isSafeInteger(x.expires)&&x.expires>=Date.now()):[];
+  const todayEntries=entries.filter(x=>x.day===day);
   if(entries.some(x=>x.nonce===t.nonce))throw Error('Invio già richiesto. Verifica la posta prima di preparare un altro PDF.');
-  if(entries.filter(x=>x.scope===scope).length>=5||entries.length>=20)throw Error('Limite giornaliero TEST raggiunto.');
+  if(todayEntries.filter(x=>x.scope===scope).length>=5||todayEntries.length>=20)throw Error('Limite giornaliero TEST raggiunto.');
   if(MailApp.getRemainingDailyQuota()<1)throw Error('Quota email esaurita.');
   const subject='[TEST] Documento riservato – '+(filename.startsWith('Pressione_')?'diario pressione':'report prestazioni');
   const body='Documento di prova con dati fittizi, in allegato. Non è un documento sanitario o contabile definitivo. Non inoltrare senza autorizzazione.';
-  entries.push({scope,nonce:t.nonce});props.setProperty('REPORT_MAIL_STATE_TEST',JSON.stringify({day,entries}));
+  entries.push({scope,nonce:t.nonce,day,expires:t.expires});props.setProperty('REPORT_MAIL_STATE_TEST',JSON.stringify({day,entries}));
   MailApp.sendEmail({to:recipient,subject,body,attachments:[Utilities.newBlob(bytes,'application/pdf',filename)],name:'Marianna – ambiente TEST'});
   return {test:true,sent:true};
  }finally{lock.releaseLock();}
