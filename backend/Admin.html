@@ -225,6 +225,68 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .press-table th,.press-table td{border-bottom:1px solid #eadfd8;text-align:left;padding:6px;overflow-wrap:anywhere}
 .press-scroll{overflow:auto}
 .press-private{color:#8e1f2f;font-weight:650;font-size:14px}
+
+/* Native date/time controls must fit their grid cells, including iOS Safari. */
+input[type=date],input[type=time]{min-width:0;max-width:100%;box-sizing:border-box}
+input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and-time-value{min-width:0;text-align:left}
+.monte-fields>*,.monte-grid>*{min-width:0;max-width:100%}
+.monte-fields input,.monte-fields select{min-width:0;max-width:100%}
+#mailConfirmPanel{min-width:0;max-width:100%}
+#mailConfirmPanel input,#mailConfirmPanel textarea{min-width:0;max-width:100%;font-size:16px!important}
+.press-grid{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.press-grid>*,.press-grid input,.press-grid select,.press-notes textarea{min-width:0;max-width:100%}
+.eco-form>*,.settlement-form>*,.expense-grid>*{min-width:0;max-width:100%}
+@media(max-width:600px){
+input:not([type=checkbox]):not([type=radio]):not([type=hidden]),textarea,select{font-size:16px;min-width:0;max-width:100%}
+input[type=date],input[type=time]{display:block;width:100%;min-height:44px}
+.monte-fields{grid-template-columns:minmax(0,1fr)}
+.monte-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.preview-picker{flex-shrink:0}
+.preview-picker select{font-size:12px;min-height:40px}
+#mailConfirmPanel button{min-height:44px;max-width:100%;white-space:normal}
+.press-grid{grid-template-columns:minmax(0,1fr)}
+.press-reading .press-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.press-reading .press-grid>label:last-child{grid-column:1/-1}
+.press-grid label,.press-notes{min-width:0;max-width:100%}
+.press-card{padding:12px;min-width:0;max-width:100%}
+.press-grid input,.press-grid select,.press-notes textarea{font-size:16px;min-width:0;max-width:100%;min-height:44px}
+.press-actions>button,.press-actions>a{flex:1 1 135px;min-width:0;max-width:100%;white-space:normal}
+.press-actions>label{flex:1 1 100%;min-width:0}
+.press-scroll{max-width:100%;-webkit-overflow-scrolling:touch}
+.eco-form,.settlement-form,.expense-grid,.filters{grid-template-columns:minmax(0,1fr)}
+.eco-form>*,.settlement-form>*,.expense-grid>*,.filters>*{min-width:0;max-width:100%}
+.toolbar label{flex-wrap:wrap;min-width:0;max-width:100%}
+.payment-confirm label{min-width:0;max-width:100%;width:100%}
+.payment-confirm select{width:100%;max-width:100%}
+.app-header-left{gap:8px;min-width:0}
+.app-header h1{overflow-wrap:anywhere}
+.report-card .actions button,.report-card #reportActions>*{min-width:0;max-width:100%;white-space:normal}
+}
+body[data-preview="phone"] input:not([type=checkbox]):not([type=radio]):not([type=hidden]),body[data-preview="phone"] textarea,body[data-preview="phone"] select{font-size:16px;min-width:0;max-width:100%}
+body[data-preview="phone"] input[type=date],body[data-preview="phone"] input[type=time]{display:block;width:100%;min-height:44px}
+body[data-preview="phone"] .monte-fields{grid-template-columns:minmax(0,1fr)}
+body[data-preview="phone"] .monte-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+body[data-preview="phone"] .preview-picker{flex-shrink:0}
+body[data-preview="phone"] .preview-picker select{font-size:12px;min-height:40px}
+body[data-preview="phone"] #mailConfirmPanel button{min-height:44px;max-width:100%;white-space:normal}
+body[data-preview="phone"] .press-grid{grid-template-columns:minmax(0,1fr)}
+body[data-preview="phone"] .press-reading .press-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+body[data-preview="phone"] .press-reading .press-grid>label:last-child{grid-column:1/-1}
+body[data-preview="phone"] .press-grid label,body[data-preview="phone"] .press-notes{min-width:0;max-width:100%}
+body[data-preview="phone"] .press-card{padding:12px;min-width:0;max-width:100%}
+body[data-preview="phone"] .press-grid input,body[data-preview="phone"] .press-grid select,body[data-preview="phone"] .press-notes textarea{font-size:16px;min-width:0;max-width:100%;min-height:44px}
+body[data-preview="phone"] .press-actions>button,body[data-preview="phone"] .press-actions>a{flex:1 1 135px;min-width:0;max-width:100%;white-space:normal}
+body[data-preview="phone"] .press-actions>label{flex:1 1 100%;min-width:0}
+body[data-preview="phone"] .press-scroll{max-width:100%;-webkit-overflow-scrolling:touch}
+body[data-preview="phone"] .eco-form,body[data-preview="phone"] .settlement-form,body[data-preview="phone"] .expense-grid,body[data-preview="phone"] .filters{grid-template-columns:minmax(0,1fr)}
+body[data-preview="phone"] .eco-form>*,body[data-preview="phone"] .settlement-form>*,body[data-preview="phone"] .expense-grid>*,body[data-preview="phone"] .filters>*{min-width:0;max-width:100%}
+body[data-preview="phone"] .toolbar label{flex-wrap:wrap;min-width:0;max-width:100%}
+body[data-preview="phone"] .payment-confirm label{min-width:0;max-width:100%;width:100%}
+body[data-preview="phone"] .payment-confirm select{width:100%;max-width:100%}
+body[data-preview="phone"] .app-header-left{gap:8px;min-width:0}
+body[data-preview="phone"] .app-header h1{overflow-wrap:anywhere}
+body[data-preview="phone"] .report-card .actions button,body[data-preview="phone"] .report-card #reportActions>*{min-width:0;max-width:100%;white-space:normal}
+
 </style>
 </head>
 <body>
