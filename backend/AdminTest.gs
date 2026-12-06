@@ -67,7 +67,10 @@ function getPrestazioniTest() {
       approvedAt: isoDateTime_(row[18])
     };
   }).filter(function(p) { return p.id; });
-  result.reverse();
+  result.sort(function(a,b){
+    const clock=function(v){const m=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(v||'').trim());return m?m[1].padStart(2,'0')+':'+m[2]:'';};
+    return b.date.localeCompare(a.date)||clock(b.start).localeCompare(clock(a.start))||clock(b.end).localeCompare(clock(a.end))||a.person.localeCompare(b.person,'it')||a.id.localeCompare(b.id);
+  });
   return { user: who, rows: result, test: true };
 }
 
