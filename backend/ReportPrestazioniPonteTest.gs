@@ -44,7 +44,7 @@ function datiReportPrestazioniPonteTest_(p){
     'Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento'
   ]);
   const confirmed=new Set(paid.filter(function(r){
-    return String(r[9]).trim()==='CONFERMATO_TEST';
+    return String(r[9]).trim()==='CONFERMATO_TEST'&&String(r[2]).trim().toLowerCase()===person;
   }).map(function(r){return String(r[0]).trim();}));
   const details=read('Dettaglio saldi',['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione']);
   const detailById=Object.create(null);
@@ -104,33 +104,59 @@ function datiReportPrestazioniPonteTest_(p){
   });
   return {person:person,name:name,from:period.from,to:period.to,filter:filter,rows:result,totals:totals};
 }
+
+function riepilogoEconomicoReportPonteTest_(report){
+ const blank=()=>({count:0,work:0,forfait:0,refund:0,unknown:0,total:0,service:0,accomp:0,missingDuration:0});
+ const paid=blank(),due=blank();let pending=0,rejected=0,unquantified=0;
+ report.rows.forEach(r=>{
+  const group=r.paid?paid:r.state==='Approvato'&&r.payment==='Non saldato'&&Number.isSafeInteger(r.total)?due:null;
+  if(!group){if(r.state==='Approvato')unquantified++;else if(r.state==='Rifiutato')rejected++;else if(['In attesa','Da verificare'].includes(r.state))pending++;return;}
+  group.count++;group.total+=r.total;
+  if(Number.isSafeInteger(r.minutes)&&r.minutes>=0)group[r.accompaniment?'accomp':'service']+=r.minutes;else group.missingDuration++;
+  if([r.workCents,r.forfaitCents,r.refunds].every(v=>Number.isSafeInteger(v)&&v>=0)&&r.workCents+r.forfaitCents+r.refunds===r.total){
+   group.work+=r.workCents;group.forfait+=r.forfaitCents;group.refund+=r.refunds;
+  }else group.unknown+=r.total;
+ });
+ return {paid,due,pending,rejected,unquantified};
+}
+function htmlReportPrestazioniPonteTest_(report){
+ const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
+ const date=s=>String(s||'').split('-').reverse().join('/');
+ const euro=c=>Number.isSafeInteger(c)&&c>=0?(c/100).toFixed(2).replace('.',',')+' €':'n.d.';
+ const hours=m=>Number.isSafeInteger(m)&&m>=0?Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min':'n.d.';
+ const labels={all:'Tutte',approved:'Approvate',pending:'In attesa o da verificare',paid:'Saldate',unpaid:'Non saldate',rejected:'Rifiutate'};
+ const sum=riepilogoEconomicoReportPonteTest_(report),p=sum.paid,d=sum.due;
+ const td=v=>'<td>'+esc(v)+'</td>';
+ const rows=report.rows.map(r=>{
+  const valid=[r.workCents,r.forfaitCents,r.refunds].every(v=>Number.isSafeInteger(v)&&v>=0)&&r.workCents+r.forfaitCents+r.refunds===r.total;
+  const status=r.paid?'Saldato':r.payment;
+  return '<tr>'+[date(r.date),r.start+' – '+r.end,r.activity,hours(r.minutes)+(r.accompaniment?' (inf.)':' (ore)'),r.state,status,valid?euro(r.workCents):'n.d.',valid?euro(r.forfaitCents):'n.d.',valid?euro(r.refunds):'n.d.',euro(r.total)].map(td).join('')+'</tr>';
+ }).join('');
+ const totals=[
+ ['Prestazioni',p.count,d.count,p.count+d.count],
+ ['Ore retribuite (servizi a ore)',hours(p.service),hours(d.service),hours(p.service+d.service)],
+ ['Durata informativa accompagnamenti',hours(p.accomp),hours(d.accomp),hours(p.accomp+d.accomp)],
+ ['Compensi orari',euro(p.work),euro(d.work),euro(p.work+d.work)],
+ ['Forfait accompagnamenti',euro(p.forfait),euro(d.forfait),euro(p.forfait+d.forfait)],
+ ['Rimborsi trasporto',euro(p.refund),euro(d.refund),euro(p.refund+d.refund)]
+ ];
+ if(p.unknown||d.unknown)totals.push(['Importi senza dettaglio riconciliato',euro(p.unknown),euro(d.unknown),euro(p.unknown+d.unknown)]);
+ totals.push(['Totale',euro(p.total),euro(d.total),euro(p.total+d.total)]);
+ return '<!doctype html><html lang="it"><head><meta charset="UTF-8"><style>'+
+ '@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;font-size:10px;color:#322a2b}h1{font-size:23px;margin:6px 0;color:#54121e}h2{font-size:14px;color:#54121e;margin:12px 0 5px}p{margin:5px 0;line-height:1.4}table{width:100%;border-collapse:collapse;table-layout:fixed;margin:8px 0 12px}thead{display:table-header-group}tr{page-break-inside:avoid}th,td{border:1px solid #e3d6cf;padding:5px;text-align:left;overflow-wrap:break-word;vertical-align:top}th{background:#fceacc;color:#54121e}.test{color:#8e1f2f;font-weight:bold}.note{font-size:9px;color:#675358}.totals tr:last-child td{font-weight:bold;background:#fff1c8}.totals{page-break-inside:avoid}</style></head><body>'+
+ '<p class="test">AMBIENTE DI PROVA – DATI FITTIZI</p><h1>Riepilogo delle prestazioni</h1><h2>'+esc(report.name)+'</h2>'+
+ '<p>Periodo: '+esc(date(report.from))+' – '+esc(date(report.to))+' | Selezione: '+esc(labels[report.filter])+' | Prestazioni: '+report.rows.length+'</p>'+
+ '<h2>Riepilogo economico</h2><table class="totals"><thead><tr><th style="width:40%">Voce</th><th>Saldato</th><th>Approvato da saldare (stima)</th><th>Totale</th></tr></thead><tbody>'+
+ totals.map(r=>'<tr>'+r.map(td).join('')+'</tr>').join('')+'</tbody></table>'+
+ '<p>In attesa o da verificare: '+sum.pending+' | Rifiutate: '+sum.rejected+' | Approvate con importo o pagamento da verificare: '+sum.unquantified+'</p>'+
+ ((p.missingDuration+d.missingDuration)?'<p>Durate non disponibili per '+(p.missingDuration+d.missingDuration)+' prestazioni incluse nei totali economici.</p>':'')+
+ '<h2>Dettaglio prestazioni</h2><table><thead><tr><th style="width:9%">Data</th><th style="width:12%">Orari</th><th style="width:17%">Attività</th><th style="width:11%">Durata</th><th style="width:11%">Verifica</th><th style="width:11%">Pagamento</th><th style="width:9%">Compenso ore</th><th style="width:8%">Forfait</th><th style="width:6%">Rimborsi</th><th style="width:6%">Totale</th></tr></thead><tbody>'+
+ (rows||'<tr><td colspan="10">Nessuna prestazione nel periodo selezionato.</td></tr>')+'</tbody></table>'+
+ '<p class="note">Inf. = durata informativa, non retribuita a ore. n.d. = dato non disponibile o dettaglio non riconciliato. Le prestazioni in attesa, rifiutate o con anomalie non rientrano nei totali economici; gli importi delle prestazioni non saldate sono indicativi. Il documento non è una ricevuta di pagamento.</p></body></html>';
+}
 function blobReportPrestazioniPonteTest_(report){
-  const esc=function(v){return String(v==null?'':v).replace(/[&<>"']/g,function(x){
-    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x];});};
-  const date=function(s){return String(s).split('-').reverse().join('/');};
-  const euro=function(c){return c===null?'n.d.':(c/100).toFixed(2).replace('.',',')+' €';};
-  const hours=function(m){return m===null?'n.d.':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0')+' min';};
-  const labels={all:'Tutte',approved:'Approvate',pending:'In attesa o da verificare',paid:'Saldate',unpaid:'Non saldate',rejected:'Rifiutate'};
-  const rows=report.rows.map(function(r){
-    return '<tr>'+[date(r.date),r.start+' - '+r.end,hours(r.minutes),r.activity,r.state,r.payment,euro(r.work),euro(r.refunds),euro(r.total)].map(function(v){return '<td>'+esc(v)+'</td>';}).join('')+'</tr>';
-  }).join('');
-  const html='<!doctype html><html lang="it"><head><meta charset="UTF-8"><style>'+
-    '@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;font-size:10px;color:#24352d}'+
-    'h1{font-size:23px;margin:8px 0;color:#315d45}h2{font-size:15px;margin:8px 0}'+
-    'p{margin:6px 0;line-height:1.4}table{width:100%;border-collapse:collapse;table-layout:fixed;margin:14px 0}'+
-    'thead{display:table-header-group}tr{page-break-inside:avoid}th,td{border:1px solid #d5dfd8;padding:5px;text-align:left;overflow-wrap:break-word;vertical-align:top}'+
-    'th{background:#e8f1ea;font-weight:bold}.test{color:#8e1f2f;font-weight:bold}.note{font-size:9px;color:#505a55}</style></head><body>'+
-    '<p class="test">AMBIENTE DI PROVA - DATI FITTIZI</p><h1>Riepilogo delle prestazioni</h1><h2>'+esc(report.name)+'</h2>'+
-    '<p>Periodo: '+esc(date(report.from))+' - '+esc(date(report.to))+' | Selezione: '+esc(labels[report.filter])+'</p>'+
-    '<table><thead><tr><th style="width:10%">Data</th><th style="width:13%">Orari</th><th style="width:10%">Durata</th><th style="width:17%">Attività</th><th style="width:12%">Verifica</th><th style="width:11%">Pagamento</th><th style="width:9%">Compenso</th><th style="width:9%">Rimborsi</th><th style="width:9%">Totale</th></tr></thead><tbody>'+
-    (rows||'<tr><td colspan="9">Nessuna prestazione nel periodo selezionato.</td></tr>')+'</tbody></table>'+
-    '<h2>Totali della selezione</h2><p>Prestazioni: '+report.rows.length+' | Ore rilevate: '+esc(hours(report.totals.minutes))+'</p>'+
-    '<p>Compensi e rimborsi già saldati: <b>'+esc(euro(report.totals.paid))+'</b> | Approvati ancora da saldare (stima): <b>'+esc(euro(report.totals.approvedDue))+'</b></p>'+
-    (report.totals.unquantified?'<p>Prestazioni approvate con importo o pagamento da verificare: '+report.totals.unquantified+'</p>':'')+
-    '<p class="note">I servizi non saldati sono stime alla tariffa oraria attuale; gli accompagnamenti comprendono il forfait registrato e il rimborso, non le ore; le prestazioni non approvate non rientrano nei totali da saldare. n.d. = dato non disponibile. Il documento non è una ricevuta di pagamento.</p>'+
-    '</body></html>';
-  const filename='Prestazioni_'+(report.person==='sara'?'Sara':'Sonia')+'_'+report.from+'_'+report.to+'_TEST.pdf';
-  return HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(filename);
+ const filename='Prestazioni_'+(report.person==='sara'?'Sara':'Sonia')+'_'+report.from+'_'+report.to+'_TEST.pdf';
+ return HtmlService.createHtmlOutput(htmlReportPrestazioniPonteTest_(report)).getAs('application/pdf').setName(filename);
 }
 
 /** Testo derivato dalla stessa selezione del PDF, senza note o dati di altre assistenti. */
