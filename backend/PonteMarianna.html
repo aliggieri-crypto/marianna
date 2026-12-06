@@ -351,7 +351,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <label>In quale giorno?<input id="manualShiftDate" type="date" min="2020-01-01" max="2100-12-31" required></label>
 <label><span id="manualShiftStartText">Ingresso</span><input id="manualShiftStart" type="time" required></label>
 <label><span id="manualShiftEndText">Uscita</span><input id="manualShiftEnd" type="time" required></label>
-<p id="manualShiftTimeHelp" class="expense-help wide" style="grid-column:1/-1;margin:0" hidden>Gli orari sono richiesti esclusivamente per la verifica delle prestazioni e non influiscono sul compenso forfettario.</p>
+<p id="manualShiftTimeHelp" class="expense-help wide" style="grid-column:1/-1;margin:0" hidden>Scrivi a che ora siete partite e a che ora siete tornate. Il compenso non cambia in base alle ore.</p>
 <label id="manualActivityLabel">Che cosa ha fatto?<select id="manualShiftActivity" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
 <label id="manualShiftMezzoLabel" hidden>Mezzo di trasporto<select id="manualShiftMezzo" disabled><option value="">Seleziona</option><option>Treno</option><option>Autobus</option><option>Automobile</option></select></label>
 <label id="manualShiftTicketLabel" hidden><span id="manualShiftTicketText">Rimborso (€)</span><input id="manualShiftTicket" type="text" inputmode="decimal" placeholder="Anche 0" maxlength="10" disabled></label>
@@ -587,7 +587,7 @@ function renderBudgetPersonale(data){
   values.append(monteLine('Pensione del mese',Number.isSafeInteger(m.budgetBaseCents)?eur(m.budgetBaseCents):'Non disponibile'),monteLine('Hai già speso',eur(m.outgoingCents)),monteLine('Devi ancora pagare Sara e Sonia',r.complete?eur(r.due):'Da controllare'));
   if(!a||!Number.isSafeInteger(a.remaining)||!Number.isSafeInteger(a.over)){amount.textContent='Non disponibile';note.textContent='Chiedi aiuto prima di spendere.';return;}
   amount.textContent=a.over>0?'Hai superato il budget di '+eur(a.over):'Ti rimangono '+eur(a.remaining);
-  current.classList.add(a.over>0?'over':a.remaining<=m.budgetBaseCents*.2?'caution':'good');
+  current.classList.add(a.over>0||a.remaining===0?'over':a.remaining<=m.budgetBaseCents*.2?'caution':'good');
   note.textContent=a.over>0?'Prima di spendere ancora, parla con Alessandro o Valentina.':a.remaining===0?'Hai finito i soldi previsti. Parla con Alessandro o Valentina.':a.remaining<=m.budgetBaseCents*.2?'Fai attenzione alle spese!':'';
  }).withFailureHandler(()=>{if(seq===requestSequence&&tab==='budget'){amount.textContent='Non disponibile';note.textContent='Riprova.';}}).homeMariannaTest();
  const past=data.months.filter(m=>m.budgetBasis==='planned'&&Number.isSafeInteger(m.budgetBaseCents)&&m.budgetBaseCents>0&&Number.isSafeInteger(m.budgetRemainingCents)&&Number.isSafeInteger(m.budgetOverCents)).sort((a,b)=>a.month.localeCompare(b.month));
@@ -1052,7 +1052,7 @@ function manualShiftUpdate(){
  if(!showRefund)ticket.value='';
  const label=$('#manualShiftForfaitLabel');
  label.hidden=!accomp;label.style.display=accomp?'block':'none';
- $('#manualShiftForfaitText').textContent=accomp?(person&&person.forfaitCents>0?'Costo fisso: '+eur(person.forfaitCents)+' più il rimborso del viaggio. Il costo non cambia con le ore.':'Forfait non configurato: chiedi all’amministratore.'):'';
+ $('#manualShiftForfaitText').textContent=accomp?(person&&person.forfaitCents>0?'Costo fisso: '+eur(person.forfaitCents)+' più il rimborso del viaggio. Il costo non cambia con le ore.':'Il costo non è disponibile. Chiedi aiuto.'):'';
  $('#manualShiftSubmit').textContent=accomp?'Salva l’accompagnamento':'Salva le ore';$('#manualShiftSubmit').disabled=manualShiftSaving||!manualShiftLoaded||!person||!show||(accomp&&person.forfaitCents<=0);
 }
 function manualShiftLoad(){
@@ -1525,17 +1525,17 @@ function simpleLoad(){
 function simpleRenderHome(r){
  simpleText('simpleToday',new Date(r.today+'T12:00:00Z').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Rome'}));simpleText('homeMonthLabel',new Date(r.today+'T12:00:00Z').toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'Europe/Rome'}));
  simpleText('simpleHomeStatus','Dati aggiornati.');simpleText('homePending',r.pendingCount);
- simpleText('homePendingHelp',r.pendingCount===0?'Non ci sono ore da approvare fino a oggi.':r.pendingCount+(r.pendingCount===1?' registrazione da controllare.':' registrazioni da controllare.')+' Approva solo se i dati sono giusti.');
+ simpleText('homePendingHelp',r.pendingCount===0?'Non c’è niente da approvare.':r.pendingCount+(r.pendingCount===1?' registrazione da controllare.':' registrazioni da controllare.')+' Approva solo se i dati sono giusti.');
  simpleText('homeDue',r.complete?eur(r.due):r.due>0?'Almeno '+eur(r.due):'Da controllare');
- simpleText('homeDueHelp',!r.complete?'Ci sono dati da controllare. Chiedi aiuto.':r.due===0?'Non hai lavori approvati da pagare fino a oggi.':'Tieni da parte questi soldi per Sara e Sonia.');
+ simpleText('homeDueHelp',!r.complete?'Ci sono dati da controllare. Chiedi aiuto.':r.due===0?'Non devi pagare Sara o Sonia.':'Sono i soldi che devi ancora dare a Sara e Sonia.');
  const m=r.month,a=r.available;simpleText('homeReserve',r.complete?eur(r.due):'Da controllare');
  if(m){simpleText('homeBase',Number.isSafeInteger(m.budgetBaseCents)?eur(m.budgetBaseCents):'Non disponibile');simpleText('homeSpent',eur(m.outgoingCents));simpleText('homeIncomeNote','');}
  if(a&&m){simpleText('homeRemaining',eur(a.remaining));
-  const card=$('#homeMoney');card.classList.add(a.over>0?'over':a.remaining<=m.budgetBaseCents*.2?'caution':'good');
+  const card=$('#homeMoney');card.classList.add(a.over>0||a.remaining===0?'over':a.remaining<=m.budgetBaseCents*.2?'caution':'good');
   simpleText('homeMoneyHelp',a.over>0?'Hai superato i soldi previsti di '+eur(a.over)+'. Parla con Alessandro o Valentina.':a.remaining===0?'Hai finito i soldi previsti. Parla con Alessandro o Valentina.':a.remaining<=m.budgetBaseCents*.2?'Fai attenzione: ti rimangono pochi soldi questo mese.':'');
   const used=Math.min(100,m.outgoingCents/m.budgetBaseCents*100),reserve=Math.min(100-used,r.due/m.budgetBaseCents*100);$('#homeSpentFill').style.width=used+'%';$('#homeReserveFill').style.width=reserve+'%';$('#homeMoneyTrack').hidden=false;$('#homeMoneyTrack').setAttribute('aria-label','Soldi spesi '+eur(m.outgoingCents)+', da tenere '+eur(r.due)+', budget libero '+eur(a.remaining));
  }else{simpleText('homeRemaining','Non disponibile');simpleText('homeMoneyHelp','Non posso calcolare con sicurezza i soldi che restano. Chiedi aiuto ad Alessandro o Valentina.');$('#homeMoney').classList.add('caution');}
- if(r.prior&&Number.isSafeInteger(r.prior.budgetOverCents)&&r.prior.budgetOverCents>0){$('#homePrior').hidden=false;simpleText('homePrior','Il mese scorso hai speso '+eur(r.prior.budgetOverCents)+' più del previsto. Questo importo non viene sottratto automaticamente al mese attuale.');}
+ if(r.prior&&Number.isSafeInteger(r.prior.budgetOverCents)&&r.prior.budgetOverCents>0){$('#homePrior').hidden=false;simpleText('homePrior','Il mese scorso hai speso '+eur(r.prior.budgetOverCents)+' più del previsto.');}
  const target=$('#homePeople');r.people.forEach(p=>{const card=simpleNode('article',undefined,'simple-card');card.append(simpleNode('h3',p.name),simpleNode('strong',p.available?(p.blocked?'Almeno ':'')+eur(p.cents):'Da controllare','simple-number'),simpleNode('p',!p.available||p.blocked?'Chiedi aiuto prima di pagare.':p.cents?'Questi lavori sono già approvati.':'Non ci sono lavori approvati da pagare fino a oggi.'));card.append(simpleButton('Vedi i pagamenti di '+p.name,()=>changeTab('pagamenti',{person:p.person}),'simple-primary'));target.append(card);});
  if(r.futurePending||r.futureApproved) simpleText('simpleHomeStatus','Dati aggiornati. Ci sono anche ore registrate per giorni futuri.');
 }
