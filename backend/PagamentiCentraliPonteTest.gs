@@ -133,7 +133,21 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
     if(preview.excluded.some(function(x){
       return x.reason==='Stato pagamento da verificare'||x.reason.indexOf('Compenso da verificare:')===0;}))
       throw new Error('Stato contabile anomalo: richiede verifica.');
-    if(preview.items.length!==p.ids.length||
+    // Marianna può registrare un singolo pagamento o più attività della stessa persona.
+    // L'amministratore conserva il precedente vincolo di saldo dell'intera anteprima.
+    // La selezione è ricavata esclusivamente dai dati ricalcolati sotto lock.
+    if(role==='marianna'){
+      const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
+      if(period.to>today||preview.canConfirm!==true||preview.excluded.some(x=>
+        !String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato'))
+        throw Error('Pagamento da verificare prima di procedere.');
+      const selected=new Set(p.ids);
+      const items=preview.items.filter(item=>selected.has(item.id));
+      if(items.length!==p.ids.length||items.reduce((sum,item)=>sum+item.cents,0)!==cents)
+        throw Error('Dati modificati: aggiornare l’anteprima.');
+      preview.items=items;preview.totalCents=cents;
+      preview.minutes=items.reduce((sum,item)=>sum+item.minutes,0);
+    }else if(preview.items.length!==p.ids.length||
        preview.items.some(function(item){return p.ids.indexOf(item.id)<0;})||
        preview.totalCents!==cents)
       throw new Error('Dati modificati: aggiornare l’anteprima.');
