@@ -3,12 +3,43 @@
 <style>
 :root{font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#322a2b;background:#fcfaf5;--red:#8e1f2f;--dark:#54121e;--gold:#f0bc42;--line:#eadfd8}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}header{background:linear-gradient(112deg,#631422,#8e1f2f);border-bottom:4px solid var(--gold);color:white;padding:20px max(16px,calc((100vw - 760px)/2))}header strong{font-size:23px}header p{margin:3px 0 0}main{max-width:760px;margin:auto;padding:16px 12px 48px}.card{background:white;border:1px solid var(--line);border-radius:18px;padding:18px;margin:12px 0;box-shadow:0 6px 24px #50181f0a}h1{font-size:26px;margin:0 0 10px;color:var(--dark)}h2{font-size:20px;color:var(--dark);margin:0 0 10px}h3{font-size:17px;margin:0 0 6px}p{margin:8px 0 14px}.muted{color:#675358;font-size:14px}.test{background:#fff1c8;padding:10px 14px;border-radius:12px;color:#604619}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}label{display:flex;flex-direction:column;gap:6px;font-weight:650;font-size:15px}input,select,textarea,button{font:inherit}input,select,textarea{width:100%;min-height:48px;padding:10px;border:1px solid #d5c7c2;border-radius:10px;background:white;color:#322a2b}textarea{min-height:70px}button{border:1px solid var(--red);border-radius:12px;background:white;color:var(--red);font-weight:700;min-height:48px;padding:10px 14px;cursor:pointer}button.primary,button[aria-pressed=true]{background:var(--red);color:white}button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #d79c23;outline-offset:2px}.nav{display:flex;gap:8px;flex-wrap:wrap}.nav button{flex:1;min-width:120px}.wide{width:100%;margin-top:12px}.money{border:1px solid var(--line);background:#fffaf0;border-radius:12px;padding:12px}.money strong{display:block;color:var(--dark);font-size:23px;overflow-wrap:anywhere}.status{white-space:pre-wrap;color:var(--dark);font-weight:600}.entry{border-top:1px solid var(--line);padding:12px 0}.entry p{margin:4px 0}.entry .total{font-weight:750;color:var(--dark)}.warn{color:#8e1f2f}.full{grid-column:1/-1}.badge{display:inline-block;background:#fff1c8;border-radius:8px;padding:3px 8px;font-size:14px}.badge.paid{background:#e5f2e7;color:#235438}@media(max-width:420px){.grid.form{grid-template-columns:1fr}.card{padding:14px}.money strong{font-size:20px}}
+
+/* Navigazione comune ai portali Marianna. */
+:root{--side-width:242px;--header-height:76px}
+body{background:radial-gradient(ellipse at 98% -22%,#fbecc7 0,transparent 46%),#fcfaf5}
+header.app-header{position:sticky;top:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 20px;min-height:var(--header-height);box-shadow:0 5px 25px #39101b20}
+.header-left{display:flex;align-items:center;gap:12px;min-width:0}.header-left strong{display:block;font-size:21px;line-height:1.2}.header-left p{font-size:13px;margin:3px 0 0}
+#menuToggle{background:transparent;color:white;border:1px solid #d09f87;min-width:44px;padding:8px;font-size:23px;line-height:1;flex-shrink:0}
+.preview-picker{display:flex;flex-direction:row;align-items:center;gap:8px;font-size:13px;white-space:nowrap;color:white}.preview-picker select{min-height:40px;padding:7px 10px;width:auto;font-size:14px}
+.sidebar{position:fixed;top:var(--header-height);bottom:0;left:0;width:var(--side-width);padding:14px;background:linear-gradient(#fff,#fdfbf8);border-right:1px solid var(--line);z-index:19;overflow:auto;transition:transform .18s ease}
+.sidebar-head{display:flex;align-items:center;justify-content:space-between;padding:3px 8px 13px;color:var(--red);font-weight:750}.sidebar-head button{border:0;min-width:44px;font-size:24px;padding:4px}
+.sidebar-nav{display:flex;flex-direction:column;gap:5px}.sidebar-nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;background:transparent;color:#675358;padding:12px;min-height:48px;font-size:15px;font-weight:650}.sidebar-nav button svg{width:20px;height:20px;flex-shrink:0;color:var(--red)}.sidebar-nav button[aria-pressed=true]{background:#fceacc;color:var(--dark);box-shadow:inset 4px 0 var(--red)}.sidebar-nav button:hover{background:#fbf0e2}
+.sidebar-caption{padding:16px 10px;font-size:13px;color:var(--red)}
+#menuBackdrop{position:fixed;inset:var(--header-height) 0 0;border:0;border-radius:0;background:#25131b88;z-index:18;padding:0;width:100%;height:auto}
+main{max-width:none;margin:0;padding:24px 18px 56px}.content{max-width:760px;margin:auto}
+body.authorized:not(.compact):not(.menu-closed) main{margin-left:var(--side-width)}
+body.menu-closed .sidebar,body.compact:not(.menu-open) .sidebar{transform:translateX(-105%);visibility:hidden}
+body.compact .sidebar{box-shadow:8px 0 22px #30192222;width:min(290px,86vw)}
+body[data-preview=tablet],body[data-preview=phone]{margin:0 auto;border-inline:1px solid var(--line);min-height:100vh}
+body[data-preview=tablet]{max-width:820px}body[data-preview=phone]{max-width:410px}
+body[data-preview=tablet] .sidebar,body[data-preview=phone] .sidebar{position:fixed;left:var(--preview-left,0px)}
+body[data-preview=phone] main{padding:12px}
+body[data-preview=phone] .grid.form{grid-template-columns:1fr}
+body[data-preview=phone] .preview-picker>span{display:none}
+body[data-preview=phone] .header-left strong{font-size:16px}
+body[data-preview=phone] .header-left p{font-size:11px}
+body[data-preview=phone] .preview-picker select{max-width:112px;font-size:12px}
+body[data-preview=phone] header.app-header{padding:10px}
+@media(max-width:600px){header.app-header{padding:10px 12px}.header-left strong{font-size:16px}.header-left p{font-size:11px}.preview-picker>span{display:none}.preview-picker select{max-width:112px;font-size:12px}main{padding:12px}}
+@media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
 </style></head>
-<body><header><strong>Marianna</strong><p>Area personale delle assistenti</p></header><main>
+<body><header class="app-header"><div class="header-left"><button type="button" id="menuToggle" aria-label="Apri o chiudi menu" aria-controls="sidebar" aria-expanded="false" hidden>☰</button><div><strong>Marianna · Area personale</strong><p id="headerName">Area personale delle assistenti</p></div></div><label class="preview-picker" id="previewLabel" hidden><span>Visualizzazione</span><select id="preview" aria-label="Visualizzazione"><option value="auto">Automatica</option><option value="desktop">Computer</option><option value="tablet">Tablet</option><option value="phone">Smartphone</option></select></label></header>
+<button type="button" id="menuBackdrop" aria-label="Chiudi menu" tabindex="-1" hidden></button>
+<aside id="sidebar" class="sidebar" hidden aria-label="Menu personale"><div class="sidebar-head">Menu <button type="button" id="menuClose" aria-label="Chiudi menu">×</button></div><nav class="sidebar-nav" aria-label="Funzioni personali"><button type="button" data-section="summary" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Riepilogo</span></button><button type="button" data-section="register" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M12 13v5M9.5 15.5h5"/></svg><span>Registra prestazione</span></button><button type="button" data-section="shifts" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 15l3 3 5-5"/></svg><span>Le mie prestazioni</span></button><button type="button" data-section="payments" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M15 14h3"/></svg><span>I miei pagamenti</span></button><button type="button" data-section="report" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>Report PDF</span></button></nav><p class="sidebar-caption">Area personale riservata</p></aside><main id="main"><div class="content">
 <p class="test">Ambiente di prova · non inserire dati reali.</p>
 <section class="card" id="gate" aria-live="polite"><h1 id="gateTitle">Apertura area personale…</h1><p id="gateMessage">Verifica del collegamento riservato.</p></section>
 <div id="app" hidden>
-<section class="card"><h1 id="greeting"></h1><p>Registra e consulta le tue prestazioni. Non occorre alcun login.</p><nav class="nav" aria-label="Funzioni personali"><button type="button" id="navRegister" aria-pressed="true">Registra prestazione</button><button type="button" id="navSummary" aria-pressed="false">Il mio riepilogo</button></nav></section>
+<section class="card"><h1 id="greeting" tabindex="-1"></h1><p id="sectionDescription">Registra e consulta le tue prestazioni. Non occorre alcun login.</p></section>
 <section class="card" id="registerPanel"><h2>Nuova prestazione</h2>
 <form id="workForm"><fieldset id="workFields" style="border:0;padding:0;margin:0;min-width:0"><div class="grid form">
 <label>Data<input id="date" name="data" type="date" required></label>
@@ -21,27 +52,27 @@
 <label class="full">Note facoltative<textarea name="note" maxlength="160" placeholder="Eventuali osservazioni"></textarea></label>
 </div><button class="primary wide" type="submit">Invia prestazione</button></fieldset></form>
 <p class="muted">Ogni prestazione resta in attesa di approvazione.</p><p id="workStatus" class="status" role="status" aria-live="polite"></p></section>
-<section class="card" id="summaryPanel" hidden><h2>Il mio riepilogo</h2>
+<section class="card" id="summaryPanel" hidden><h2 id="summaryTitle">Il mio riepilogo</h2>
 <div class="grid"><label>Dal<input id="from" type="date"></label><label>Al<input id="to" type="date"></label></div>
 <button type="button" class="primary wide" id="refresh">Aggiorna riepilogo</button><p id="summaryStatus" class="status" role="status" aria-live="polite"></p>
 <div id="summaryData" hidden>
-<p class="muted">Importi relativi alle prestazioni svolte nel periodo selezionato.</p>
+<div id="summaryOverview"><p class="muted">Importi relativi alle prestazioni svolte nel periodo selezionato.</p>
 <div class="grid"><div class="money">Già saldato<strong id="paid"></strong></div><div class="money">Approvato da saldare<strong id="due"></strong></div><div class="money">In attesa<strong id="pending"></strong></div><div class="money">Prestazioni<strong id="count"></strong></div></div>
-<p id="anomalies" class="warn"></p>
-<button type="button" class="wide" id="pdf">Scarica il mio report PDF</button><p id="pdfStatus" class="status" role="status"></p><h2>Le mie prestazioni</h2>
-<label>Visualizza<select id="filter"><option value="all">Tutte</option><option value="pending">In attesa o da verificare</option><option value="approved">Approvate</option><option value="paid">Saldate</option><option value="due">Approvate da saldare</option><option value="rejected">Rifiutate</option></select></label><div id="rows"></div>
-<h2 style="margin-top:24px">I miei pagamenti</h2><p class="muted">Storico per data di pagamento, che può differire dalla data della prestazione.</p><div class="money">Ricevuti nel periodo<strong id="paymentTotal"></strong></div><div id="payments"></div></div></section>
-</div></main>
+<p id="anomalies" class="warn"></p></div>
+<div id="reportView" hidden><p>Scarica il riepilogo delle tue prestazioni nel periodo selezionato, con compensi, rimborsi e stato dei pagamenti.</p><button type="button" class="wide" id="pdf">Scarica il mio report PDF</button><p id="pdfStatus" class="status" role="status"></p></div><div id="shiftsView" hidden><h2>Le mie prestazioni</h2>
+<label>Visualizza<select id="filter"><option value="all">Tutte</option><option value="pending">In attesa o da verificare</option><option value="approved">Approvate</option><option value="paid">Saldate</option><option value="due">Approvate da saldare</option><option value="rejected">Rifiutate</option></select></label><div id="rows"></div></div>
+<div id="paymentsView" hidden><h2>I miei pagamenti</h2><p class="muted">Storico per data di pagamento, che può differire dalla data della prestazione.</p><div class="money">Ricevuti nel periodo<strong id="paymentTotal"></strong></div><div id="payments"></div></div></div></section>
+</div></div></main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-let token='',person='',summary=null,sequence=0,registerBusy=false,pdfBusy=false;
+let token='',person='',summary=null,sequence=0,registerBusy=false,pdfBusy=false,section='register';
 const euro=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(v/100):'Non disponibile';
 const dateIt=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().join('/'):String(v||'');
 const duration=m=>Number.isSafeInteger(m)?Math.floor(m/60)+' h '+(m%60)+' min':'Non disponibile';
 const errText=e=>String(e&&e.message?e.message:e||'Servizio non disponibile.');
-function setGate(title,message){$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;}
-function secureFailure(e){const msg=errText(e);if(/collegamento non valido|accesso revocato|accesso non autorizzato/i.test(msg)){token='';summary=null;$('rows').replaceChildren();$('payments').replaceChildren();$('summaryData').hidden=true;setGate('Collegamento non valido','Chiedi all’amministratore un nuovo collegamento personale.');return true;}return false;}
+function setGate(title,message){$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('previewLabel').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
+function secureFailure(e){const msg=errText(e);if(/collegamento non valido|accesso revocato|accesso non autorizzato/i.test(msg)){token='';sequence++;summary=null;$('rows').replaceChildren();$('payments').replaceChildren();$('summaryData').hidden=true;setGate('Collegamento non valido','Chiedi all’amministratore un nuovo collegamento personale.');return true;}return false;}
 function today(){const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');}
 function init(location){
  const hash=String(location&&location.hash||'').replace(/^#/,'');
@@ -50,14 +81,51 @@ function init(location){
  token=match[1];
  google.script.run.withSuccessHandler(r=>{
   if(!r||r.test!==true||!['Sara','Sonia'].includes(r.person)){setGate('Accesso non disponibile','Contatta l’amministratore.');return;}
-  person=r.person;$('greeting').textContent='Ciao '+person+'!';$('gate').hidden=true;$('app').hidden=false;
+  person=r.person;$('greeting').textContent='Ciao '+person+'!';$('headerName').textContent=person+' · Area riservata';$('gate').hidden=true;$('app').hidden=false;$('sidebar').hidden=false;$('menuToggle').hidden=false;$('previewLabel').hidden=false;document.body.classList.add('authorized');applyPreview();showPanel('register',false);
  }).withFailureHandler(e=>{if(!secureFailure(e))setGate('Accesso non disponibile','Riapri il collegamento e riprova.');}).verificaLinkPersonaleTest(token);
 }
-function showPanel(which){
- const isRegister=which==='register';$('registerPanel').hidden=!isRegister;$('summaryPanel').hidden=isRegister;
- $('navRegister').setAttribute('aria-pressed',String(isRegister));$('navSummary').setAttribute('aria-pressed',String(!isRegister));
- if(!isRegister)refresh();
+const sectionNames={summary:'Il mio riepilogo',register:'Registra prestazione',shifts:'Le mie prestazioni',payments:'I miei pagamenti',report:'Report PDF'};
+const sectionDescriptions={summary:'Consulta i compensi, le prestazioni e gli importi in attesa.',register:'Registra una nuova prestazione, senza PIN o login.',shifts:'Consulta le prestazioni e il loro stato di approvazione.',payments:'Consulta i pagamenti che hai ricevuto.',report:'Scarica il report delle tue prestazioni.'};
+function syncMenu(){
+ const compact=document.body.classList.contains('compact'),authorized=document.body.classList.contains('authorized');
+ const open=authorized&&(compact?document.body.classList.contains('menu-open'):!document.body.classList.contains('menu-closed'));
+ $('menuToggle').setAttribute('aria-expanded',String(open));$('menuBackdrop').hidden=!(open&&compact);
+ $('sidebar').inert=!open;
+ $('main').inert=!!(open&&compact);
 }
+function closeMenu(focus=true){
+ document.body.classList.remove('menu-open');document.body.classList.add('menu-closed');syncMenu();if(focus)$('menuToggle').focus();
+}
+function openMenu(){
+ document.body.classList.remove('menu-closed');document.body.classList.add('menu-open');syncMenu();$('menuClose').focus();
+}
+function applyPreview(){
+ const value=$('preview').value,wasCompact=document.body.classList.contains('compact');
+ document.body.dataset.preview=value;
+ const compact=value==='phone'||value==='tablet'||window.innerWidth<=980;
+ document.body.classList.toggle('compact',compact);
+ if(compact&&!wasCompact){document.body.classList.remove('menu-open');document.body.classList.add('menu-closed');}
+ if(!compact&&wasCompact){document.body.classList.remove('menu-closed','menu-open');}
+ document.body.style.setProperty('--preview-left',Math.max(0,document.body.getBoundingClientRect().left)+'px');
+ document.body.style.setProperty('--header-height',$('menuToggle').closest('header').offsetHeight+'px');
+ syncMenu();
+}
+function showPanel(which,focus=true){
+ if(!Object.prototype.hasOwnProperty.call(sectionNames,which))return;
+ section=which;
+ const isRegister=which==='register';$('registerPanel').hidden=!isRegister;$('summaryPanel').hidden=isRegister;
+ $('summaryOverview').hidden=which!=='summary';$('shiftsView').hidden=which!=='shifts';$('paymentsView').hidden=which!=='payments';$('reportView').hidden=which!=='report';
+ $('summaryTitle').textContent=sectionNames[which];$('sectionDescription').textContent=sectionDescriptions[which];
+ document.querySelectorAll('[data-section]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.section===which)));
+ if(document.body.classList.contains('compact'))closeMenu(false);
+ if(!isRegister)refresh();
+ if(focus){$('greeting').focus();window.scrollTo(0,0);}
+}
+$('menuToggle').addEventListener('click',()=>{$('menuToggle').getAttribute('aria-expanded')==='true'?closeMenu():openMenu();});
+$('menuClose').addEventListener('click',()=>closeMenu());$('menuBackdrop').addEventListener('click',()=>closeMenu());
+$('preview').addEventListener('change',applyPreview);window.addEventListener('resize',applyPreview);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('menuToggle').getAttribute('aria-expanded')==='true')closeMenu();});
+document.querySelectorAll('[data-section]').forEach(b=>b.addEventListener('click',()=>showPanel(b.dataset.section)));
 function updateTransport(){
  const a=$('activity').value==='Accompagnamento',t=$('transport');
  $('startLabel').textContent=a?'Inizio accompagnamento':'Ingresso';$('endLabel').textContent=a?'Fine accompagnamento':'Uscita';
@@ -99,7 +167,7 @@ function renderSummary(r){
  r.payments.forEach(p=>{const a=elem('article','','entry');a.append(elem('h3',dateIt(p.date)+' · '+euro(p.cents)),elem('p','Periodo prestazioni: '+dateIt(p.from)+' – '+dateIt(p.to),'muted'),elem('p','Fonte: '+p.source));$('payments').append(a);});
  renderRows();$('summaryData').hidden=false;
 }
-function invalidate(){sequence++;summary=null;$('summaryData').hidden=true;$('refresh').disabled=false;$('summaryStatus').textContent='Premi Aggiorna riepilogo.';}
+function invalidate(){sequence++;summary=null;$('pdfStatus').textContent='';$('summaryData').hidden=true;$('refresh').disabled=false;$('summaryStatus').textContent='Premi Aggiorna riepilogo.';}
 function refresh(){
  if(!token)return;const from=$('from').value,to=$('to').value;invalidate();const seq=sequence;
  if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){$('summaryStatus').textContent='Seleziona un periodo valido, di massimo un anno.';return;}
@@ -120,7 +188,7 @@ $('pdf').addEventListener('click',()=>{
  const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download=r.filename;a.target='_blank';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);$('pdfStatus').textContent='Download richiesto.';
  }catch(e){$('pdfStatus').textContent='PDF non disponibile. Riprova.';}}).withFailureHandler(e=>{release();if(seq!==sequence)return;if(!secureFailure(e))$('pdfStatus').textContent='PDF non disponibile. Riprova.';}).pdfPersonaleTest(token,from,to);
 });
-$('navRegister').addEventListener('click',()=>showPanel('register'));$('navSummary').addEventListener('click',()=>showPanel('summary'));$('refresh').addEventListener('click',refresh);$('from').addEventListener('change',invalidate);$('to').addEventListener('change',invalidate);$('filter').addEventListener('change',renderRows);
+$('refresh').addEventListener('click',refresh);$('from').addEventListener('change',invalidate);$('to').addEventListener('change',invalidate);$('filter').addEventListener('change',renderRows);
 const now=today(),ym=now.slice(0,7),y=+ym.slice(0,4),m=+ym.slice(5,7);$('date').value=now;$('from').value=ym+'-01';$('to').value=ym+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0');updateTransport();
 try{google.script.url.getLocation(init);}catch(e){setGate('Accesso non disponibile','Apri il collegamento direttamente nel browser.');}
 </script></body></html>
