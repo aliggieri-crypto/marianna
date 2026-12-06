@@ -7,7 +7,7 @@
  */
 function chiamaPonteAdminTest_(action,data){
   const who=checkAdmin_();
-  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest','adminStoricoPagamentiTest','adminMonteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest'].includes(action))
+  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest','adminStoricoPagamentiTest','adminMonteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','adminOperazioneArchivioTest'].includes(action))
     throw new Error('Operazione non consentita.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('ADMIN_BRIDGE_URL')||'').trim();
@@ -36,6 +36,7 @@ function chiamaPonteAdminTest_(action,data){
 
 /** Diagnostica locale: NON stampa URL, identità o segreti. */
 function verificaConfigurazionePonteAdminTest(){
+  checkAdminOwner_();
   const props=PropertiesService.getScriptProperties();
   const rawUrl=String(props.getProperty('ADMIN_BRIDGE_URL')||'');
   const rawSecret=String(props.getProperty('ADMIN_BRIDGE_SECRET')||'');
@@ -57,7 +58,7 @@ function verificaConfigurazionePonteAdminTest(){
  * Non stampa indirizzi/chiavi e non modifica il segreto.
  */
 function ripristinaUrlPonteAdminTest(){
-  checkAdmin_();
+  checkAdminOwner_();
   const url='https://script.google.com/macros/s/AKfycbwBk7nT0NKw06LStBExjnO_D7n8Q_Kwl9Y0ygktSH5GpMczKTAyJuwKS8dEF0EG-7g/exec';
   PropertiesService.getScriptProperties().setProperty('ADMIN_BRIDGE_URL',url);
   const check=verificaConfigurazionePonteAdminTest();
@@ -275,3 +276,6 @@ function inviaReportAdminTest(kind,person,recipient,filename,base64,ticket,draft
  throw Error('Invio non consentito.');
 }
 function verificaAutorizzazioneEmailAdminTest(){checkAdmin_();return {test:true,mailAvailable:MailApp.getRemainingDailyQuota()>0};}
+
+/** Solo operazioni nominative autorizzate, nessun accesso al foglio dal portale. */
+function chiamaArchivioAdminMultiTest_(operation,args){checkAdmin_();return chiamaPonteAdminTest_('adminOperazioneArchivioTest',{operation,args});}
