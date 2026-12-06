@@ -652,7 +652,7 @@ function homeMariannaPonteTest_(p){
   const person=String(r[3]||'').trim().toLowerCase(),date=dataPonte_(r[2]),id=String(r[0]||'').trim(),status=String(r[14]||'In attesa').trim(),paid=String(r[21]||'').trim();
   if(!['sara','sonia'].includes(person)||!validDate(date)||!id||ids.has(id)||!['In attesa','Da verificare','Approvato','Rifiutato'].includes(status)||!['','Non saldato','Saldato'].includes(paid)){anomalies++;return;}ids.add(id);
   const linked=!!String(r[20]||'').trim()||refs.has(id);
-  if(paid==='Saldato'||linked){if(paid!=='Saldato'||!linked||status!=='Approvato')anomalies++;return;}
+  if(paid==='Saldato'||linked){const payId=String(r[20]||'').trim();if(paid!=='Saldato'||!payId||!refs.has(id)||!index.payments.has(payId)||status!=='Approvato')anomalies++;return;}
   if(date>today){if(['In attesa','Da verificare'].includes(status))futurePending++;if(status==='Approvato')futureApproved++;return;}
   if(date<earliest)earliest=date;
   if(!['In attesa','Da verificare'].includes(status))return;
