@@ -1098,7 +1098,7 @@ $('#manualShiftReload').addEventListener('click',manualShiftLoad);
 let reportFile=null,reportRecipient=null,reportSeq=0,reportTextData=null;
 function reportSetStatus(message){$('#reportStatus').textContent=message;}
 function reportReset(){
- reportSeq++;reportFile=null;reportRecipient=null;reportTextData=null;shareReportTicket=null;shareReportBase64=null;
+ mailConfirmClose_();reportSeq++;reportFile=null;reportRecipient=null;reportTextData=null;shareReportTicket=null;shareReportBase64=null;
  ['reportShare','reportEmail'].forEach(id=>{$('#'+id).removeAttribute('href');$('#'+id).setAttribute('aria-disabled','true');});
  $('#reportText').value='';$('#reportTextPreview').hidden=true;$('#reportTextPreview').open=false;
  $('#reportCopy').disabled=true;
@@ -1295,7 +1295,7 @@ function pressResetForm(){
  const h=Number(now.time.slice(0,2));pressEl('pressPeriod').value=h<6?'Notte':h<11?'Mattina':h<14?'Metà giornata':h<19?'Pomeriggio':h<24?'Sera':'Notte';
  pressEl('pressFormTitle').textContent='Nuova sessione di misurazione';pressEl('pressSave').textContent='Registra sessione';pressEl('pressCancel').hidden=true;pressPreview();
 }
-function pressClearPdf(){pressPdfSeq++;pressFile=null;pressMailTicket=null;pressMailBase64=null;pressEl('pressShare').hidden=true;pressEl('pressShareStatus').textContent='';pressEl('pressPdf').disabled=!pressData||!pressData.rows.length;}
+function pressClearPdf(){mailConfirmClose_();pressPdfSeq++;pressFile=null;pressMailTicket=null;pressMailBase64=null;pressEl('pressShare').hidden=true;pressEl('pressShareStatus').textContent='';pressEl('pressPdf').disabled=!pressData||!pressData.rows.length;}
 function pressInvalidate(){pressSeq++;pressData=null;pressClearPdf();['pressSummary','pressCharts','pressDaily','pressHistory'].forEach(id=>pressEl(id).replaceChildren());pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Aggiorna lo storico per il periodo selezionato.';}
 function pressFilterArgs(){const from=pressEl('pressFrom').value,to=pressEl('pressTo').value,period=pressEl('pressFilter').value;if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Seleziona un periodo valido, al massimo 367 giorni.');return {from,to,period};}
 function pressLoad(){
@@ -1356,7 +1356,7 @@ function pressInit(){
  pressEl('pressRefresh').addEventListener('click',pressLoad);pressEl('pressPreset').addEventListener('change',()=>{pressPresetApply();pressLoad();});['pressFrom','pressTo'].forEach(id=>pressEl(id).addEventListener('change',()=>{pressEl('pressPreset').value='custom';pressInvalidate();}));pressEl('pressFilter').addEventListener('change',pressLoad);pressEl('pressMode').addEventListener('change',()=>{pressClearPdf();pressRenderCharts();});
  pressEl('pressPdf').addEventListener('click',pressGenerate);pressEl('pressDownload').addEventListener('click',pressDownload);
  pressEl('pressWhatsApp').addEventListener('click',()=>sharePdfWa_(pressFile,'',s=>pressEl('pressShareStatus').textContent=s));
- pressEl('pressMailContact').addEventListener('change',()=>{pressEl('pressEmail').disabled=!(pressMailTicket&&pressEl('pressMailContact').value);});
+ pressEl('pressMailContact').addEventListener('change',()=>{mailConfirmClose_();pressEl('pressEmail').disabled=!(pressMailTicket&&pressEl('pressMailContact').value);});
  pressEl('pressEmail').addEventListener('click',sharePressioneEmail);
  pressEl('pressCopy').addEventListener('click',async()=>{if(!pressData||!pressFile)return;const d=pressData,s='Diario pressione – TEST, dati fittizi\n'+pressFmtDate(d.from)+' – '+pressFmtDate(d.to)+'\nSessioni: '+d.rows.length+' · rilevazioni: '+d.count+'\nMedia: '+pressTriplet(d.avg)+'\nMinimi: '+pressTriplet(d.min)+'\nMassimi: '+pressTriplet(d.max)+'\n'+d.daily.map(r=>pressFmtDate(r.date)+': '+pressTriplet(r.avg)+' ('+r.count+' rilevazioni)').join('\n');try{await navigator.clipboard.writeText(s);pressEl('pressShareStatus').textContent='Riepilogo copiato. Incollalo solo in un messaggio a un destinatario autorizzato.';}catch(e){pressEl('pressShareStatus').textContent='Copia non disponibile. Scarica il PDF.';}});
 }
@@ -1373,18 +1373,37 @@ async function sharePdfCopy_(text,status){try{await navigator.clipboard.writeTex
 
 var shareReportTicket=null,shareReportBase64=null,pressMailTicket=null,pressMailBase64=null,pressMailContacts=[];
 function sharePrestazioniEmail(){
- if(!reportFile||!reportRecipient||!reportRecipient.email||!shareReportTicket)return;
- const recipient=reportRecipient.email,person=reportRecipient.person,seq=reportSeq;
- if(!window.confirm('Inviare il PDF TEST '+reportFile.name+' a '+recipient+'?'))return;
+ if(!reportFile||!reportRecipient||!reportRecipient.email||!shareReportTicket){reportSetStatus('Prepara il PDF e verifica che sia configurato un indirizzo email.');return;}
+ const recipient=reportRecipient.email,person=reportRecipient.person,seq=reportSeq,file=reportFile,ticket=shareReportTicket,base64=shareReportBase64;
+ mailConfirmOpen_($('#reportEmail'),file.name,recipient,()=>seq===reportSeq&&reportFile===file&&shareReportTicket===ticket&&reportRecipient.email===recipient,()=>{
  $('#reportEmail').disabled=true;reportSetStatus('Invio email in corso…');
- google.script.run.withSuccessHandler(r=>{if(seq!==reportSeq)return;shareReportTicket=null;reportSetStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(()=>{if(seq!==reportSeq)return;shareReportTicket=null;reportSetStatus('Invio non confermato. Controlla la posta, le autorizzazioni e il recapito. Non ripetere senza verifica.');}).inviaReportMariannaTest('prestazioni',person,recipient,reportFile.name,shareReportBase64,shareReportTicket);
+ google.script.run.withSuccessHandler(r=>{if(seq!==reportSeq)return;shareReportTicket=null;reportSetStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(()=>{if(seq!==reportSeq)return;shareReportTicket=null;reportSetStatus('Invio non confermato. Controlla la posta, le autorizzazioni e il recapito. Non ripetere senza verifica.');}).inviaReportMariannaTest('prestazioni',person,recipient,file.name,base64,ticket);
+ },reportSetStatus);
 }
 function sharePressioneEmail(){
- const recipient=pressEl('pressMailContact').value;if(!pressFile||!pressMailTicket||!pressMailContacts.some(r=>r.email===recipient))return;
- if(!window.confirm('Inviare il PDF sanitario TEST '+pressFile.name+' a '+recipient+'?'))return;
- const seq=pressPdfSeq,status=s=>pressEl('pressShareStatus').textContent=s;
+ const recipient=pressEl('pressMailContact').value,status=s=>pressEl('pressShareStatus').textContent=s;
+ if(!pressFile||!pressMailTicket||!pressMailContacts.some(r=>r.email===recipient)){status('Seleziona un destinatario autorizzato e prepara il PDF.');return;}
+ const seq=pressPdfSeq,file=pressFile,ticket=pressMailTicket,base64=pressMailBase64;
+ mailConfirmOpen_(pressEl('pressEmail'),file.name,recipient,()=>seq===pressPdfSeq&&pressFile===file&&pressMailTicket===ticket&&pressEl('pressMailContact').value===recipient,()=>{
  pressEl('pressEmail').disabled=true;pressEl('pressMailContact').disabled=true;status('Invio email in corso…');
- google.script.run.withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressMailContact').disabled=false;pressMailTicket=null;status(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressMailContact').disabled=false;pressMailTicket=null;status('Invio non confermato. Controlla la posta e le autorizzazioni prima di riprovare.');}).inviaReportMariannaTest('pressione','',recipient,pressFile.name,pressMailBase64,pressMailTicket);
+ google.script.run.withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressMailContact').disabled=false;pressMailTicket=null;status(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressMailContact').disabled=false;pressMailTicket=null;status('Invio non confermato. Controlla la posta e le autorizzazioni prima di riprovare.');}).inviaReportMariannaTest('pressione','',recipient,file.name,base64,ticket);
+ },status);
 }
+
+function mailConfirmClose_(){const el=document.getElementById('mailConfirmPanel');if(el)el.remove();}
+function mailConfirmOpen_(button,filename,recipient,isValid,send,status){
+ mailConfirmClose_();
+ const panel=document.createElement('section');panel.id='mailConfirmPanel';panel.setAttribute('role','group');panel.setAttribute('aria-label','Conferma invio email');panel.style.cssText='flex:1 0 100%;width:100%;box-sizing:border-box;padding:14px;border:1px solid #8e1f2f;border-radius:10px;background:#fffaf0;color:#54121e;margin:8px 0;overflow-wrap:anywhere';
+ const title=document.createElement('strong');title.textContent='Conferma invio email con PDF allegato';
+ const to=document.createElement('p');to.textContent='Destinatario: '+recipient;
+ const file=document.createElement('p');file.textContent='Allegato: '+filename;
+ const note=document.createElement('p');note.textContent='Ambiente TEST – dati fittizi. Controlla il destinatario prima di inviare.';
+ const yes=document.createElement('button'),no=document.createElement('button');yes.type=no.type='button';yes.textContent='Conferma e invia';no.textContent='Annulla';yes.style.cssText='background:#8e1f2f;color:white;min-height:44px;margin:4px;padding:8px 14px;border:0;border-radius:8px';no.style.cssText='min-height:44px;margin:4px;padding:8px 14px;border:1px solid #8e1f2f;border-radius:8px';
+ panel.append(title,to,file,note,yes,no);button.parentNode.insertBefore(panel,button.nextSibling);
+ no.addEventListener('click',()=>{mailConfirmClose_();status('Invio annullato.');button.focus();});
+ yes.addEventListener('click',()=>{if(!isValid()){mailConfirmClose_();status('Report o destinatario cambiato. Prepara nuovamente il PDF.');return;}yes.disabled=true;mailConfirmClose_();try{send();}catch(e){status('Impossibile avviare l’invio. Controlla il servizio e la posta prima di riprovare.');}});
+ status('Controlla i dati e premi Conferma e invia.');yes.focus();
+}
+
 </script>
 </body></html>
