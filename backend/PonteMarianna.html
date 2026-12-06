@@ -219,13 +219,17 @@ body.shift-conflict-open{overflow:hidden}
      <option value="all">Tutte le assistenti</option><option value="sara">Sara</option><option value="sonia">Sonia</option>
     </select>
    </label>
+   <label id="paymentModeLabel" hidden>Visualizza<select id="paymentMode"><option value="due">Prestazioni da saldare</option><option value="paid">Prestazioni già saldate</option><option value="all">Tutti i pagamenti</option></select></label>
+   <label id="paymentFilterLabel" hidden>Fonte dei pagamenti saldati<select id="paymentFilter" disabled><option value="all">Tutte le fonti</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option><option value="unknown">Non specificato</option></select></label>
    <label>Dal<input id="start" type="date"></label>
    <label>Al<input id="end" type="date"></label>
    <button type="button" id="refresh">Aggiorna</button>
   </div>
+  <p id="paymentFilterHelp" class="page-subtitle" hidden></p>
   <p id="status" role="status" aria-live="polite"></p>
   <div id="summary" class="amount"></div>
   <div id="list"></div>
+  <div id="paymentHistory" hidden></div>
  </section>
  <section id="budgetPanel" class="card budget-panel" aria-labelledby="budgetTitle">
   <h2 id="budgetTitle">Quanto posso ancora spendere?</h2>
@@ -466,6 +470,7 @@ function changeTab(next){
  $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
  $('#tabPagamenti').setAttribute('aria-pressed',String(tab==='pagamenti'));
  $('#personLabel').hidden=tab!=='pagamenti';
+ aggiornaFiltriPagamentiMarianna();
  $('#expenseFormSection').hidden=tab!=='spese';
  $('#manualShiftSection').hidden=tab!=='turni';
  if(tab==='turni')manualShiftLoad();
@@ -531,6 +536,73 @@ function dettaglioRigaPagamento(p){return p.activity+(p.mezzo?' in '+p.mezzo.toL
  ' · '+(p.activity==='Accompagnamento'?'Forfait '+eur(p.forfaitCents):'Compenso ore '+eur(p.workCents))+
  ' · '+(p.mezzo==='Automobile'?'Benzina ':'Rimborso ')+eur(p.refundCents)+' · Totale '+eur(p.cents);}
 
+
+function validaStoricoPagamenti(data,person,from,to,source){
+ if(!data||data.test!==true||data.person!==person||data.from!==from||data.to!==to||data.source!==source||!Array.isArray(data.entries)||!Number.isSafeInteger(data.totalCents)||data.totalCents<0)throw Error('Storico non valido.');
+ const seen=new Set();
+ data.entries.forEach(e=>{
+  if(!e||!e.id||seen.has(e.id)||!['sara','sonia'].includes(e.person)||person!=='all'&&e.person!==person||e.date<from||e.date>to||
+   !['Poste','Contanti','Non specificato'].includes(e.source)||source!=='all'&&e.source!==(source==='unknown'?'Non specificato':source)||!Number.isSafeInteger(e.cents)||e.cents<0||typeof e.breakdownValid!=='boolean'||!Array.isArray(e.items))throw Error('Movimento storico non valido.');
+  seen.add(e.id);
+ });
+ if(data.entries.reduce((a,e)=>a+e.cents,0)!==data.totalCents)throw Error('Totale storico non coerente.');
+ return data;
+}
+function totaliStoricoPagamenti(entries){
+ const sum={work:0,forfait:0,refund:0,serviceMinutes:0,accompMinutes:0,unknown:0,total:0,count:0,unknownCount:0};
+ entries.forEach(e=>{
+  sum.total+=e.cents;sum.count++;
+  if(!e.breakdownValid){sum.unknown+=e.cents;sum.unknownCount++;return;}
+  let s={work:0,forfait:0,refund:0,serviceMinutes:0,accompMinutes:0},ok=e.items.length>0;
+  e.items.forEach(p=>{
+   if(![p.workCents,p.forfaitCents,p.refundCents,p.cents,p.minutes].every(x=>Number.isSafeInteger(x)&&x>=0)||p.workCents+p.forfaitCents+p.refundCents!==p.cents||!['Pulizie','Assistenza','Altro','Accompagnamento'].includes(p.activity)){ok=false;return;}
+   s.work+=p.workCents;s.forfait+=p.forfaitCents;s.refund+=p.refundCents;
+   if(p.activity==='Accompagnamento')s.accompMinutes+=p.minutes;else s.serviceMinutes+=p.minutes;
+  });
+  if(!ok||s.work+s.forfait+s.refund!==e.cents){sum.unknown+=e.cents;sum.unknownCount++;return;}
+  Object.keys(s).forEach(k=>sum[k]+=s[k]);
+ });
+ return sum;
+}
+function righeStoricoPagamenti(entries){
+ const s=totaliStoricoPagamenti(entries);
+ return ['Compensi orari saldati: '+eur(s.work),'Forfait saldati: '+eur(s.forfait),'Rimborsi saldati: '+eur(s.refund),
+ 'Ore retribuite: '+durataPagamento(s.serviceMinutes),'Durata informativa accompagnamenti: '+durataPagamento(s.accompMinutes),
+ ...(s.unknownCount?['Importi senza dettaglio riconciliato: '+eur(s.unknown)+' ('+s.unknownCount+' pagamenti). Le voci sopra includono solo i dettagli disponibili.']:[]),
+ ...['Poste','Contanti','Non specificato'].map(k=>k+': '+eur(entries.filter(e=>e.source===k).reduce((a,e)=>a+e.cents,0))),
+ s.count+' pagamenti confermati'];
+}
+
+function aggiornaFiltriPagamentiMarianna(){
+ const visible=tab==='pagamenti',mode=$('#paymentMode').value;
+ $('#paymentModeLabel').hidden=!visible;
+ $('#paymentFilterLabel').hidden=!visible;
+ $('#paymentFilter').disabled=mode==='due';
+ $('#paymentFilterHelp').hidden=!visible;
+ $('#paymentFilterHelp').textContent=mode==='due'?'Periodo riferito alla data del servizio. La fonte sarà scelta al momento del pagamento.':mode==='paid'?'Periodo riferito alla data effettiva del pagamento.':'Il periodo si riferisce alla data del servizio per gli importi da saldare, e alla data del pagamento per lo storico. Il filtro fonte riguarda solo i saldi già registrati.';
+ $('#paymentHistory').hidden=!visible||mode==='due';
+}
+function disegnaStoricoMarianna(data){
+ const target=$('#paymentHistory');target.replaceChildren();target.hidden=false;
+ const create=(tag,txt,cls)=>{const el=document.createElement(tag);el.textContent=txt;if(cls)el.className=cls;return el;};
+ const overview=document.createElement('section');overview.className='shift-cost';
+ overview.append(create('h3','Storico dei pagamenti confermati'),create('strong','Totale saldato: '+eur(data.totalCents),'shift-cost-total'));
+ righeStoricoPagamenti(data.entries).forEach(s=>overview.append(create('div',s)));
+ target.append(overview);
+ (data.person==='all'?['sara','sonia']:[data.person]).forEach(id=>{
+  const entries=data.entries.filter(e=>e.person===id),box=document.createElement('section');box.className='shift-cost';
+  box.append(create('h3',id==='sara'?'Sara':'Sonia'),create('strong',eur(entries.reduce((a,e)=>a+e.cents,0))));
+  righeStoricoPagamenti(entries).forEach(s=>box.append(create('div',s)));
+  entries.forEach(e=>{
+   const line=create('div',displayDate(e.date)+' · '+e.source+' · '+eur(e.cents)+' · periodo servizi '+displayDate(e.from)+' / '+displayDate(e.to),'line');
+   if(e.breakdownValid)e.items.forEach(p=>line.append(create('div',displayDate(p.date)+' · '+p.activity+(p.mezzo?' in '+p.mezzo.toLowerCase():'')+' · '+eur(p.cents),'page-subtitle')));
+   else line.append(create('div','Dettaglio prestazioni non disponibile o da riconciliare.','page-subtitle'));
+   box.append(line);
+  });
+  if(!entries.length)box.append(create('p','Nessun pagamento confermato per questa selezione.'));
+  target.append(box);
+ });
+}
 function renderPagamentiTutte(results,from,to){
  const sum=riepilogoImportiPagamento(results.flatMap(r=>r.items),results.reduce((a,r)=>a+r.totalCents,0));
  $('#summary').textContent='Totale da liquidare: '+eur(sum.total);
@@ -555,6 +627,7 @@ function renderPagamentiTutte(results,from,to){
 function refresh(){
  const currentRequest=++requestSequence;
  const requestedTab=tab;
+ aggiornaFiltriPagamentiMarianna();$('#paymentHistory').replaceChildren();
  const from=$('#start').value,to=$('#end').value;
  if(!from||!to||from>to){$('#status').textContent='Seleziona un periodo valido.';return;}
  $('#refresh').disabled=true;$('#list').replaceChildren();$('#summary').textContent='';
@@ -575,6 +648,17 @@ function refresh(){
   return;
  }
  if(requestedTab==='pagamenti'){
+   const mode=$('#paymentMode').value,person=$('#person').value,sourceFilter=$('#paymentFilter').value;
+   if(mode!=='due'){
+    google.script.run.withSuccessHandler(function(data){
+     if(currentRequest!==requestSequence||tab!=='pagamenti')return;
+     try{disegnaStoricoMarianna(validaStoricoPagamenti(data,person,from,to,sourceFilter));
+      if(mode==='paid'){$('#summary').textContent='Totale saldato: '+eur(data.totalCents);$('#status').textContent='Storico aggiornato.';}
+     }catch(e){$('#paymentHistory').textContent='Storico non disponibile: '+e.message;}
+     if(mode==='paid')$('#refresh').disabled=false;
+    }).withFailureHandler(function(e){if(currentRequest===requestSequence){$('#paymentHistory').textContent='Storico non disponibile: '+(e.message||e);if(mode==='paid'){$('#status').textContent='Errore nello storico.';$('#refresh').disabled=false;}}}).storicoPagamentiMariannaTest(person,from,to,sourceFilter);
+    if(mode==='paid')return;
+   }
    if($('#person').value==='all'){
     const read=person=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).anteprimaPagamentoMariannaPonteTest(person,from,to));
     Promise.all(['sara','sonia'].map(read)).then(function(results){
@@ -603,7 +687,7 @@ function refresh(){
      if(data.canConfirm&&data.items.length>0&&data.totalCents>0&&!data.excluded.some(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato')){
        const box=document.createElement('div');box.className='payment-confirm';
        const label=document.createElement('label');
-       label.textContent='Fonte del pagamento';
+       label.textContent='Fonte per il nuovo pagamento';
        const source=document.createElement('select');source.id='paySource';
        source.setAttribute('aria-label','Fonte del pagamento');
        [['','Seleziona'],['Poste','Poste'],['Contanti','Contanti']].forEach(function(opt){
@@ -771,6 +855,7 @@ $('#tabSpese').addEventListener('click',()=>changeTab('spese'));
 $('#tabTurni').addEventListener('click',()=>changeTab('turni'));
 $('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));
 $('#person').addEventListener('change',()=>{if(tab==='pagamenti')refresh();});
+['paymentMode','paymentFilter'].forEach(id=>$('#'+id).addEventListener('change',()=>{if(tab==='pagamenti')refresh();}));
 $('#refresh').addEventListener('click',refresh);
 function periodoMeseCorrenteRoma(now){
  const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now);
