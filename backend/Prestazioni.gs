@@ -533,6 +533,7 @@ function htmlReportPrestazioniPonteTest_(report){
  ((p.missingDuration+d.missingDuration)?'<p>Durate non disponibili per '+(p.missingDuration+d.missingDuration)+' prestazioni incluse nei totali economici.</p>':'')+
  '<h2>Dettaglio prestazioni</h2><table><thead><tr><th style="width:9%">Data</th><th style="width:12%">Orari</th><th style="width:17%">Attività</th><th style="width:11%">Durata</th><th style="width:11%">Verifica</th><th style="width:11%">Pagamento</th><th style="width:9%">Compenso ore</th><th style="width:8%">Forfait</th><th style="width:6%">Rimborsi</th><th style="width:6%">Totale</th></tr></thead><tbody>'+
  (rows||'<tr><td colspan="10">Nessuna prestazione nel periodo selezionato.</td></tr>')+'</tbody></table>'+
+ monteOreReportHtml_(report)+
  '<p class="note">Inf. = durata informativa, non retribuita a ore. n.d. = dato non disponibile o dettaglio non riconciliato. Le prestazioni in attesa, rifiutate o con anomalie non rientrano nei totali economici; gli importi delle prestazioni non saldate sono indicativi. Il documento non è una ricevuta di pagamento.</p></body></html>';
 }
 function blobReportPrestazioniPonteTest_(report){
@@ -579,3 +580,89 @@ function generaReportPrestazioniPonteTest_(p){
   return {test:true,person:report.person,filename:blob.getName(),count:report.rows.length,
     mimeType:'application/pdf',base64:Utilities.base64Encode(bytes),message:testoReportPrestazioniPonteTest_(report)};
 }
+
+
+/** Monte ore TEST: monitoraggio indipendente da compensi, approvazioni e pagamenti. */
+function monteDataValida_(s){
+ if(typeof s!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(s)||s<'2020-01-01'||s>'2100-12-31')return false;
+ const d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s;
+}
+function monteGiorno_(s,n){return new Date(Date.parse(s+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);}
+function monteLunedi_(s){return monteGiorno_(s,-((new Date(s+'T00:00:00Z').getUTCDay()+6)%7));}
+function monteStoria_(book,person){
+ const sh=book.getSheetByName('Monte ore assistenti');if(!sh)return [];
+ const header=['ID persona','Decorrenza','Minuti settimanali','Data registrazione','Registrato da'];
+ if(header.some((v,i)=>sh.getRange(1,1,1,5).getDisplayValues()[0][i]!==v))throw Error('Schema monte ore non valido.');
+ const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,5).getValues():[];
+ const seen=new Set(),out=[];
+ rows.forEach(r=>{
+  if(String(r[0]).trim().toLowerCase()!==person)return;
+  const from=dataPonte_(r[1]),minutes=Number(r[2]);
+  if(!monteDataValida_(from)||r[2]===''||!Number.isSafeInteger(minutes)||minutes<0||minutes>10080||seen.has(from))throw Error('Storico monte ore non valido.');
+  seen.add(from);out.push({from,minutes});
+ });
+ return out.sort((a,b)=>a.from.localeCompare(b.from));
+}
+function monteCalcola_(person,from,to,today,history,rows){
+ if(!monteDataValida_(from)||!monteDataValida_(to)||from>to||(Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Periodo non valido (massimo 367 giorni).');
+ const weeks=[],map=new Map();let numerator=0,rounded=0;
+ for(let day=from;day<=to;day=monteGiorno_(day,1)){
+  const monday=monteLunedi_(day);
+  if(!map.has(monday)){const w={week:monday,from:day,to:day,expected:0,actual:0,pending:0,accomp:0,pendingAccomp:0,unknownDays:0,invalid:0};map.set(monday,w);weeks.push(w);}
+  const w=map.get(monday);w.to=day;
+  const rate=history.filter(h=>h.from<=day).pop();
+  if(!rate){w.unknownDays++;continue;}
+  numerator+=rate.minutes;const n=Math.round(numerator/7);w.expected+=n-rounded;rounded=n;
+ }
+ const seen=new Set();
+ rows.forEach(r=>{
+  if(r.person!==person||r.date<from||r.date>to||r.date>today||!['Approvato','In attesa','Da verificare'].includes(r.state))return;
+  const w=map.get(monteLunedi_(r.date));if(!w)return;
+  if(!r.id||seen.has(r.id)||!Number.isSafeInteger(r.minutes)||r.minutes<=0||!['Pulizie','Assistenza','Altro','Accompagnamento'].includes(r.activity)){w.invalid++;return;}
+  seen.add(r.id);
+  if(r.activity==='Accompagnamento')w[r.state==='Approvato'?'accomp':'pendingAccomp']+=r.minutes;
+  else w[r.state==='Approvato'?'actual':'pending']+=r.minutes;
+ });
+ const total={expected:0,actual:0,pending:0,accomp:0,pendingAccomp:0,unknownDays:0,invalid:0,missing:0,extra:0};
+ weeks.forEach(w=>{
+  w.complete=!w.unknownDays&&!w.invalid;
+  w.missing=w.complete?Math.max(0,w.expected-w.actual):null;w.extra=w.complete?Math.max(0,w.actual-w.expected):null;
+  ['expected','actual','pending','accomp','pendingAccomp','unknownDays','invalid'].forEach(k=>total[k]+=w[k]);
+  if(w.complete){total.missing+=w.missing;total.extra+=w.extra;}
+  if(w.unknownDays)w.expected=null;
+ });
+ total.complete=!total.unknownDays&&!total.invalid;
+ if(total.unknownDays)total.expected=null;
+ total.net=total.complete?total.actual-total.expected:null;
+ if(!total.complete){total.missing=null;total.extra=null;}
+ const current=history.filter(h=>h.from<=today).pop()||null;
+ return {person,name:person==='sara'?'Sara':'Sonia',from,to,today,current,history:history.slice().reverse(),weeks,total};
+}
+function leggiMonteOrePonteTest_(p){
+ if(!p||Object.keys(p).sort().join(',')!=='from,person,to'||!['all','sara','sonia'].includes(p.person)||!monteDataValida_(p.from)||!monteDataValida_(p.to)||p.from>p.to||(Date.parse(p.to)-Date.parse(p.from))/86400000>366)throw Error('Filtri monte ore non validi.');
+ const book=archivioPonte_(),sh=book.getSheetByName('Prestazioni');
+ if(!sh)throw Error('Archivio prestazioni assente.');
+ const h=sh.getRange(1,1,1,15).getDisplayValues()[0];
+ if([[0,'ID prestazione'],[2,'Data servizio'],[3,'ID persona'],[5,'Ora inizio'],[6,'Ora fine'],[8,'Attività'],[14,'Stato verifica']].some(x=>h[x[0]]!==x[1]))throw Error('Schema prestazioni non valido.');
+ const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
+ const time=v=>v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'').trim();
+ const mins=v=>{const m=/^([01]\d|2[0-3]):([0-5]\d)(?::00)?$/.exec(v);return m?+m[1]*60+ +m[2]:null;};
+ const people=p.person==='all'?['sara','sonia']:[p.person];
+ const raw=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,15).getValues():[];
+ const rows=raw.filter(r=>people.includes(String(r[3]).trim().toLowerCase())).map(r=>{
+  const a=mins(time(r[5])),b=mins(time(r[6]));return {id:String(r[0]||''),person:String(r[3]).trim().toLowerCase(),date:dataPonte_(r[2]),activity:String(r[8]).trim(),state:String(r[14]||'In attesa').trim(),minutes:a!==null&&b!==null&&b>a?b-a:null};
+ });
+ return {test:true,from:p.from,to:p.to,today,people:people.map(person=>monteCalcola_(person,p.from,p.to,today,monteStoria_(book,person),rows))};
+}
+function monteOreReportHtml_(report){
+ try{
+  const x=leggiMonteOrePonteTest_({person:report.person,from:report.from,to:report.to}).people[0],t=x.total;
+  const h=m=>m===null?'n.d.':Math.floor(Math.abs(m)/60)+' h '+String(Math.abs(m)%60).padStart(2,'0')+' min';
+  const date=d=>d.split('-').reverse().join('/');
+  return '<h2>Monte ore (tutte le prestazioni del periodo, indipendentemente dal filtro del report)</h2><p>Previste: '+h(t.expected)+' | Effettuate e approvate: '+h(t.actual)+' | In attesa: '+h(t.pending)+' | Accompagnamenti esclusi: '+h(t.accomp)+'</p><p>Ore mancanti nelle settimane: '+h(t.missing)+' | Ore eccedenti nelle settimane: '+h(t.extra)+' | Saldo netto: '+(t.net===null?'n.d.':(t.net<0?'−':t.net>0?'+':'')+h(t.net))+'</p>'+
+   '<table><thead><tr><th>Settimana (intervallo selezionato)</th><th>Previste</th><th>Effettuate</th><th>In attesa</th><th>Mancanti</th><th>Eccedenti</th></tr></thead><tbody>'+x.weeks.map(w=>'<tr>'+[date(w.from)+' – '+date(w.to),h(w.expected),h(w.actual),h(w.pending),h(w.missing),h(w.extra)].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
+   '<p class="note">Obiettivi proporzionati ai giorni del periodo; minuti arrotondati cumulativamente. Ore effettuate fino al '+date(x.today)+'. Nessun blocco, riporto o effetto sui compensi.'+(t.unknownDays?' Giorni senza configurazione: '+t.unknownDays+'.':'')+(t.invalid?' Prestazioni da verificare: '+t.invalid+'.':'')+'</p>';
+ }catch(e){return '<h2>Monte ore</h2><p>Riepilogo monte ore non disponibile.</p>';}
+}
+
+function monteOrePersonaleTest(token,from,to){const person=identitaLinkPersonale_(token).toLowerCase();const r=leggiMonteOrePonteTest_({person,from,to});if(identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');return r;}
