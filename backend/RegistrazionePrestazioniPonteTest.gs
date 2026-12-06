@@ -84,9 +84,6 @@ function registraPrestazioneManualePonteTest_(p,email,role){
     const person=people.find(function(x){return x.id===v.person;});
     if(!person)throw new Error('Assistente non attiva.');
     // Congela il forfait vigente al momento della registrazione.
-    if(v.activity==='Accompagnamento'&&person.forfaitCents<=0)
-      return {test:true,conflict:true,message:'Forfait di accompagnamento non configurato per questa assistente. Nessuna registrazione.'};
-    const extra=v.activity==='Accompagnamento'?person.forfaitCents:0;
     const n=sh.getLastRow(),rows=n>1?sh.getRange(2,1,n-1,22).getValues():[];
     const clock=function(x){
       if(x instanceof Date)return Utilities.formatDate(x,'Europe/Rome','HH:mm');
@@ -121,6 +118,9 @@ function registraPrestazioneManualePonteTest_(p,email,role){
       return !a||!b||a>=b||v.start<b&&v.end>a;
     });
     if(overlaps)return {test:true,conflict:true,message:'Esiste già una prestazione della stessa assistente in questo intervallo, oppure un orario da verificare. Nessuna nuova registrazione.'};
+    if(v.activity==='Accompagnamento'&&person.forfaitCents<=0)
+      return {test:true,conflict:true,message:'Forfait di accompagnamento non configurato per questa assistente. Nessuna registrazione.'};
+    const extra=v.activity==='Accompagnamento'?person.forfaitCents:0;
     const fields=[v.id,new Date(),v.date,v.person,person.name,v.start,v.end,
       Math.round(v.minutes/60*100)/100,v.activity,v.mezzo,v.ticketCents/100,extra/100,
       '','','In attesa','',source,'','',safe,'','Non saldato'];
@@ -154,7 +154,7 @@ function calcolaCompensoPrestazionePonteTest_(row,minutes,rate){
   const refund=denaroPonte_(row[10]),forfait=denaroPonte_(row[11]);
   let work=0;
   if(activity==='Accompagnamento'){
-    if(!['Treno','Automobile','Autobus'].includes(String(row[9]||'').trim())||forfait<=0)
+    if(!['Treno','Automobile','Autobus'].includes(String(row[9]||'').trim())||forfait<=0||row[10]===''||row[10]===null||row[10]===undefined)
       throw new Error('Accompagnamento: mezzo o forfait da verificare.');
   }else{
     if(!['Pulizie','Assistenza','Altro'].includes(activity)||!Number.isSafeInteger(rate)||rate<=0||forfait!==0)
@@ -164,4 +164,27 @@ function calcolaCompensoPrestazionePonteTest_(row,minutes,rate){
   const total=work+forfait+refund;
   if(!Number.isSafeInteger(total)||total<=0||total>100000000)throw new Error('Importo non valido.');
   return {workCents:work,forfaitCents:forfait,refundCents:refund,totalCents:total};
+}
+
+/** Configurazione riservata al solo amministratore, applicata ai nuovi accompagnamenti. */
+function impostaForfaitAccompagnamentoPonteTest_(p,email){
+  const expected=String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
+  if(!expected||String(email||'').trim().toLowerCase()!==expected)throw new Error('Accesso non autorizzato.');
+  if(!p||Object.keys(p).sort().join(',')!=='cents,person'||!['sara','sonia'].includes(p.person)||
+    !Number.isSafeInteger(p.cents)||p.cents<=0||p.cents>100000)throw new Error('Forfait non valido.');
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
+  try{
+    const sheets=schedeRegistrazioneAdminPonteTest_(),sh=sheets.people,n=sh.getLastRow();
+    const rows=n>1?sh.getRange(2,1,n-1,6).getValues():[];
+    const found=[];rows.forEach(function(r,i){if(String(r[0]).trim().toLowerCase()===p.person)found.push(i);});
+    if(found.length!==1)throw new Error('Assistente non univoca.');
+    const i=found[0],old=denaroPonte_(rows[i][5]);
+    if(old!==p.cents){
+      sh.getRange(i+2,6).setValue(p.cents/100);
+      sheets.audit.appendRow([new Date(),'IMPOSTA_FORFAIT_TEST',expected,'amministratore',p.person,old+' -> '+p.cents+' centesimi']);
+      SpreadsheetApp.flush();
+    }
+    return {test:true,person:p.person,forfaitCents:p.cents};
+  }finally{lock.releaseLock();}
 }
