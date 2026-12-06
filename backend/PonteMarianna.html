@@ -274,7 +274,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 @media(max-width:600px){.simple-grid{grid-template-columns:minmax(0,1fr)}.simple-card{padding:16px}.simple-totals dt{font-size:15px}.simple-totals dd{font-size:17px}}
 body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 
-</style>
+[hidden]{display:none!important}.simple-card .monte-line{gap:12px}.simple-card .monte-line strong{text-align:right}.simple-card .budget-track{margin:8px 0}.simple-card .budget-fill{min-height:12px}</style>
 </head>
 <body data-preview="auto">
 <header class="app-header">
@@ -295,17 +295,11 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
  <div class="sidebar-head"><strong>Menu</strong><button type="button" id="closeMenu" aria-label="Chiudi menu laterale">×</button></div>
  <nav class="sidebar-nav simple-nav" aria-label="Menu di Marianna">
 <button type="button" id="tabHome" data-simple-tab="home" aria-pressed="true"><span class="simple-nav-icon" aria-hidden="true">⌂</span><span class="simple-nav-label">Pagina iniziale<small>Cosa devo fare?</small></span></button>
-<button type="button" id="tabReview" data-simple-tab="review" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">✓</span><span class="simple-nav-label">Approva i lavori<small>Controlla Sara e Sonia</small></span></button>
-<button type="button" id="tabPagamenti" data-simple-tab="pagamenti" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">€</span><span class="simple-nav-label">Paga Sara e Sonia<small>Vedi chi devi pagare</small></span></button>
-<button type="button" id="tabNewWork" data-simple-tab="newwork" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">＋</span><span class="simple-nav-label">Segna un lavoro<small>Aggiungi un lavoro fatto</small></span></button>
+<button type="button" id="tabReview" data-simple-tab="review" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">✓</span><span class="simple-nav-label">Sara e Sonia<small>Controlla le ore, approva e paga</small></span></button>
+<button type="button" id="tabNewWork" data-simple-tab="newwork" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">＋</span><span class="simple-nav-label">Segna le ore di Sara o Sonia<small>Aggiungi le ore che hanno fatto</small></span></button>
 <button type="button" id="tabNewExpense" data-simple-tab="newexpense" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">＋</span><span class="simple-nav-label">Segna una spesa<small>Aggiungi una spesa fatta</small></span></button>
-<button type="button" id="tabBudget" data-simple-tab="budget" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">€</span><span class="simple-nav-label">I miei soldi<small>Quanto posso spendere</small></span></button>
-<button type="button" id="tabPress" data-simple-tab="pressione" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">♡</span><span class="simple-nav-label">La mia pressione<small>Scrivi i valori</small></span></button>
-<button type="button" id="tabMonte" data-simple-tab="monte" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">◷</span><span class="simple-nav-label">Le ore di Sara e Sonia<small>Controlla le ore</small></span></button>
-<button type="button" id="tabTurni" data-simple-tab="turni" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">☷</span><span class="simple-nav-label">Tutti i lavori<small>Vedi i lavori già registrati</small></span></button>
-<button type="button" id="tabSpese" data-simple-tab="spese" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">≡</span><span class="simple-nav-label">Le mie spese<small>Vedi i soldi già spesi</small></span></button>
-<button type="button" id="tabReport" data-simple-tab="report" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">▤</span><span class="simple-nav-label">Riepiloghi da inviare<small>Prepara i documenti PDF</small></span></button>
-<button type="button" id="tabAudit" data-simple-tab="audit" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">↺</span><span class="simple-nav-label">Cosa è stato fatto<small>Vedi chi ha fatto cosa</small></span></button>
+<button type="button" id="tabBudget" data-simple-tab="budget" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">€</span><span class="simple-nav-label">La tua pensione<small>Quanto posso spendere</small></span></button>
+<button type="button" id="tabPress" data-simple-tab="pressione" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">♡</span><span class="simple-nav-label">La tua pressione<small>Scrivi i valori</small></span></button>
 </nav>
  <p class="sidebar-caption">Solo archivio di prova · ruolo Marianna</p>
 </aside>
@@ -316,21 +310,21 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <section id="simpleHome" aria-label="Pagina iniziale">
 <div class="simple-home-top"><p id="simpleToday"></p><button type="button" id="simpleReload">↻ Aggiorna</button></div>
 <p id="simpleHomeStatus" class="simple-help" role="status" aria-live="polite">Carico le informazioni…</p>
-<h2>Cosa devi fare?</h2>
-<div class="simple-grid">
-<article class="simple-card"><span class="simple-icon" aria-hidden="true">✓</span><h3>Lavori da approvare</h3><strong class="simple-number" id="homePending">—</strong><p id="homePendingHelp">Controlla i lavori di Sara e Sonia.</p><button type="button" class="simple-primary" data-simple-go="review">Controlla i lavori</button></article>
-<article class="simple-card"><span class="simple-icon" aria-hidden="true">€</span><h3>Soldi da pagare</h3><strong class="simple-number" id="homeDue">—</strong><p id="homeDueHelp">Vedi chi devi ancora pagare.</p><button type="button" class="simple-primary" data-simple-go="pagamenti">Vedi chi pagare</button></article>
-</div>
-<h2>I tuoi soldi del mese</h2>
+<h2>La tua pensione</h2>
 <article class="simple-card simple-money" id="homeMoney"><h3>Quanto ti resta da spendere</h3><strong class="simple-number" id="homeRemaining">—</strong><p id="homeMoneyHelp">Aspetta che siano caricati i dati.</p>
 <div id="homeMoneyTrack" class="simple-track" hidden role="img"><span id="homeSpentFill"></span><span id="homeReserveFill"></span></div>
 <dl class="simple-totals"><div><dt>Soldi previsti</dt><dd id="homeBase">—</dd></div><div><dt>Soldi già spesi</dt><dd id="homeSpent">—</dd></div><div><dt>Da tenere per Sara e Sonia</dt><dd id="homeReserve">—</dd></div></dl>
-<p id="homeIncomeNote"></p><p id="homePrior" class="simple-warning" hidden></p><p class="simple-small">È una previsione, non il saldo del conto. I lavori non ancora approvati e le spese non segnate non sono inclusi.</p><button type="button" data-simple-go="budget">Vedi i miei soldi</button></article>
-<h2>Chi devi pagare?</h2><div id="homePeople" class="simple-grid"></div>
+<p id="homeIncomeNote"></p><p id="homePrior" class="simple-warning" hidden></p><p class="simple-small">È una previsione, non il saldo del conto. I lavori non ancora approvati e le spese non segnate non sono inclusi.</p><button type="button" data-simple-go="budget">Vedi il riepilogo</button></article>
+<h2>Sara e Sonia</h2>
+<div class="simple-grid">
+<article class="simple-card"><span class="simple-icon" aria-hidden="true">✓</span><h3>Ore da approvare</h3><strong class="simple-number" id="homePending">—</strong><p id="homePendingHelp">Controlla le ore di Sara e Sonia.</p><button type="button" class="simple-primary" data-simple-go="review">Controlla le ore</button></article>
+<article class="simple-card"><span class="simple-icon" aria-hidden="true">€</span><h3>Soldi da pagare</h3><strong class="simple-number" id="homeDue">—</strong><p id="homeDueHelp">Vedi chi devi ancora pagare.</p><button type="button" class="simple-primary" data-simple-go="review">Controlla i pagamenti</button></article>
+</div>
+<div id="homePeople" hidden></div>
 <h2>Cosa vuoi fare adesso?</h2><div class="simple-grid simple-quick">
-<button type="button" data-simple-go="newexpense" class="simple-action"><span aria-hidden="true">＋</span><strong>Segna una spesa</strong><small>Scrivi quanto hai speso.</small></button><button type="button" data-simple-go="newwork" class="simple-action"><span aria-hidden="true">＋</span><strong>Segna un lavoro</strong><small>Aggiungi un lavoro di Sara o Sonia.</small></button><button type="button" data-simple-go="pressione" class="simple-action"><span aria-hidden="true">♡</span><strong>Segna la pressione</strong><small>Scrivi i numeri del misuratore.</small></button><button type="button" data-simple-go="spese" class="simple-action"><span aria-hidden="true">≡</span><strong>Vedi le mie spese</strong><small>Controlla i soldi già spesi.</small></button>
+<button type="button" data-simple-go="newexpense" class="simple-action"><span aria-hidden="true">＋</span><strong>Segna una spesa</strong><small>Scrivi quanto hai speso.</small></button><button type="button" data-simple-go="newwork" class="simple-action"><span aria-hidden="true">＋</span><strong>Segna le ore di Sara o Sonia</strong><small>Aggiungi le ore che hanno fatto.</small></button><button type="button" data-simple-go="pressione" class="simple-action"><span aria-hidden="true">♡</span><strong>Segna la pressione</strong><small>Scrivi i numeri del misuratore.</small></button>
 </div></section>
-<section id="simpleReview" hidden aria-label="Lavori da controllare"><p class="simple-help">Leggi un lavoro alla volta. Se è giusto, approvalo. Se hai un dubbio, puoi lasciarlo da controllare.</p><button type="button" id="simpleReviewReload">↻ Aggiorna i lavori</button><p id="simpleReviewStatus" role="status" aria-live="polite"></p><div id="simpleReviewList"></div><button type="button" data-simple-go="turni">Vedi tutti i lavori</button></section>
+<section id="simpleReview" hidden aria-label="Sara e Sonia"><h2>Le ore di questo mese</h2><p id="simpleHoursStatus" role="status" aria-live="polite"></p><div id="simpleHours" class="simple-grid"></div><p class="simple-help">Gli accompagnamenti non consumano le ore previste.</p><h2>Da approvare</h2><p class="simple-help">Controlla le ore. Se sono giuste, approvale. Puoi registrare il pagamento qui sotto.</p><button type="button" id="simpleReviewReload">↻ Aggiorna</button><p id="simpleReviewStatus" role="status" aria-live="polite"></p><div id="simpleReviewList"></div></section>
  <section class="expense-form" id="expenseFormSection" aria-labelledby="expenseTitle" hidden>
   <h2 id="expenseTitle">Che cosa hai pagato?</h2>
   <p class="expense-help">Scrivi una spesa che hai già pagato. Controlla l’importo prima di salvare.</p>
@@ -348,8 +342,8 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
   </form>
  </section>
  <section class="expense-form" id="manualShiftSection" aria-labelledby="manualShiftTitle" hidden>
-<h2 id="manualShiftTitle" style="margin-top:0">Aggiungi un lavoro</h2>
-<p class="expense-help">Scrivi chi ha lavorato, il giorno, gli orari e il lavoro fatto. Dopo aver salvato, vai in Approva i lavori.</p>
+<h2 id="manualShiftTitle" style="margin-top:0">Aggiungi le ore</h2>
+<p class="expense-help">Scrivi chi ha lavorato, il giorno, gli orari e il lavoro fatto. Dopo aver salvato, vai in Sara e Sonia per controllare le ore.</p>
 <form id="manualShiftForm">
 <fieldset id="manualShiftFields" style="border:0;padding:0;margin:0;min-width:0">
 <div class="expense-grid">
@@ -365,7 +359,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <label class="wide">Note facoltative<textarea id="manualShiftNotes" rows="2" maxlength="160"></textarea></label>
 </div>
 <p class="expense-help" id="manualShiftDuration" aria-live="polite"></p>
-<button type="submit" class="primary" id="manualShiftSubmit" disabled>Salva il lavoro</button>
+<button type="submit" class="primary" id="manualShiftSubmit" disabled>Salva le ore</button>
 </fieldset>
 </form>
 <p class="expense-help" id="manualShiftStatus" role="status" aria-live="polite"></p>
@@ -393,8 +387,8 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <details id="reportTextPreview" hidden><summary>Visualizza il testo del riepilogo</summary><label>Testo completo<textarea id="reportText" readonly rows="12"></textarea></label></details>
 </section>
  <section id="archiveDataPanel" class="card" aria-label="Dati archivio">
-  <h2>Scegli le date</h2><p class="simple-help">Cambia le date solo se vuoi vedere un altro periodo. Poi premi Aggiorna.</p>
-  <div class="filters">
+  <h2>Da pagare</h2><button type="button" id="simpleAllPayments" hidden>← Vedi Sara e Sonia</button><p class="simple-help">Registra il pagamento solo dopo aver pagato. Anche le ore dei mesi precedenti restano qui finché non sono pagate.</p>
+  <div class="filters" id="archiveFilters">
    <label id="personLabel" hidden>Assistente
     <select id="person" aria-label="Assistente" style="border:1px solid #d5c7c2;border-radius:10px;padding:10px;min-height:44px;background:white">
      <option value="all">Tutte le assistenti</option><option value="sara">Sara</option><option value="sonia">Sonia</option>
@@ -413,9 +407,9 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
   <div id="paymentHistory" hidden></div>
  </section>
  <section id="budgetPanel" class="card budget-panel" aria-labelledby="budgetTitle">
-  <h2 id="budgetTitle">Quanto posso ancora spendere?</h2>
-  <p class="page-subtitle">Qui vedi quanto avevi previsto di spendere e quanto hai già speso. Per sapere quanto resta dopo i lavori da pagare, torna alla pagina iniziale. Non è il saldo del conto.</p>
-  <div id="budgetResult" role="status" aria-live="polite">Caricamento del budget…</div>
+  <h2 id="budgetTitle">Questo mese</h2>
+  <p class="page-subtitle">Questa è una previsione, non il saldo del conto.</p>
+  <button type="button" id="simpleBudgetReload">↻ Aggiorna</button><div id="budgetResult" role="status" aria-live="polite">Caricamento del budget…</div>
  </section>
 <section id="montePanel" class="card" hidden aria-labelledby="monteTitle">
 <h2 id="monteTitle">Le ore di lavoro</h2>
@@ -581,106 +575,53 @@ $('#expenseForm').addEventListener('submit',async function(ev){
  }).registraSpesaMariannaPonteTest(expenseRequest.id,date,categoryId,description,cents,notes,source);
 });
 function renderBudgetPersonale(data){
- const output=$('#budgetResult');output.replaceChildren();
- if(!data||!Array.isArray(data.months)){
-  output.textContent='Impossibile leggere il budget.';return;
+ const output=$('#budgetResult');output.replaceChildren();const seq=requestSequence;
+ if(!data||data.test!==true||!Array.isArray(data.months)||!/^\d{4}-\d{2}-\d{2}$/.test(data.asOf)){output.textContent='Riepilogo non disponibile. Riprova.';return;}
+ const current=simpleNode('section',undefined,'simple-card simple-money');
+ current.append(simpleNode('h3',new Date(data.asOf+'T12:00:00Z').toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'Europe/Rome'})));
+ const values=simpleNode('div',undefined,'simple-totals'),amount=simpleNode('strong','Caricamento…','simple-number'),note=simpleNode('p','');current.append(values,amount,note);output.append(current);
+ google.script.run.withSuccessHandler(r=>{
+  if(seq!==requestSequence||tab!=='budget')return;
+  if(!r||r.test!==true||!r.month||typeof r.today!=='string'||r.today.slice(0,7)!==data.asOf.slice(0,7)){amount.textContent='Non disponibile';return;}
+  const m=r.month,a=r.available;
+  values.append(monteLine('Pensione prevista',Number.isSafeInteger(m.budgetBaseCents)?eur(m.budgetBaseCents):'Non disponibile'),monteLine('Soldi già spesi',eur(m.outgoingCents)),monteLine('Da tenere per Sara e Sonia',r.complete?eur(r.due):'Da controllare'));
+  if(!a||!Number.isSafeInteger(a.remaining)||!Number.isSafeInteger(a.over)){amount.textContent='Non disponibile';note.textContent='Chiedi aiuto prima di spendere.';return;}
+  amount.textContent=a.over>0?'Hai superato il budget di '+eur(a.over):'Ti rimangono '+eur(a.remaining);
+  current.classList.add(a.over>0?'over':a.remaining<=m.budgetBaseCents*.2?'caution':'good');
+  note.textContent='Previsione dopo aver tenuto da parte i compensi approvati e non ancora pagati. '+(m.pensionRegistered?'La pensione ricevuta è stata registrata.':'L’accredito della pensione non è ancora stato verificato.');
+ }).withFailureHandler(()=>{if(seq===requestSequence&&tab==='budget'){amount.textContent='Non disponibile';note.textContent='Riprova.';}}).homeMariannaTest();
+ const past=data.months.filter(m=>m.budgetBasis==='planned'&&Number.isSafeInteger(m.budgetBaseCents)&&m.budgetBaseCents>0&&Number.isSafeInteger(m.budgetRemainingCents)&&Number.isSafeInteger(m.budgetOverCents)).sort((a,b)=>a.month.localeCompare(b.month));
+ const history=simpleNode('section',undefined,'simple-card');history.append(simpleNode('h3','Come sono andati i mesi passati'),simpleNode('p','Quanto è rimasto a fine mese, considerando le spese e i compensi effettivamente pagati. Il residuo non si aggiunge al mese successivo.','simple-small'));
+ if(!past.length)history.append(simpleNode('p','Non ci sono ancora mesi conclusi con pensione configurata.'));
+ else {
+  const scale=Math.max(1,...past.map(m=>Math.max(m.budgetRemainingCents,m.budgetOverCents)));
+  past.forEach(m=>{
+   const n=m.budgetOverCents>0?-m.budgetOverCents:m.budgetRemainingCents,label=new Date(m.month+'-01T12:00:00Z').toLocaleDateString('it-IT',{month:'short',year:'numeric',timeZone:'Europe/Rome'});
+   const line=simpleNode('div',undefined,'simple-card');line.append(monteLine(label,n<0?'Superato di '+eur(-n):eur(n)));
+   const track=simpleNode('div',undefined,'budget-track'),bar=simpleNode('div',undefined,'budget-fill');bar.style.width=(Math.abs(n)/scale*100)+'%';bar.style.background=n<0?'#a82b36':'#39845c';track.append(bar);track.setAttribute('aria-hidden','true');line.append(track);history.append(line);
+  });
  }
- if(!data.months.length){
-  output.textContent='Nessun mese nel periodo selezionato.';return;
- }
- const currentMonth=data.asOf?data.asOf.slice(0,7):'';
- const months=data.months.slice().sort(function(a,b){return b.month.localeCompare(a.month);});
- months.forEach(function(m){
-  const area=document.createElement('section');
-  area.className='budget-month';
-  const heading=document.createElement('h3');
-  const label=new Date(Date.UTC(+m.month.slice(0,4),+m.month.slice(5,7)-1,1))
-   .toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'UTC'});
-  const past=!!currentMonth&&m.month<currentMonth;
-  heading.textContent=label.charAt(0).toUpperCase()+label.slice(1)+
-   (m.month===currentMonth?' · mese in corso':past?' · mese concluso':'');
-  area.append(heading);
-  const primary=document.createElement('strong');primary.className='budget-big';
-  const notice=document.createElement('p');notice.className='budget-explain';
-  if(m.budgetBasis!=='planned'){
-   primary.textContent='Budget in aggiornamento';
-   notice.textContent='Il servizio del budget deve essere aggiornato. Riprova.';
-   area.classList.add('budget-unknown');
-  }else if(m.budgetStatus==='future'){
-   primary.textContent='Mese non ancora iniziato';
-   notice.textContent='Il budget non è ancora disponibile.';
-  }else if(m.budgetStatus==='pension_not_configured'){
-   primary.textContent='Budget non disponibile';
-   notice.textContent='Non risulta una pensione configurata per questo mese. '+
-    'Le spese registrate sono '+eur(m.outgoingCents)+'.';
-   area.classList.add('budget-unknown');
-  }else{
-   const remaining=m.budgetRemainingCents;
-   primary.textContent=eur(remaining)+(past?' rimasti a fine mese':' rimasti prima di pagare i lavori ancora dovuti');
-   const spent=m.outgoingCents||0,pension=m.budgetBaseCents;
-   const percentage=pension>0?Math.min(100,spent/pension*100):100;
-   const track=document.createElement('div');track.className='budget-track';
-   track.setAttribute('role','progressbar');track.setAttribute('aria-valuemin','0');
-   track.setAttribute('aria-valuemax','100');
-   track.setAttribute('aria-valuenow',String(Math.round(percentage)));
-   track.setAttribute('aria-label','Percentuale del budget mensile utilizzata');
-   const fill=document.createElement('div');fill.className='budget-fill';
-   fill.style.width=percentage+'%';track.append(fill);
-   if(m.budgetStatus==='over'){
-    area.classList.add('budget-over');
-    notice.textContent='Budget superato di '+eur(m.budgetOverCents)+
-     (past?' nel mese concluso.':'. Evita altre spese e parlane con chi ti assiste.');
-   }else if(m.budgetStatus==='exhausted'){
-    area.classList.add('budget-over');
-    notice.textContent=past?'Il budget del mese è stato esaurito.':'Hai esaurito il budget del mese. Controlla prima di fare altre spese.';
-   }else if(m.budgetStatus==='low'){
-    area.classList.add('budget-low');
-    notice.textContent=past?'Il mese si è concluso con poco budget residuo.':'Attenzione: è rimasto poco budget fino alla prossima pensione.';
-   }else{
-    notice.textContent=past?'Riepilogo del mese concluso. Il residuo non si aggiunge al budget del mese corrente.':'Hai ancora budget previsto per questo mese. Controlla prima di spendere.';
-   }
-   area.append(track);
-   const detail=document.createElement('p');detail.className='budget-detail';
-   detail.textContent='Pensione mensile prevista: '+eur(pension)+' · Spese e compensi: '+eur(spent);
-   area.append(detail);
-   const confirmation=document.createElement('p');confirmation.className='budget-detail';
-   confirmation.textContent=m.pensionRegistered?
-    'Accrediti di pensione registrati (senza arretrati): '+eur(m.pensionReceivedCents)+'.':
-    'Accredito della pensione non ancora verificato.';
-   area.append(confirmation);
-  }
-  area.append(primary,notice);
-  if(m.month===currentMonth){
-   const next=document.createElement('p');next.className='budget-detail';
-   next.textContent='Inizio del prossimo mese di budget: '+displayDate(m.nextPensionDate)+'.';
-   area.append(next);
-  }
-  output.append(area);
- });
- const footer=document.createElement('p');footer.className='budget-detail';
- footer.textContent='Il budget è una previsione, non una conferma del denaro disponibile sul conto. '+
-  'Le spese non registrate e i compensi non ancora pagati non sono inclusi.';
- output.append(footer);
+ output.append(history,simpleButton('Segna una spesa',()=>changeTab('newexpense'),'simple-primary'));
 }
 function changeTab(next,options){
- const allowed=['home','review','newwork','newexpense','report','budget','spese','turni','pagamenti','monte','pressione','audit'];
+ const allowed=['home','review','newwork','newexpense','budget','pressione']; if(next==='pagamenti'||next==='monte')next='review';
  if(!allowed.includes(next))return;
  tab=next;requestSequence++;simpleSeq++;paymentRequest=null;$('#simpleFeedback').hidden=true;
  $('#refresh').disabled=false;
  if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
  document.querySelectorAll('[data-simple-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.simpleTab===tab)));
- const titles={home:'Ciao Marianna!',review:'Approva i lavori',newwork:'Segna un lavoro',newexpense:'Segna una spesa',report:'Riepiloghi da inviare',budget:'I miei soldi',spese:'Le mie spese',turni:'Tutti i lavori',pagamenti:'Paga Sara e Sonia',monte:'Le ore di Sara e Sonia',pressione:'La mia pressione',audit:'Cosa è stato fatto'};
- const help={home:'Qui trovi quello che devi fare e i soldi che puoi ancora spendere.',review:'Controlla i lavori fatti. Non devi approvarli se non sei sicura.',newwork:'Scegli chi ha lavorato, quando e che cosa ha fatto. Poi salva.',newexpense:'Scrivi i soldi che hai già speso. Non è un pagamento dal portale.',report:'Scegli una persona e un periodo. Prepara il documento da inviare.',budget:'Guarda i soldi previsti e quelli già spesi. Il conto in banca è un’altra cosa.',spese:'Qui trovi le spese e i soldi già dati a Sara e Sonia.',turni:'Qui trovi tutti i lavori registrati. Per approvare usa la pagina Approva i lavori.',pagamenti:'Guarda a chi devi dare dei soldi. Registra il pagamento solo dopo aver pagato.',monte:'Controlla quante ore hanno lavorato Sara e Sonia. Le ore di accompagnamento non contano qui.',pressione:'Copia i numeri che vedi sul misuratore della pressione.',audit:'Qui puoi vedere chi ha registrato, approvato o pagato qualcosa.'};
+ const titles={home:'Ciao Marianna!',review:'Sara e Sonia',newwork:'Segna le ore di Sara o Sonia',newexpense:'Segna una spesa',report:'Riepiloghi da inviare',budget:'La tua pensione',spese:'Le mie spese',turni:'Tutti i lavori',pagamenti:'Paga Sara e Sonia',monte:'Le ore di Sara e Sonia',pressione:'La tua pressione',audit:'Cosa è stato fatto'};
+ const help={home:'Qui trovi quello che devi fare e i soldi che puoi ancora spendere.',review:'Controlla le ore fatti. Non devi approvarli se non sei sicura.',newwork:'Scegli chi ha lavorato, quando e che cosa ha fatto. Poi salva.',newexpense:'Scrivi i soldi che hai già speso. Non è un pagamento dal portale.',report:'Scegli una persona e un periodo. Prepara il documento da inviare.',budget:'Guarda i soldi previsti e quelli già spesi. Il conto in banca è un’altra cosa.',spese:'Qui trovi le spese e i soldi già dati a Sara e Sonia.',turni:'Qui trovi tutti i lavori registrati. Per approvare usa la pagina Approva i lavori.',pagamenti:'Guarda a chi devi dare dei soldi. Registra il pagamento solo dopo aver pagato.',monte:'Controlla quante ore hanno lavorato Sara e Sonia. Le ore di accompagnamento non contano qui.',pressione:'Copia i numeri che vedi sul misuratore della pressione.',audit:'Qui puoi vedere chi ha registrato, approvato o pagato qualcosa.'};
  $('#heading').textContent=titles[tab];$('#simplePageHelp').textContent=help[tab];$('#simpleHomeBack').hidden=tab==='home';
  $('#simpleHome').hidden=tab!=='home';$('#simpleReview').hidden=tab!=='review';
- $('#archiveDataPanel').hidden=!['budget','spese','turni','pagamenti'].includes(tab);$('#auditPanel').hidden=tab!=='audit';$('#montePanel').hidden=tab!=='monte';$('#pressPanel').hidden=tab!=='pressione';$('#personLabel').hidden=tab!=='pagamenti';
+ $('#archiveDataPanel').hidden=tab!=='review';$('#archiveFilters').hidden=tab==='review';$('#simpleAllPayments').hidden=true;$('#auditPanel').hidden=tab!=='audit';$('#montePanel').hidden=tab!=='monte';$('#pressPanel').hidden=tab!=='pressione';$('#personLabel').hidden=tab!=='pagamenti';
  $('#expenseFormSection').hidden=tab!=='newexpense';$('#manualShiftSection').hidden=tab!=='newwork';$('#reportSection').hidden=tab!=='report';$('#budgetPanel').hidden=tab!=='budget';
  reportReset();mailConfirmClose_();
  if(typeof pressData!=='undefined'&&pressData&&tab!=='pressione')pressInvalidate();
- if(['budget','spese','turni','pagamenti'].includes(tab)){
+ if(['budget','spese','turni','pagamenti','review'].includes(tab)){
   const period=periodoMeseCorrenteRoma(new Date());$('#start').value=period.from;$('#end').value=period.to;
-  if(tab==='pagamenti'){ $('#person').value=options&&options.person||'all';$('#paymentMode').value='due';$('#paymentFilter').value='all';$('#start').value='2020-01-01';$('#end').value=period.today;}
-  if(tab==='budget'){const [y,m]=period.from.split('-').map(Number);$('#start').value=new Date(Date.UTC(y,m-2,1)).toISOString().slice(0,10);}
+  if(tab==='pagamenti'||tab==='review'){ $('#person').value=options&&options.person||'all';$('#paymentMode').value='due';$('#paymentFilter').value='all';$('#start').value='2020-01-01';$('#end').value=period.today;}
+  if(tab==='budget'){const [y,m]=period.from.split('-').map(Number);$('#start').value=new Date(Date.UTC(y-1,m-1,1)).toISOString().slice(0,10);$('#end').value=new Date(Date.UTC(y,m-1,0)).toISOString().slice(0,10);}
  }
  aggiornaFiltriPagamentiMarianna();
  if(tab==='home'||tab==='review'){simpleReviewDeferred.clear();simpleLoad();}
@@ -829,20 +770,21 @@ function renderPagamentiTutte(results,from,to){
   const blocked=r.excluded.filter(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato');
   blocked.forEach(function(p){const line=document.createElement('div');line.textContent=displayDate(p.date)+' · '+p.reason;box.append(line);});
   if(r.canConfirm&&r.items.length&&r.totalCents>0&&!blocked.length){
-   const b=document.createElement('button');b.type='button';b.className='pay-button';b.textContent='Paga '+r.name;
-   b.addEventListener('click',()=>{$('#person').value=r.person;refresh();});box.append(b);
+   const b=document.createElement('button');b.type='button';b.className='pay-button';b.textContent='Controlla quanto devi a '+r.name;
+   b.addEventListener('click',()=>{$('#person').value=r.person;refresh(true);});box.append(b);
   }else if(!r.items.length&&!blocked.length){const line=document.createElement('p');line.textContent='Non devi pagare altri lavori a '+r.name+' in questo periodo.';box.append(line);}else{const line=document.createElement('p');line.className='simple-warning';line.textContent='Chiedi aiuto ad Alessandro o Valentina prima di pagare.';box.append(line);}
   $('#list').append(box);
  });
  $('#status').textContent='Riepilogo complessivo calcolato.';
 }
-function refresh(){
- if(tab==='home'||tab==='review'){simpleLoad();return;}if(['newwork','newexpense','report','pressione','monte','audit'].includes(tab))return;
+function refresh(embedded){
+ if(tab==='home'||(tab==='review'&&embedded!==true)){simpleLoad();return;}if(['newwork','newexpense','report','pressione','monte','audit'].includes(tab))return;
  const currentRequest=++requestSequence;
- const requestedTab=tab;
+ const requestedTab=tab==='review'?'pagamenti':tab;
  if(requestedTab==='turni')reportReset();
  aggiornaFiltriPagamentiMarianna();$('#paymentHistory').replaceChildren();
  const from=$('#start').value,to=$('#end').value;
+ if(tab==='review')$('#simpleAllPayments').hidden=$('#person').value==='all';
  if(!from||!to||from>to){$('#status').textContent='Seleziona un periodo valido.';return;}
  $('#refresh').disabled=true;$('#list').replaceChildren();$('#summary').textContent='';
  $('#status').textContent='Caricamento…';
@@ -865,7 +807,7 @@ function refresh(){
    const mode=$('#paymentMode').value,person=$('#person').value,sourceFilter=$('#paymentFilter').value;
    if(mode!=='due'){
     google.script.run.withSuccessHandler(function(data){
-     if(currentRequest!==requestSequence||tab!=='pagamenti')return;
+     if(currentRequest!==requestSequence||!['pagamenti','review'].includes(tab))return;
      try{disegnaStoricoMarianna(validaStoricoPagamenti(data,person,from,to,sourceFilter));
       if(mode==='paid'){$('#summary').textContent='Totale saldato: '+eur(data.totalCents);$('#status').textContent='Storico aggiornato.';}
      }catch(e){$('#paymentHistory').textContent='Storico non disponibile: '+e.message;}
@@ -876,14 +818,14 @@ function refresh(){
    if($('#person').value==='all'){
     const read=person=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).anteprimaPagamentoMariannaPonteTest(person,from,to));
     Promise.all(['sara','sonia'].map(read)).then(function(results){
-     if(currentRequest!==requestSequence||tab!=='pagamenti')return;
+     if(currentRequest!==requestSequence||!['pagamenti','review'].includes(tab))return;
      if(results.some((r,i)=>!r||r.test!==true||r.person!==['sara','sonia'][i]||r.from!==from||r.to!==to||!Array.isArray(r.excluded)))throw Error('Risposta non valida.');
      results.forEach(r=>riepilogoImportiPagamento(r.items,r.totalCents));renderPagamentiTutte(results,from,to);
     }).catch(function(e){if(currentRequest===requestSequence){$('#list').replaceChildren();$('#summary').textContent='';$('#status').textContent='Errore: '+(e.message||e);}}).finally(function(){if(currentRequest===requestSequence)$('#refresh').disabled=false;});
     return;
    }
    google.script.run.withSuccessHandler(function(data){
-     if(currentRequest!==requestSequence||tab!=='pagamenti')return;
+     if(currentRequest!==requestSequence||!['pagamenti','review'].includes(tab))return;
      $('#refresh').disabled=false;
      $('#list').replaceChildren();
      if(!data||!Array.isArray(data.items)||!Number.isSafeInteger(data.totalCents)){
@@ -921,7 +863,7 @@ function refresh(){
          button.disabled=true;sourceButtons.forEach(b=>b.disabled=true);
          const restore=()=>{button.disabled=false;sourceButtons.forEach(b=>b.disabled=false);};
          if(!await chiediConfermaPagamento(message)){restore();return;}
-         if(currentRequest!==requestSequence||tab!=='pagamenti'||$('#person').value!==data.person||$('#start').value!==data.from||$('#end').value!==data.to){restore();return;}
+         if(currentRequest!==requestSequence||!['pagamenti','review'].includes(tab)||$('#person').value!==data.person||$('#start').value!==data.from||$('#end').value!==data.to){restore();return;}
          if(!paymentRequest){
            if(!window.crypto||typeof window.crypto.randomUUID!=='function'){
              $('#status').textContent='Identificativo sicuro non disponibile. Impossibile confermare.';
@@ -932,7 +874,7 @@ function refresh(){
          button.disabled=true;sourceButtons.forEach(b=>b.disabled=true);
          $('#status').textContent='Registrazione del pagamento fittizio in corso…';
          google.script.run.withSuccessHandler(function(result){
-           paymentRequest=null;$('#status').textContent='Pagamento registrato: '+eur(result.totalCents)+'.';simpleFeedback_('Hai registrato il pagamento di '+eur(result.totalCents)+' a '+data.name+'.');
+           paymentRequest=null;if(!['pagamenti','review'].includes(tab)||currentRequest!==requestSequence)return;$('#status').textContent='Pagamento registrato: '+eur(result.totalCents)+'.';simpleFeedback_('Hai registrato il pagamento di '+eur(result.totalCents)+' a '+data.name+'.');
            refresh();
          }).withFailureHandler(function(e){
            restore();
@@ -1064,6 +1006,8 @@ document.querySelectorAll('[data-simple-go]').forEach(b=>b.addEventListener('cli
 $('#simpleHomeBack').addEventListener('click',()=>changeTab('home'));
 $('#simpleReload').addEventListener('click',simpleLoad);
 $('#simpleReviewReload').addEventListener('click',()=>{simpleReviewDeferred.clear();simpleLoad();});
+$('#simpleBudgetReload').addEventListener('click',()=>refresh());
+$('#simpleAllPayments').addEventListener('click',()=>{$('#person').value='all';refresh(true);});
 $('#person').addEventListener('change',()=>{if(tab==='pagamenti')refresh();});
 ['paymentMode','paymentFilter'].forEach(id=>$('#'+id).addEventListener('change',()=>{if(tab==='pagamenti')refresh();}));
 $('#refresh').addEventListener('click',refresh);
@@ -1551,13 +1495,13 @@ function simpleText(id,value){document.getElementById(id).textContent=value;}
 function simpleFeedback_(message){const el=$('#simpleFeedback');el.textContent=message;el.hidden=false;}
 function simpleResetHome(){
  ['homePending','homeDue','homeRemaining','homeBase','homeSpent','homeReserve'].forEach(id=>simpleText(id,'—'));
- simpleText('homePendingHelp','Controlla i lavori di Sara e Sonia.');simpleText('homeDueHelp','Vedi chi devi ancora pagare.');simpleText('homeMoneyHelp','Aspetta che siano caricati i dati.');
+ simpleText('homePendingHelp','Controlla le ore di Sara e Sonia.');simpleText('homeDueHelp','Vedi chi devi ancora pagare.');simpleText('homeMoneyHelp','Aspetta che siano caricati i dati.');
  simpleText('homeIncomeNote','');$('#homePrior').hidden=true;$('#homeMoneyTrack').hidden=true;$('#homeMoney').className='simple-card simple-money';$('#homePeople').replaceChildren();
 }
 function simpleLoad(){
  const current=tab,seq=++simpleSeq;if(!['home','review'].includes(current))return;
  if(current==='home'){simpleResetHome();simpleText('simpleHomeStatus','Carico le informazioni…');$('#simpleReload').disabled=true;}
- else{simpleText('simpleReviewStatus','Carico i lavori…');$('#simpleReviewList').replaceChildren();$('#simpleReviewReload').disabled=true;}
+ else{simpleText('simpleReviewStatus','Carico i lavori…');$('#simpleReviewList').replaceChildren();$('#simpleReviewReload').disabled=true;simpleLoadHours(seq);refresh(true);}
  const fail=()=>{if(seq!==simpleSeq||tab!==current)return;simpleSnapshot=null;$('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;simpleText(current==='home'?'simpleHomeStatus':'simpleReviewStatus','Non riesco a leggere i dati. Premi Aggiorna. Se non funziona, chiedi aiuto ad Alessandro o Valentina.');};
  google.script.run.withSuccessHandler(r=>{if(seq!==simpleSeq||tab!==current)return;
   try{if(!r||r.test!==true||!Array.isArray(r.pending)||!Array.isArray(r.people)||!Number.isSafeInteger(r.pendingCount)||r.pendingCount<r.pending.length||!Number.isSafeInteger(r.due)||r.due<0||typeof r.complete!=='boolean'||!/^\d{4}-\d{2}-\d{2}$/.test(r.today))throw Error('Dati incompleti');simpleSnapshot=r;
@@ -1581,22 +1525,42 @@ function simpleRenderHome(r){
  }else{simpleText('homeRemaining','Non disponibile');simpleText('homeMoneyHelp','Non posso calcolare con sicurezza i soldi che restano. Chiedi aiuto ad Alessandro o Valentina.');$('#homeMoney').classList.add('caution');}
  if(r.prior&&Number.isSafeInteger(r.prior.budgetOverCents)&&r.prior.budgetOverCents>0){$('#homePrior').hidden=false;simpleText('homePrior','Il mese scorso hai speso '+eur(r.prior.budgetOverCents)+' più del previsto. Questo importo non viene sottratto automaticamente al mese attuale.');}
  const target=$('#homePeople');r.people.forEach(p=>{const card=simpleNode('article',undefined,'simple-card');card.append(simpleNode('h3',p.name),simpleNode('strong',p.available?(p.blocked?'Almeno ':'')+eur(p.cents):'Da controllare','simple-number'),simpleNode('p',!p.available||p.blocked?'Chiedi aiuto prima di pagare.':p.cents?'Questi lavori sono già approvati.':'Non ci sono lavori approvati da pagare fino a oggi.'));card.append(simpleButton('Vedi i pagamenti di '+p.name,()=>changeTab('pagamenti',{person:p.person}),'simple-primary'));target.append(card);});
- if(r.futurePending||r.futureApproved) simpleText('simpleHomeStatus','Dati aggiornati. Ci sono anche lavori con una data futura: li trovi in Tutti i lavori.');
+ if(r.futurePending||r.futureApproved) simpleText('simpleHomeStatus','Dati aggiornati. Ci sono anche ore registrate per giorni futuri.');
+}
+function simpleLoadHours(seq){
+ const out=$('#simpleHours'),status=$('#simpleHoursStatus'),period=periodoMeseCorrenteRoma(new Date());out.replaceChildren();status.textContent='Caricamento…';
+ google.script.run.withSuccessHandler(r=>{
+  if(seq!==simpleSeq||tab!=='review')return;
+  try{
+   if(!r||r.test!==true||r.monteVersion!==3||r.from!==period.from||r.to!==period.to||!Array.isArray(r.people))throw Error('Dati non validi');
+   r.people.forEach(p=>{
+    const t=p.total,card=simpleNode('article',undefined,'simple-card');
+    card.append(simpleNode('h3',p.name),monteLine('Ore previste nel mese',monteHours(t.expected)),monteLine('Ore fatte (anche da approvare)',monteHours(t.actual)),monteLine('Di cui da approvare',monteHours(t.pending)));
+    if(t.complete&&[t.expected,t.actual,t.extra,t.currentRemaining,t.futureExpected,t.missing].every(Number.isSafeInteger)){
+     const track=simpleNode('div',undefined,'budget-track'),bar=simpleNode('div',undefined,'budget-fill');bar.style.width=(t.expected>0?Math.min(100,t.actual/t.expected*100):t.actual>0?100:0)+'%';bar.style.background=t.extra>0?'#a82b36':t.currentRemaining+t.futureExpected<=t.expected*.2?'#d49b30':'#39845c';track.append(bar);card.append(track);
+     card.append(monteLine('Ore ancora da fare',monteHours(t.currentRemaining+t.futureExpected)),monteLine('Ore in più nelle settimane iniziate',monteHours(t.extra)));
+     if(t.missing>0)card.append(monteLine('Ore non fatte nelle settimane finite',monteHours(t.missing)));
+     if(t.extra>0)card.append(simpleNode('p','Attenzione: hai superato le ore previste in una o più settimane.','simple-warning'));
+    }else card.append(simpleNode('p','Le ore da confrontare non sono disponibili. Chiedi aiuto.','simple-warning'));
+    out.append(card);
+   });status.textContent='Situazione del mese in corso.';
+  }catch(e){out.replaceChildren();status.textContent='Non riesco a leggere le ore. Premi Aggiorna.';}
+ }).withFailureHandler(()=>{if(seq===simpleSeq&&tab==='review')status.textContent='Non riesco a leggere le ore. Premi Aggiorna.';}).monteOreMariannaTest('all',period.from,period.to);
 }
 function simpleRenderReview(r,message){
  const out=$('#simpleReviewList');out.replaceChildren();const remaining=r.pending.filter(p=>!simpleReviewDeferred.has(p.id));
  simpleText('simpleReviewStatus',message||(!r.pendingCount?'Non hai lavori da approvare fino a oggi.':r.pendingCount+' '+(r.pendingCount===1?'lavoro da controllare.':'lavori da controllare.')));
- if(!remaining.length){out.append(simpleNode('p',r.pendingCount?'Hai lasciato dei lavori da controllare. Premi Aggiorna i lavori per rivederli.':'Hai finito! Puoi tornare alla pagina iniziale.','simple-note'));if(r.pendingCount>r.pending.length)out.append(simpleNode('p','Ci sono altri lavori: approva quelli visibili o chiedi aiuto per vedere i rimanenti.'));return;}
+ if(!remaining.length){out.append(simpleNode('p',r.pendingCount?'Hai lasciato dei lavori da controllare. Premi Aggiorna per rivederli.':'Hai finito! Puoi tornare alla pagina iniziale.','simple-note'));if(r.pendingCount>r.pending.length)out.append(simpleNode('p','Ci sono altri lavori: approva quelli visibili o chiedi aiuto per vedere i rimanenti.'));return;}
  const p=remaining[0],card=simpleNode('article',undefined,'simple-card simple-review-card'),d=p.compensation,valid=d&&d.breakdownValid===true&&Number.isSafeInteger(d.totalCents)&&d.totalCents>0;
  card.append(simpleNode('h3',p.person),simpleNode('p',displayDate(p.date)),simpleNode('p','Lavoro: '+p.activity),simpleNode('p','Dalle '+p.start+' alle '+p.end));
  if(d&&Number.isSafeInteger(d.durationMinutes))card.append(simpleNode('p',(p.activity==='Accompagnamento'?'Tempo di accompagnamento: ':'Tempo lavorato: ')+Math.floor(d.durationMinutes/60)+' ore e '+d.durationMinutes%60+' minuti'));
- card.append(simpleNode('p','Costo del lavoro'),simpleNode('strong',valid?eur(d.totalCents):'Da controllare','simple-number'));
- const details=simpleNode('details');details.append(simpleNode('summary','Altri dettagli del lavoro'));descrizioneCompensoScheda(p).lines.forEach(s=>details.append(simpleNode('p',s)));if(p.note)details.append(simpleNode('p','Note: '+p.note));auditTraceUi_(details,p);card.append(details);
+ card.append(simpleNode('p','Importo da pagare'),simpleNode('strong',valid?eur(d.totalCents):'Da controllare','simple-number'));
+ const details=simpleNode('details');details.append(simpleNode('summary','Altri dettagli'));descrizioneCompensoScheda(p).lines.forEach(s=>details.append(simpleNode('p',s)));if(p.note)details.append(simpleNode('p','Note: '+p.note));auditTraceUi_(details,p);card.append(details);
  card.append(simpleNode('h3','È tutto giusto?'),simpleNode('p','Approva se il lavoro è stato fatto e i dati sono giusti. Se hai un dubbio, passa al prossimo.'));
- const yes=simpleButton('Sì, approva il lavoro',()=>simpleDecision(p,'Approvato',card),'simple-approve');yes.disabled=!valid;card.append(yes);
+ const yes=simpleButton('Approva le ore',()=>simpleDecision(p,'Approvato',card),'simple-approve');yes.disabled=!valid;card.append(yes);
  if(!valid)card.append(simpleNode('p','Non approvare ancora. Chiedi aiuto per controllare l’importo.','simple-note'));
  card.append(simpleButton('Lo controllo più tardi',()=>{simpleReviewDeferred.add(p.id);simpleRenderReview(r,'Il lavoro resta da controllare.');},'simple-defer'));
- const other=simpleNode('details');other.append(simpleNode('summary','Il lavoro non è stato fatto'),simpleNode('p','Rifiuta soltanto se sei sicura. Se hai un dubbio, torna indietro.'),simpleButton('Rifiuta il lavoro',()=>simpleDecision(p,'Rifiutato',card),'simple-reject'));card.append(other);out.append(card);
+ const other=simpleNode('details');other.append(simpleNode('summary','Il lavoro non è stato fatto'),simpleNode('p','Rifiuta soltanto se sei sicura. Se hai un dubbio, torna indietro.'),simpleButton('Non approvare',()=>simpleDecision(p,'Rifiutato',card),'simple-reject'));card.append(other);out.append(card);
 }
 async function simpleDecision(p,decision,card){
  if(simpleReviewBusy||tab!=='review')return;simpleReviewBusy=true;
@@ -1605,7 +1569,7 @@ async function simpleDecision(p,decision,card){
  const accepted=await chiediConfermaPagamento(decision==='Approvato'?'Vuoi approvare il lavoro di '+p.person+' del '+displayDate(p.date)+' da '+eur(p.compensation.totalCents)+'?':'Vuoi rifiutare il lavoro di '+p.person+' del '+displayDate(p.date)+'?');
  if(!accepted||tab!=='review'||seq!==simpleSeq){restore();return;}
  simpleText('simpleReviewStatus','Salvo la tua scelta…');
- google.script.run.withSuccessHandler(r=>{restore();if(tab!=='review'||seq!==simpleSeq)return;if(!r||r.status!==decision){simpleText('simpleReviewStatus','Non riesco a confermare il risultato. Premi Aggiorna.');return;}simpleFeedback_(decision==='Approvato'?'Hai approvato il lavoro di '+p.person+'.':'Hai rifiutato il lavoro di '+p.person+'.');simpleLoad();}).withFailureHandler(()=>{restore();if(tab==='review'&&seq===simpleSeq)simpleText('simpleReviewStatus','Non riesco a salvare. Premi Aggiorna prima di riprovare.');}).decidiTurnoMariannaPonteTest(p.id,p.status,decision);
+ google.script.run.withSuccessHandler(r=>{restore();if(tab!=='review'||seq!==simpleSeq)return;if(!r||r.status!==decision){simpleText('simpleReviewStatus','Non riesco a confermare il risultato. Premi Aggiorna.');return;}simpleFeedback_(decision==='Approvato'?'Hai approvato le ore di '+p.person+'.':'Non hai approvato le ore di '+p.person+'.');simpleLoad();}).withFailureHandler(()=>{restore();if(tab==='review'&&seq===simpleSeq)simpleText('simpleReviewStatus','Non riesco a salvare. Premi Aggiorna prima di riprovare.');}).decidiTurnoMariannaPonteTest(p.id,p.status,decision);
 }
 changeTab('home',{focus:false});
 
