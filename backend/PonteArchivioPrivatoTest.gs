@@ -643,7 +643,7 @@ function homeMariannaPonteTest_(p){
  const head=sh.getRange(1,1,1,22).getDisplayValues()[0];if(head[0]!=='ID prestazione'||head[3]!=='ID persona'||head[14]!=='Stato verifica'||head[20]!=='ID saldo'||head[21]!=='Stato pagamento')throw Error('Struttura prestazioni non valida.');
  const n=sh.getLastRow();if(n>30001)throw Error('Archivio troppo grande.');
  const rows=n>1?sh.getRange(2,1,n-1,22).getValues():[],rates=tariffeSchedePrestazioni_(book),index=auditIndiceTest_(book);
- const pending=[],ids=new Set();let futurePending=0,futureApproved=0,anomalies=0,earliest=today;
+ const pending=[],ids=new Set(),counts={sara:{accomp:0,accompPending:0,hourPending:0},sonia:{accomp:0,accompPending:0,hourPending:0}};let futurePending=0,futureApproved=0,anomalies=0,earliest=today;
  const validDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
  const time=v=>v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'').trim();
  const refs=new Set(auditRigheTest_(book,'Dettaglio saldi',4).map(r=>String(r[1]||'').trim()));
@@ -652,10 +652,13 @@ function homeMariannaPonteTest_(p){
   const person=String(r[3]||'').trim().toLowerCase(),date=dataPonte_(r[2]),id=String(r[0]||'').trim(),status=String(r[14]||'In attesa').trim(),paid=String(r[21]||'').trim();
   if(!['sara','sonia'].includes(person)||!validDate(date)||!id||ids.has(id)||!['In attesa','Da verificare','Approvato','Rifiutato'].includes(status)||!['','Non saldato','Saldato'].includes(paid)){anomalies++;return;}ids.add(id);
   const linked=!!String(r[20]||'').trim()||refs.has(id);
-  if(paid==='Saldato'||linked){const payId=String(r[20]||'').trim();if(paid!=='Saldato'||!payId||!refs.has(id)||!index.payments.has(payId)||status!=='Approvato')anomalies++;return;}
+  if(paid==='Saldato'||linked){const payId=String(r[20]||'').trim();if(paid!=='Saldato'||!payId||!refs.has(id)||!index.payments.has(payId)||status!=='Approvato')anomalies++;else if(date>=first&&date<=today&&String(r[8])==='Accompagnamento')counts[person].accomp++;return;}
   if(date>today){if(['In attesa','Da verificare'].includes(status))futurePending++;if(status==='Approvato')futureApproved++;return;}
   if(date<earliest)earliest=date;
-  if(!['In attesa','Da verificare'].includes(status))return;
+  const isPending=['In attesa','Da verificare'].includes(status),isAccomp=String(r[8])==='Accompagnamento';
+  if(isAccomp&&date>=first&&status!=='Rifiutato')counts[person].accomp++;
+  if(isPending){if(isAccomp)counts[person].accompPending++;else counts[person].hourPending++;}
+  if(!isPending)return;
   const start=time(r[5]),end=time(r[6]);
   pending.push({id,date,person:person==='sara'?'Sara':'Sonia',start,end,activity:String(r[8]||''),note:String(r[19]||''),status,paid,compensation:dettaglioSchedaPrestazione_(r,start,end,rates.get(person)??null),trace:auditPrestazioneTest_(r,index)});
  });
@@ -670,5 +673,5 @@ function homeMariannaPonteTest_(p){
  const due=people.reduce((s,r)=>s+(r.cents||0),0),complete=anomalies===0&&people.every(r=>r.available&&r.blocked===0);
  let month=null,prior=null;
  try{const result=budgetMensilePonteTest_({from:previous,to:last});month=result.months.find(x=>x.month===first.slice(0,7))||null;prior=result.months.find(x=>x.month===previous.slice(0,7))||null;}catch(e){}
- return {test:true,today,from:earliest,to:today,month,prior,pendingCount:pending.length,pending:pending.slice(0,100),futurePending,futureApproved,anomalies,people,due,complete,available:homeDisponibilitaTest_(month,due,complete)};
+ return {test:true,today,from:earliest,to:today,month,prior,pendingCount:pending.length,pending:pending.slice(0,100),futurePending,futureApproved,anomalies,people,due,complete,counts,available:homeDisponibilitaTest_(month,due,complete)};
 }
