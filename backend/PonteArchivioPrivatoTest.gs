@@ -193,7 +193,10 @@ function leggiTurniPonte_(input){
       paid:String(r[21]||''),activity:String(r[8]||''),note:String(r[19]||''),
       compensation:dettaglioSchedaPrestazione_(r,time(r[5]),time(r[6]),rates.get(person)??null)});
   });
-  result.sort(function(a,b){return b.date.localeCompare(a.date);});
+  result.sort(function(a,b){
+    const clock=function(v){const m=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(v||'').trim());return m?m[1].padStart(2,'0')+':'+m[2]:'';};
+    return b.date.localeCompare(a.date)||clock(b.start).localeCompare(clock(a.start))||clock(b.end).localeCompare(clock(a.end))||a.person.localeCompare(b.person,'it')||a.id.localeCompare(b.id);
+  });
   return {from:d.from,to:d.to,count:result.length,entries:result.slice(0,100),
     extra:Math.max(0,result.length-100)};
 }
