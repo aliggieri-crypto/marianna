@@ -175,12 +175,13 @@ function leggiSpesePonte_(input){
 }
 function leggiTurniPonte_(input){
   const d=controlloDatePonte_(input);
-  const sh=archivioPonte_().getSheetByName(PONTE_PRIVATO_TEST.sheets.shifts);
+  const book=archivioPonte_(),sh=book.getSheetByName(PONTE_PRIVATO_TEST.sheets.shifts);
   if(!sh)throw new Error('Scheda Prestazioni assente.');
   const head=sh.getRange(1,1,1,22).getDisplayValues()[0];
   if(head[0]!=='ID prestazione'||head[2]!=='Data servizio'||head[14]!=='Stato verifica')
     throw new Error('Schema Prestazioni errato.');
   const n=sh.getLastRow(),raw=n>1?sh.getRange(2,1,n-1,22).getValues():[];
+  const rates=tariffeSchedePrestazioni_(book);
   const result=[];
   raw.forEach(function(r){
     const person=String(r[3]||'').trim().toLowerCase();
@@ -189,7 +190,8 @@ function leggiTurniPonte_(input){
     const time=function(v){return v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'')};
     result.push({id:String(r[0]),date:date,person:String(r[4]||''),
       start:time(r[5]),end:time(r[6]),status:String(r[14]||'In attesa'),
-      paid:String(r[21]||''),activity:String(r[8]||'')});
+      paid:String(r[21]||''),activity:String(r[8]||''),note:String(r[19]||''),
+      compensation:dettaglioSchedaPrestazione_(r,time(r[5]),time(r[6]),rates.get(person)??null)});
   });
   result.sort(function(a,b){return b.date.localeCompare(a.date);});
   return {from:d.from,to:d.to,count:result.length,entries:result.slice(0,100),
@@ -424,4 +426,40 @@ function aggiornaStatoAdminCentralePonteTest_(p,email){
     sh.getRange(matches[0].row,18,1,2).setValues([[email,now]]);
     return {changed:true,status:status};
   }finally{lock.releaseLock();}
+}
+
+function denaroSchedaPrestazione_(v){return denaroPonte_(v);}
+function calcoloSchedaPrestazione_(r,m,rate){return calcolaCompensoPrestazionePonteTest_(r,m,rate);}
+
+function tariffeSchedePrestazioni_(book){
+ const sh=book.getSheetByName('Persone');
+ if(!sh)throw Error('Scheda Persone assente.');
+ const h=sh.getRange(1,1,1,4).getDisplayValues()[0];
+ if(h[0]!=='ID persona'||h[3]!=='Tariffa oraria (€)')throw Error('Schema tariffe non valido.');
+ const n=sh.getLastRow(),rs=n>1?sh.getRange(2,1,n-1,4).getValues():[],rates=new Map();
+ rs.forEach(r=>{const key=String(r[0]||'').trim().toLowerCase();if(!key)return;
+ let rate=null;try{if(r[3]!==''&&r[3]!=null)rate=denaroSchedaPrestazione_(r[3]);}catch(e){}
+ rates.set(key,rates.has(key)?null:rate);
+ });
+ return rates;
+}
+function dettaglioSchedaPrestazione_(row,start,end,rate){
+ const time=s=>{const m=/^([01]\d|2[0-3]):([0-5]\d)(?::\d{2})?$/.exec(String(s));return m?+m[1]*60+ +m[2]:null;};
+ const a=time(start),b=time(end),minutes=a!==null&&b!==null&&b>a?b-a:null;
+ const paid=String(row[21]||'').trim()==='Saldato';
+ const out={mezzo:String(row[9]||''),durationMinutes:minutes,rateCents:paid?null:rate,workCents:null,forfaitCents:null,refundCents:null,totalCents:null,breakdownValid:false,paid:paid};
+ try{
+  if(paid){
+   if(row[12]===''||row[12]==null||row[13]===''||row[13]==null)throw Error('Storico incompleto');
+   out.totalCents=denaroSchedaPrestazione_(row[13]);
+   const w=denaroSchedaPrestazione_(row[12]),f=denaroSchedaPrestazione_(row[11]),r=denaroSchedaPrestazione_(row[10]);
+   if(w+f+r!==out.totalCents)throw Error('Storico da verificare');
+   out.workCents=w;out.forfaitCents=f;out.refundCents=r;
+  }else{
+   const v=calcoloSchedaPrestazione_(row,minutes,rate);
+   Object.assign(out,v);
+  }
+  out.breakdownValid=true;
+ }catch(e){}
+ return out;
 }
