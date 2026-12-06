@@ -7,7 +7,7 @@
  */
 function chiamaPonteAdminTest_(action,data){
   const who=checkAdmin_();
-  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest','adminStoricoPagamentiTest','adminMonteOreTest','adminImpostaMonteOreTest'].includes(action))
+  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest','adminStoricoPagamentiTest','adminMonteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest'].includes(action))
     throw new Error('Operazione non consentita.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('ADMIN_BRIDGE_URL')||'').trim();
@@ -214,3 +214,7 @@ function storicoPagamentiAdminTest(person,from,to,source){checkAdmin_();return c
 
 function monteOreAdminTest(person,from,to){checkAdmin_();return chiamaPonteAdminTest_('adminMonteOreTest',{person,from,to});}
 function salvaMonteOreAdminTest(person,from,minutes){checkAdmin_();return chiamaPonteAdminTest_('adminImpostaMonteOreTest',{person,from,minutes});}
+
+function pressioneLeggiAdminTest(from,to,period){checkAdmin_();return chiamaPonteAdminTest_('adminPressioneLeggiTest',{from,to,period});}
+function pressioneSalvaAdminTest(p){checkAdmin_();return chiamaPonteAdminTest_('adminPressioneSalvaTest',p);}
+function pressionePdfAdminTest(from,to,period,mode){checkAdmin_();return chiamaPonteAdminTest_('adminPressionePdfTest',{from,to,period,mode});}
