@@ -386,17 +386,34 @@ async function sharePdfWa_(file,phone,status){
 async function sharePdfCopy_(text,status){try{await navigator.clipboard.writeText(text);status('Riepilogo copiato. Condividilo solo con destinatari autorizzati.');}catch(e){status('Copia non disponibile. Usa il PDF.');}}
 
 var staffPdfFile=null,staffPdfData=null,staffPdfSequence=-1;
-function staffPdfReset(){staffPdfFile=null;staffPdfData=null;staffPdfSequence=-1;$('staffPdfActions').hidden=true;}
+function staffPdfReset(){mailConfirmClose_();staffPdfFile=null;staffPdfData=null;staffPdfSequence=-1;$('staffPdfActions').hidden=true;}
 function staffPdfValid(){return !!(token&&staffPdfFile&&staffPdfData&&staffPdfSequence===sequence);}
 function staffPdfStatus(s){$('pdfStatus').textContent=s;}
 $('staffPdfDownload').addEventListener('click',()=>{if(staffPdfValid())sharePdfDownload_(staffPdfFile);});
 $('staffPdfWa').addEventListener('click',()=>{if(staffPdfValid())sharePdfWa_(staffPdfFile,'',staffPdfStatus);});
 $('staffPdfCopy').addEventListener('click',()=>{if(staffPdfValid()&&staffPdfData.message)sharePdfCopy_(staffPdfData.message.body,staffPdfStatus);});
 $('staffPdfEmail').addEventListener('click',()=>{
- if(!staffPdfValid()||!staffPdfData.mailTicket||!staffPdfData.recipient||!staffPdfData.recipient.email)return;
- const d=staffPdfData,recipient=d.recipient.email,seq=sequence;
- if(!window.confirm('Inviare il tuo PDF TEST '+d.filename+' a '+recipient+'?'))return;
+ if(!staffPdfValid()||!staffPdfData.mailTicket||!staffPdfData.recipient||!staffPdfData.recipient.email){staffPdfStatus('Prepara il PDF e verifica che sia configurato un indirizzo email.');return;}
+ const d=staffPdfData,recipient=d.recipient.email,seq=sequence,ticket=d.mailTicket,access=token;
+ mailConfirmOpen_($('staffPdfEmail'),d.filename,recipient,()=>staffPdfValid()&&sequence===seq&&staffPdfData===d&&d.mailTicket===ticket&&token===access,()=>{
  $('staffPdfEmail').disabled=true;staffPdfStatus('Invio email in corso…');
- google.script.run.withSuccessHandler(r=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;staffPdfStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(e=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;if(!secureFailure(e))staffPdfStatus('Invio non confermato. Controlla la posta e chiedi all’amministratore prima di riprovare.');}).inviaReportPersonaleTest(token,recipient,d.filename,d.base64,d.mailTicket);
+ google.script.run.withSuccessHandler(r=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;staffPdfStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(e=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;if(!secureFailure(e))staffPdfStatus('Invio non confermato. Controlla la posta e chiedi all’amministratore prima di riprovare.');}).inviaReportPersonaleTest(access,recipient,d.filename,d.base64,ticket);
+ },staffPdfStatus);
 });
+
+function mailConfirmClose_(){const el=document.getElementById('mailConfirmPanel');if(el)el.remove();}
+function mailConfirmOpen_(button,filename,recipient,isValid,send,status){
+ mailConfirmClose_();
+ const panel=document.createElement('section');panel.id='mailConfirmPanel';panel.setAttribute('role','group');panel.setAttribute('aria-label','Conferma invio email');panel.style.cssText='flex:1 0 100%;width:100%;box-sizing:border-box;padding:14px;border:1px solid #8e1f2f;border-radius:10px;background:#fffaf0;color:#54121e;margin:8px 0;overflow-wrap:anywhere';
+ const title=document.createElement('strong');title.textContent='Conferma invio email con PDF allegato';
+ const to=document.createElement('p');to.textContent='Destinatario: '+recipient;
+ const file=document.createElement('p');file.textContent='Allegato: '+filename;
+ const note=document.createElement('p');note.textContent='Ambiente TEST – dati fittizi. Controlla il destinatario prima di inviare.';
+ const yes=document.createElement('button'),no=document.createElement('button');yes.type=no.type='button';yes.textContent='Conferma e invia';no.textContent='Annulla';yes.style.cssText='background:#8e1f2f;color:white;min-height:44px;margin:4px;padding:8px 14px;border:0;border-radius:8px';no.style.cssText='min-height:44px;margin:4px;padding:8px 14px;border:1px solid #8e1f2f;border-radius:8px';
+ panel.append(title,to,file,note,yes,no);button.parentNode.insertBefore(panel,button.nextSibling);
+ no.addEventListener('click',()=>{mailConfirmClose_();status('Invio annullato.');button.focus();});
+ yes.addEventListener('click',()=>{if(!isValid()){mailConfirmClose_();status('Report o destinatario cambiato. Prepara nuovamente il PDF.');return;}yes.disabled=true;mailConfirmClose_();try{send();}catch(e){status('Impossibile avviare l’invio. Controlla il servizio e la posta prima di riprovare.');}});
+ status('Controlla i dati e premi Conferma e invia.');yes.focus();
+}
+
 </script></body></html>
