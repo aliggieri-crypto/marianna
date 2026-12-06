@@ -75,11 +75,18 @@ function datiReportPrestazioniPonteTest_(p){
     function mins(s){const m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(s);return m?+m[1]*60+ +m[2]:null;}
     const a=mins(start),b=mins(end),minutes=a!==null&&b!==null&&b>a?b-a:null;
     const ticket=money(r[10],true),extra=money(r[11],true);
-    const refunds=ticket!==null&&extra!==null?ticket+extra:null;
-    const work=isPaid?money(r[12],false):minutes!==null&&rate!==null&&rate>0?Math.round(minutes*rate/60):null;
-    const total=isPaid?money(ds[0][2],false):work!==null&&refunds!==null?work+refunds:null;
+    let work=null,refunds=ticket,total=null;
+    if(isPaid){
+      total=money(ds[0][2],false);
+      // Conserva il totale storico; il compenso include il forfait già contabilizzato.
+      work=total!==null&&ticket!==null&&total>=ticket?total-ticket:null;
+    }else{
+      try{const a=calcolaCompensoPrestazionePonteTest_(r,minutes,rate);
+        work=a.workCents+a.forfaitCents;refunds=a.refundCents;total=a.totalCents;
+      }catch(e){work=null;total=null;}
+    }
     result.push({date:day,start:start,end:end,minutes:minutes,
-      activity:String(r[8]||'').slice(0,250),state:state,
+      activity:(String(r[8]||'')+(String(r[9]||'')?' · '+String(r[9]):'')).slice(0,250),state:state,
       payment:isPaid?'Saldato':anomalous?'Da verificare':'Non saldato',
       work:work,refunds:refunds,total:total,paid:!!isPaid});
   });
@@ -117,7 +124,7 @@ function blobReportPrestazioniPonteTest_(report){
     '<h2>Totali della selezione</h2><p>Prestazioni: '+report.rows.length+' | Ore rilevate: '+esc(hours(report.totals.minutes))+'</p>'+
     '<p>Compensi e rimborsi già saldati: <b>'+esc(euro(report.totals.paid))+'</b> | Approvati ancora da saldare (stima): <b>'+esc(euro(report.totals.approvedDue))+'</b></p>'+
     (report.totals.unquantified?'<p>Prestazioni approvate con importo o pagamento da verificare: '+report.totals.unquantified+'</p>':'')+
-    '<p class="note">Gli importi non saldati sono stime alla tariffa attuale; le prestazioni non approvate non rientrano nei totali da saldare. n.d. = dato non disponibile. Il documento non è una ricevuta di pagamento.</p>'+
+    '<p class="note">I servizi non saldati sono stime alla tariffa oraria attuale; gli accompagnamenti comprendono il forfait registrato e il rimborso, non le ore; le prestazioni non approvate non rientrano nei totali da saldare. n.d. = dato non disponibile. Il documento non è una ricevuta di pagamento.</p>'+
     '</body></html>';
   const filename='Prestazioni_'+(report.person==='sara'?'Sara':'Sonia')+'_'+report.from+'_'+report.to+'_TEST.pdf';
   return HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(filename);
