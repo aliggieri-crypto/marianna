@@ -187,8 +187,9 @@ body[data-preview=phone] #manualShiftSection .expense-grid{grid-template-columns
 <label>Ingresso<input id="manualShiftStart" type="time" required></label>
 <label>Uscita<input id="manualShiftEnd" type="time" required></label>
 <label>Attività<select id="manualShiftActivity" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
-<label>Rimborso biglietti (€)<input id="manualShiftTicket" type="text" inputmode="decimal" value="0" maxlength="10"></label>
-<label class="wide" id="manualShiftForfaitLabel" hidden style="display:none"><span><input id="manualShiftForfait" type="checkbox" style="width:auto"> <span id="manualShiftForfaitText">Applica forfait di accompagnamento</span></span></label>
+<label id="manualShiftMezzoLabel" hidden>Mezzo di trasporto<select id="manualShiftMezzo" disabled><option value="">Seleziona</option><option>Treno</option><option>Autobus</option><option>Automobile</option></select></label>
+<label id="manualShiftTicketLabel" hidden><span id="manualShiftTicketText">Rimborso (€)</span><input id="manualShiftTicket" type="text" inputmode="decimal" placeholder="Anche 0" maxlength="10" disabled></label>
+<div id="manualShiftForfaitLabel" hidden style="display:none"><span id="manualShiftForfaitText"></span></div>
 <label class="wide">Note facoltative<textarea id="manualShiftNotes" rows="2" maxlength="160"></textarea></label>
 </div>
 <p class="expense-help" id="manualShiftDuration" aria-live="polite"></p>
@@ -677,12 +678,18 @@ function manualShiftUpdate(){
  const duration=a&&b?mins(b)-mins(a):0;
  $('#manualShiftDuration').textContent=a&&b?(duration>0?'Durata: '+Math.floor(duration/60)+' h '+(duration%60)+' min':'L’uscita deve essere successiva all’ingresso.'):'';
  const person=manualShiftPeople.find(p=>p.id===$('#manualShiftPerson').value);
- const enabled=!!person&&person.forfaitCents>0&&$('#manualShiftActivity').value==='Accompagnamento';
+ const accomp=$('#manualShiftActivity').value==='Accompagnamento';
+ const mezzo=$('#manualShiftMezzo'),ticket=$('#manualShiftTicket');
+ $('#manualShiftMezzoLabel').hidden=!accomp;mezzo.disabled=!accomp;mezzo.required=accomp;
+ if(!accomp){mezzo.value='';ticket.value='';}
+ const showRefund=accomp&&['Treno','Autobus','Automobile'].includes(mezzo.value);
+ $('#manualShiftTicketLabel').hidden=!showRefund;ticket.disabled=!showRefund;ticket.required=showRefund;
+ $('#manualShiftTicketText').textContent=mezzo.value==='Automobile'?'Rimborso benzina (€)':'Rimborso biglietti (€)';
+ if(!showRefund)ticket.value='';
  const label=$('#manualShiftForfaitLabel');
- label.hidden=!enabled;label.style.display=enabled?'flex':'none';
- if(!enabled)$('#manualShiftForfait').checked=false;
- if(enabled)$('#manualShiftForfaitText').textContent='Applica forfait di accompagnamento ('+eur(person.forfaitCents)+')';
- $('#manualShiftSubmit').disabled=manualShiftSaving||!manualShiftLoaded||!person;
+ label.hidden=!accomp;label.style.display=accomp?'block':'none';
+ $('#manualShiftForfaitText').textContent=accomp?(person&&person.forfaitCents>0?'Forfait automatico: '+eur(person.forfaitCents)+' · più rimborso; le ore non sono retribuite.':'Forfait non configurato: chiedi all’amministratore.'):'';
+ $('#manualShiftSubmit').disabled=manualShiftSaving||!manualShiftLoaded||!person||(accomp&&person.forfaitCents<=0);
 }
 function manualShiftLoad(){
  if(manualShiftLoaded||manualShiftLoading)return;
@@ -712,13 +719,15 @@ function manualShiftSave(event){
  const person=$('#manualShiftPerson').value,date=$('#manualShiftDate').value,
   start=$('#manualShiftStart').value,end=$('#manualShiftEnd').value,
   activity=$('#manualShiftActivity').value,notes=$('#manualShiftNotes').value.trim(),
-  raw=$('#manualShiftTicket').value.trim().replace(',','.');
+  accomp=activity==='Accompagnamento',mezzo=accomp?$('#manualShiftMezzo').value:'',
+  raw=accomp?$('#manualShiftTicket').value.trim().replace(',','.'):'0';
  if(!manualShiftPeople.some(p=>p.id===person)||!date||!start||!end||start>=end||
-    !/^\d{1,4}(?:\.\d{1,2})?$/.test(raw||'0')||Number(raw||'0')>1000){
+    !/^\d{1,4}(?:\.\d{1,2})?$/.test(raw)||Number(raw)>1000||
+    (accomp&&(!['Treno','Autobus','Automobile'].includes(mezzo)||!manualShiftPeople.some(p=>p.id===person&&p.forfaitCents>0)))){
   manualShiftStatus('Controlla assistente, data, orari e rimborso (massimo 1.000 €).');return;
  }
- const payload={person,date,start,end,activity,notes,ticketCents:Math.round(Number(raw||'0')*100),
-  withForfait:$('#manualShiftForfait').checked};
+ const payload={person,date,start,end,activity,notes,mezzo,ticketCents:Math.round(Number(raw)*100),
+  withForfait:accomp};
  if(!confirm('Confermi la registrazione di prova di '+(person==='sara'?'Sara':'Sonia')+' il '+displayDate(date)+' dalle '+start+' alle '+end+'?'))return;
  const fingerprint=JSON.stringify(payload);
  if(manualShiftPending&&manualShiftPending.fingerprint!==fingerprint){
@@ -745,13 +754,14 @@ function manualShiftSave(event){
    release();manualShiftStatus((r.duplicate?'Prestazione già registrata: nessun duplicato creato.':'Prestazione registrata. In attesa di approvazione.')+
      (date<$('#start').value||date>$('#end').value?' La data è fuori dal periodo di consultazione: modifica il periodo per visualizzarla.':''));
    if(tab==='turni')refresh();
-  }).withFailureHandler(failed).registraPrestazioneMariannaTest(id,person,date,start,end,activity,payload.ticketCents,payload.withForfait,notes);
+  }).withFailureHandler(failed).registraPrestazioneMariannaTest(id,person,date,start,end,activity,payload.ticketCents,payload.withForfait,notes,mezzo);
  }catch(e){failed(e);}
 }
 $('#manualShiftDate').value=manualShiftDay();
 $('#manualShiftForm').addEventListener('submit',manualShiftSave);
 $('#manualShiftForm').addEventListener('input',manualShiftUpdate);
 $('#manualShiftForm').addEventListener('change',manualShiftUpdate);
+$('#manualShiftMezzo').addEventListener('change',function(){ $('#manualShiftTicket').value='';manualShiftUpdate(); });
 $('#manualShiftReload').addEventListener('click',manualShiftLoad);
 
 const initialPeriod=periodoMeseCorrenteRoma(new Date());
