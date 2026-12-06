@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','auditLeggiTest']
 });
 
 function doGet(){
@@ -22,7 +22,8 @@ function doPost(e){
     const req=JSON.parse(String(e&&e.postData&&e.postData.contents||''));
     const p=verificaFirmaPonte_(req);
     let response;
-    if(req.action==='adminOperazioneArchivioTest')response=eseguiArchivioAdminMultiTest_(p,req.email);
+    if(req.action==='adminAuditLeggiTest'||req.action==='auditLeggiTest')response=auditElencoTest_(p,req.action.startsWith('admin')?'admin':'marianna');
+    else if(req.action==='adminOperazioneArchivioTest')response=eseguiArchivioAdminMultiTest_(p,req.email);
     else if(req.action==='riepilogoSpese')response=leggiSpesePonte_(p);
     else if(req.action==='turniDaVerificare')response=leggiTurniPonte_(p);
     else if(req.action==='decidiTurnoTest')response=decidiTurnoPonteTest_(p,req.email);
@@ -155,7 +156,7 @@ function leggiSpesePonte_(input){
     if(!String(r[0]||'').trim()||date<d.from||date>d.to)return;
     const cents=denaroPonte_(r[5]);expenseCents+=cents;
     entries.push({kind:'expense',date:date,category:String(r[3]||''),description:String(r[4]||''),
-      cents:cents,source:String(r[8]||'Non specificato')});
+      cents:cents,source:String(r[8]||'Non specificato'),actor:auditRecordTest_(r[6],r[1])});
   });
   const pay=book.getSheetByName('Pagamenti');
   if(!pay)throw new Error('Scheda Pagamenti assente.');
@@ -176,7 +177,7 @@ function leggiSpesePonte_(input){
     const prev=paidByPerson.get(key)||{person:person,cents:0};
     prev.cents+=cents;paidByPerson.set(key,prev);
     entries.push({kind:'payment',date:date,category:'Compensi assistenti',description:person,
-      cents:cents,source:String(r[10]||'Non specificato')});
+      cents:cents,source:String(r[10]||'Non specificato'),actor:auditRecordTest_(r[7],r[8]||r[1])});
   });
   entries.sort(function(a,b){return b.date.localeCompare(a.date);});
   return {from:d.from,to:d.to,count:entries.length,expenseCents:expenseCents,paidCents:paidCents,
@@ -191,7 +192,7 @@ function leggiTurniPonte_(input){
   if(head[0]!=='ID prestazione'||head[2]!=='Data servizio'||head[14]!=='Stato verifica')
     throw new Error('Schema Prestazioni errato.');
   const n=sh.getLastRow(),raw=n>1?sh.getRange(2,1,n-1,22).getValues():[];
-  const rates=tariffeSchedePrestazioni_(book);
+  const rates=tariffeSchedePrestazioni_(book),traceIndex=auditIndiceTest_(book);
   const result=[];
   raw.forEach(function(r){
     const person=String(r[3]||'').trim().toLowerCase();
@@ -200,7 +201,7 @@ function leggiTurniPonte_(input){
     const time=function(v){return v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'')};
     result.push({id:String(r[0]),date:date,person:String(r[4]||''),
       start:time(r[5]),end:time(r[6]),status:String(r[14]||'In attesa'),
-      paid:String(r[21]||''),activity:String(r[8]||''),note:String(r[19]||''),
+      paid:String(r[21]||''),activity:String(r[8]||''),note:String(r[19]||''),trace:auditPrestazioneTest_(r,traceIndex),
       compensation:dettaglioSchedaPrestazione_(r,time(r[5]),time(r[6]),rates.get(person)??null)});
   });
   result.sort(function(a,b){
@@ -520,7 +521,7 @@ function storicoPagamentiPonteTest_(p){
    });
    if(items.reduce((a,x)=>a+x.cents,0)!==cents)throw Error('Totale storico non riconciliato.');
   }catch(e){breakdownValid=false;}
-  entries.push({id,date,person,name:person==='sara'?'Sara':'Sonia',source,from:dataPonte_(r[3]),to:dataPonte_(r[4]),cents,breakdownValid,items:breakdownValid?items:[]});
+  entries.push({id,date,person,name:person==='sara'?'Sara':'Sonia',source,from:dataPonte_(r[3]),to:dataPonte_(r[4]),cents,breakdownValid,actor:auditRecordTest_(r[7],r[8]||r[1]),items:breakdownValid?items:[]});
  });
  entries.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
  if(entries.length>500)throw Error('Troppi pagamenti: riduci il periodo.');
@@ -576,4 +577,49 @@ function adminEmailConsentitaMulti_(props,email){
  const additional=String(props.getProperty('ADMIN_EXTRA_EMAILS')||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
  if(!adminEmailValidaMulti_(owner)||additional.length>20||additional.some(s=>!adminEmailValidaMulti_(s)))throw Error('Configurazione amministratori non valida.');
  return adminEmailValidaMulti_(email)&&(email===owner||additional.includes(email));
+}
+
+
+/** Tracciabilità TEST: soltanto dati già registrati, niente identificazioni presunte. */
+function auditNomeTest_(identity){
+ const s=String(identity||'').trim();if(!s)return 'Non disponibile';
+ if(['sara','sonia'].includes(s.toLowerCase()))return s[0].toUpperCase()+s.slice(1).toLowerCase();
+ const props=PropertiesService.getScriptProperties();
+ try{const names=JSON.parse(props.getProperty('AUDIT_NAMES_TEST')||'{}'),k=s.toLowerCase();if(Object.prototype.hasOwnProperty.call(names,k)&&typeof names[k]==='string'&&names[k].trim()&&names[k].length<=100)return names[k].trim();}catch(e){}
+ return s;
+}
+function auditOraTest_(v){return v instanceof Date?Utilities.formatDate(v,'Europe/Rome','dd/MM/yyyy HH:mm:ss'):String(v||'').trim();}
+function auditRigheTest_(book,name,cols){const sh=book.getSheetByName(name);if(!sh)return [];const n=sh.getLastRow();if(n>30001)throw Error('Archivio tracciabilità troppo grande.');return n>1?sh.getRange(2,1,n-1,cols).getValues():[];}
+function auditRecordTest_(who,at){return {name:auditNomeTest_(who),at:auditOraTest_(at)};}
+function auditIndiceTest_(book){
+ const a=auditRigheTest_(book,'Audit',6),reg=new Map(),pay=new Map(),state=new Map();
+ a.forEach(r=>{const op=String(r[1]),id=String(r[4]);if(op==='REGISTRA_PRESTAZIONE_TEST')reg.set(id,r);if(op==='MODIFICA_STATO_PRESTAZIONE')state.set(id,r);if(op==='CONFERMA_PAGAMENTO_TEST')pay.set(id,r);});
+ const payments=new Map();auditRigheTest_(book,'Pagamenti',11).forEach(r=>{if(String(r[9])==='CONFERMATO_TEST')payments.set(String(r[0]),r);});
+ return {reg,pay,state,payments};
+}
+function auditPrestazioneTest_(row,index){
+ const id=String(row[0]),r=index.reg.get(id),st=index.state.get(id),p=index.payments.get(String(row[20])),pa=index.pay.get(String(row[20]));
+ const own=String(row[16])==='Area personale TEST'&&['sara','sonia'].includes(String(row[3]).toLowerCase());
+ let registration=r?auditRecordTest_(r[2],r[0]):auditRecordTest_(own?row[4]:'',row[1]);
+ // La vecchia versione multi-admin poteva attribuire registrazioni admin a Marianna.
+ if(r&&String(r[3])==='amministratore'&&String(r[2]).trim().toLowerCase()===String(PropertiesService.getScriptProperties().getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase())registration=auditRecordTest_('',r[0]);
+ return {registration,decision:row[17]||st?auditRecordTest_(row[17]||(st&&st[2]),st&&String(st[2]).trim()===String(row[17]).trim()?st[0]:row[18]):null,payment:String(row[21])==='Saldato'?auditRecordTest_(p&&p[7]||pa&&pa[2],pa&&pa[0]||p&&p[8]||p&&p[1]):null};
+}
+function auditElencoTest_(p,role){
+ if(!p||Object.keys(p).sort().join(',')!=='from,to')throw Error('Filtri non validi.');
+ const period=controlloDatePonte_(p);if((Date.parse(period.to)-Date.parse(period.from))/86400000>366)throw Error('Seleziona al massimo un anno.');
+ const book=archivioPonte_(),rows=auditRigheTest_(book,'Audit',6),entries=[],seen=new Set();
+ const allowed=new Set(['REGISTRA_PRESTAZIONE_TEST','MODIFICA_STATO_PRESTAZIONE','CONFERMA_PAGAMENTO_TEST','REGISTRA_SPESA_TEST','REGISTRA_PRESSIONE_TEST','IMPOSTA_FORFAIT_TEST','IMPOSTA_MONTE_ORE_TEST']);
+ function add(at,operation,who,actorRole,id,detail){
+  const stamp=auditOraTest_(at),m=/^(\d{2})\/(\d{2})\/(\d{4})/.exec(stamp),day=m?m[3]+'-'+m[2]+'-'+m[1]:stamp.slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day<period.from||day>period.to||role==='marianna'&&!allowed.has(operation))return;
+  if(operation==='REGISTRA_PRESTAZIONE_TEST'&&actorRole==='amministratore'&&String(who).trim().toLowerCase()===String(PropertiesService.getScriptProperties().getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase())who='';
+  entries.push({at:stamp,day,operation,name:auditNomeTest_(who),role:String(actorRole||''),id:String(id||''),detail:String(detail||'')});
+ }
+ rows.forEach(r=>{seen.add(String(r[1])+'|'+String(r[4]));add(r[0],String(r[1]),r[2],String(r[3]),r[4],r[5]);});
+ // Le registrazioni dell'area personale hanno l'identità assistente già salvata nella riga.
+ auditRigheTest_(book,'Prestazioni',22).forEach(r=>{if(String(r[16])==='Area personale TEST'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!seen.has('REGISTRA_PRESTAZIONE_TEST|'+r[0]))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',r[0],String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});
+ auditRigheTest_(book,'Monte ore assistenti',5).forEach(r=>{if(r[0]&&r[1]&&r[3])add(r[3],'IMPOSTA_MONTE_ORE_TEST',r[4],'amministratore',String(r[0])+' '+dataPonte_(r[1]),String(r[0])+' · '+Number(r[2])+' minuti settimanali · decorrenza '+dataPonte_(r[1]));});
+ entries.sort((a,b)=>b.day.localeCompare(a.day)||b.at.localeCompare(a.at));
+ return {test:true,from:period.from,to:period.to,total:entries.length,entries:entries.slice(0,200)};
 }
