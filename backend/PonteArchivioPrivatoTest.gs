@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest']
 });
 
 function doGet(){
@@ -28,6 +28,9 @@ function doPost(e){
     else if(req.action==='anteprimaPagamentoTest')response=anteprimaPagamentoPonteTest_(p);
     else if(req.action==='storicoPagamentiTest'||req.action==='adminStoricoPagamentiTest')response=storicoPagamentiPonteTest_(p);
     else if(req.action==='adminMonteOreTest'||req.action==='monteOreTest')response=leggiMonteOrePonteTest_(p);
+    else if(req.action==='adminPressioneLeggiTest'||req.action==='pressioneLeggiTest')response=pressioneLeggiPonteTest_(p);
+    else if(req.action==='adminPressioneSalvaTest'||req.action==='pressioneSalvaTest')response=pressioneSalvaPonteTest_(p,req.action.startsWith('admin')?'admin':'marianna');
+    else if(req.action==='adminPressionePdfTest'||req.action==='pressionePdfTest')response=pressionePdfPonteTest_(p);
     else if(req.action==='adminImpostaMonteOreTest')response=impostaMonteOrePonteTest_(p,req.email);
     else if(req.action==='confermaPagamentoTest')response=confermaPagamentoCentralePonteTest_(p,req.email,'marianna');
     else if(req.action==='adminConfermaPagamentoTest')response=confermaPagamentoCentralePonteTest_(p,req.email,'amministratore');
@@ -53,7 +56,9 @@ function doPost(e){
     return rispostaPonte_({ok:true,data:response,test:true});
   }catch(err){
     // Mai esporre stack, segreti, nomi di proprietà o dati protetti nel messaggio.
-    console.error('Richiesta al servizio privato rifiutata: '+String(err.message||'errore'));
+    const raw=String(e&&e.postData&&e.postData.contents||'');
+    if(/pressione/i.test(raw))console.error('Richiesta pressione TEST rifiutata.');
+    else console.error('Richiesta al servizio privato rifiutata: '+String(err.message||'errore'));
     return rispostaPonte_({ok:false,error:'Richiesta non autorizzata o non valida.'});
   }
 }
