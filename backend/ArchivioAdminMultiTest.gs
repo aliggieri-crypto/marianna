@@ -1,0 +1,1163 @@
+/** Operazioni amministrative sull'archivio TEST. Solo chiamate HMAC verificate dal ponte.
+ * Le funzioni applicative sono racchiuse nella richiesta: nessuna funzione pubblica aggiuntiva.
+ * Identità presa dal messaggio firmato, mai da un parametro del browser.
+ */
+function eseguiArchivioAdminMultiTest_(payload,identity){
+ if(!adminEmailConsentitaMulti_(PropertiesService.getScriptProperties(),identity))throw Error('Accesso non autorizzato.');
+ if(!payload||Object.keys(payload).sort().join(',')!=='args,operation'||typeof payload.operation!=='string'||!Array.isArray(payload.args)||payload.args.some(x=>x===null||!['string','number','boolean'].includes(typeof x)||(typeof x==='number'&&!Number.isFinite(x))))throw Error('Parametri non validi.');
+ const args=payload.args;
+ const ADMIN_TEST = Object.freeze({
+  sheet: 'Prestazioni',
+  audit: 'Audit',
+  statuses: ['Approvato', 'Da verificare', 'Rifiutato'],
+  headers: ['ID prestazione', 'Data servizio', 'Persona', 'Ora inizio',
+    'Ora fine', 'Stato verifica', 'ID utente approvatore', 'Data approvazione',
+    'Stato pagamento'],
+  indexes: [0, 2, 4, 5, 6, 14, 17, 18, 21]
+});
+
+
+
+/**
+ * Eseguire prima del deployment. Non modifica alcun dato.
+ */
+function verificaAdminTest(){const sheet=getPrestazioniSheet_();if(!sheet.getParent().getSheetByName(ADMIN_TEST.audit))throw Error('Manca la scheda Audit.');return {test:true,user:identity,archiveOk:true,rows:Math.max(0,sheet.getLastRow()-1)};}
+
+function getPrestazioniTest() {
+  const who = checkAdmin_();
+  const sheet = getPrestazioniSheet_();
+  const last = sheet.getLastRow();
+  if (last < 2) return { user: who, rows: [], test: true };
+  const raw = sheet.getRange(2, 1, last - 1, 22).getValues();
+  const rates=tariffeSchedePrestazioni_(sheet.getParent());
+  const result = raw.map(function(row) {
+    return {
+      id: String(row[0] || ''),
+      date: isoDate_(row[2]),
+      person: String(row[4] || ''),
+      start: clock_(row[5]),
+      end: clock_(row[6]),
+      hours: row[7] === '' ? '' : String(row[7]),
+      activity: String(row[8] || ''),
+      compensation:dettaglioSchedaPrestazione_(row,clock_(row[5]),clock_(row[6]),rates.get(String(row[3]||'').trim().toLowerCase())??null),
+      status: String(row[14] || 'In attesa'),
+      source: String(row[16] || ''),
+      note: String(row[19] || ''),
+      paid: String(row[21] || ''),
+      approvedAt: isoDateTime_(row[18])
+    };
+  }).filter(function(p) { return p.id; });
+  result.sort(function(a,b){
+    const clock=function(v){const m=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(String(v||'').trim());return m?m[1].padStart(2,'0')+':'+m[2]:'';};
+    return b.date.localeCompare(a.date)||clock(b.start).localeCompare(clock(a.start))||clock(b.end).localeCompare(clock(a.end))||a.person.localeCompare(b.person,'it')||a.id.localeCompare(b.id);
+  });
+  return { user: who, rows: result, test: true };
+}
+
+
+
+function checkAdmin_(){return identity;}
+
+function getPrestazioniSheet_() {
+  const book = archivioPonte_();
+  if (!/archivio test prestazioni/i.test(book.getName())) {
+    throw new Error('Protezione attiva: collegare soltanto la copia di test.');
+  }
+  const sheet = book.getSheetByName(ADMIN_TEST.sheet);
+  if (!sheet) throw new Error('Scheda Prestazioni mancante.');
+  const values = sheet.getRange(1, 1, 1, 22).getDisplayValues()[0];
+  ADMIN_TEST.indexes.forEach(function(index, i) {
+    if (values[index] !== ADMIN_TEST.headers[i]) {
+      throw new Error('Colonna ' + (index + 1) + ' non conforme: ' + values[index]);
+    }
+  });
+  return sheet;
+}
+
+function isoDate_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, 'Europe/Rome', 'yyyy-MM-dd');
+  }
+  const s = String(value || '').trim();
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
+  return match ? match[3] + '-' + match[2] + '-' + match[1] : s;
+}
+
+function clock_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, 'Europe/Rome', 'HH:mm');
+  }
+  const str = String(value || '').trim();
+  const match = /^(\d{1,2}:\d{2})(?::\d{2})?$/.exec(str);
+  return match ? match[1].padStart(5, '0') : str;
+}
+
+function isoDateTime_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return Utilities.formatDate(value, 'Europe/Rome', 'dd/MM/yyyy HH:mm');
+  }
+  return String(value || '');
+}
+
+function calcoloSchedaPrestazione_(row,minutes,rate){
+  if(!Number.isSafeInteger(minutes)||minutes<=0)throw new Error('Durata non valida.');
+  const activity=String(row[8]||'').trim();
+  const refund=denaroSchedaPrestazione_(row[10]),forfait=denaroSchedaPrestazione_(row[11]);
+  let work=0;
+  if(activity==='Accompagnamento'){
+    if(!['Treno','Automobile','Autobus'].includes(String(row[9]||'').trim())||forfait<=0||row[10]===''||row[10]===null||row[10]===undefined)
+      throw new Error('Accompagnamento: mezzo o forfait da verificare.');
+  }else{
+    if(!['Pulizie','Assistenza','Altro'].includes(activity)||!Number.isSafeInteger(rate)||rate<=0||forfait!==0)
+      throw new Error('Servizio orario: tariffa o forfait da verificare.');
+    work=Math.round(minutes*rate/60);
+  }
+  const total=work+forfait+refund;
+  if(!Number.isSafeInteger(total)||total<=0||total>100000000)throw new Error('Importo non valido.');
+  return {workCents:work,forfaitCents:forfait,refundCents:refund,totalCents:total};
+}
+
+
+function denaroSchedaPrestazione_(v){const n=centsSaldoTest_(v,true);if(n===null)throw Error('Importo non valido.');return n;}
+
+function tariffeSchedePrestazioni_(book){
+ const sh=book.getSheetByName('Persone');
+ if(!sh)throw Error('Scheda Persone assente.');
+ const h=sh.getRange(1,1,1,4).getDisplayValues()[0];
+ if(h[0]!=='ID persona'||h[3]!=='Tariffa oraria (€)')throw Error('Schema tariffe non valido.');
+ const n=sh.getLastRow(),rs=n>1?sh.getRange(2,1,n-1,4).getValues():[],rates=new Map();
+ rs.forEach(r=>{const key=String(r[0]||'').trim().toLowerCase();if(!key)return;
+ let rate=null;try{if(r[3]!==''&&r[3]!=null)rate=denaroSchedaPrestazione_(r[3]);}catch(e){}
+ rates.set(key,rates.has(key)?null:rate);
+ });
+ return rates;
+}
+function dettaglioSchedaPrestazione_(row,start,end,rate){
+ const time=s=>{const m=/^([01]\d|2[0-3]):([0-5]\d)(?::\d{2})?$/.exec(String(s));return m?+m[1]*60+ +m[2]:null;};
+ const a=time(start),b=time(end),minutes=a!==null&&b!==null&&b>a?b-a:null;
+ const paid=String(row[21]||'').trim()==='Saldato';
+ const out={mezzo:String(row[9]||''),durationMinutes:minutes,rateCents:paid?null:rate,workCents:null,forfaitCents:null,refundCents:null,totalCents:null,breakdownValid:false,paid:paid};
+ try{
+  if(paid){
+   if(row[12]===''||row[12]==null||row[13]===''||row[13]==null)throw Error('Storico incompleto');
+   out.totalCents=denaroSchedaPrestazione_(row[13]);
+   const w=denaroSchedaPrestazione_(row[12]),f=denaroSchedaPrestazione_(row[11]),r=denaroSchedaPrestazione_(row[10]);
+   if(w+f+r!==out.totalCents)throw Error('Storico da verificare');
+   out.workCents=w;out.forfaitCents=f;out.refundCents=r;
+  }else{
+   const v=calcoloSchedaPrestazione_(row,minutes,rate);
+   Object.assign(out,v);
+  }
+  out.breakdownValid=true;
+ }catch(e){}
+ return out;
+}
+
+/**
+ * Marianna — movimenti economici di TEST (progetto amministratore PRIVATO).
+ * Richiede AdminTest.gs nello stesso progetto; NON pubblicare nel servizio personale.
+ * Usa esclusivamente il foglio nominato "archivio test prestazioni".
+ */
+const ECON_TEST = Object.freeze({
+  expenses: 'Spese', income: 'Entrate ricevute', balances: 'Saldi Poste',
+  categories: 'Categorie spese', pensions: 'Pensioni', audit: 'Audit',
+  maxCents: 100000000
+});
+
+function datiEconomiciTest(from, to) {
+  checkAdmin_();
+  verificaPeriodoEconomico_(from, to);
+  const book = getPrestazioniSheet_().getParent();
+  const cats = leggiTabEconomica_(book, ECON_TEST.categories, 5);
+  const categories = cats.filter(function(r) {
+    return String(r[2]).trim().toLowerCase() === 'sì';
+  }).sort(function(a,b) { return Number(a[3] || 9999) - Number(b[3] || 9999); })
+  .map(function(r){ return {id:String(r[0]),name:String(r[1])}; });
+
+  const expenses = leggiTabEconomica_(book, ECON_TEST.expenses, 9)
+    .map(function(r) { return {
+      id:String(r[0]),date:giornoEconomico_(r[2]),category:String(r[3]),
+      description:String(r[4]),cents:centesimiLettura_(r[5]),note:String(r[7]||''),
+      source:String(r[8]||'Non specificato')
+    }; }).filter(function(r) {return r.id && r.date >= from && r.date <= to;});
+
+  // Solo lettura: i compensi confermati restano nel foglio Pagamenti.
+  const payments=[],seenPayments=new Set(),paidByPerson=new Map();
+  let paidCents=0;
+  leggiTabEconomica_(book,'Pagamenti',11).forEach(function(r){
+    const id=String(r[0]||'').trim(),date=giornoEconomico_(r[1]);
+    if(!id||date<from||date>to||String(r[9]||'').trim()!=='CONFERMATO_TEST')return;
+    if(seenPayments.has(id))throw new Error('ID pagamento duplicato: verificare archivio.');
+    seenPayments.add(id);
+    const cents=centesimiLettura_(r[6]);
+    if(!Number.isSafeInteger(cents)||cents<0)throw new Error('Importo pagamento non valido.');
+    const person=String(r[2]||'').trim()||'Non specificato';
+    const key=person.toLocaleLowerCase('it-IT');
+    const prev=paidByPerson.get(key)||{person:person,cents:0};
+    prev.cents+=cents;paidByPerson.set(key,prev);
+    paidCents+=cents;
+    payments.push({id:id,date:date,person:person,cents:cents,source:String(r[10]||'Non specificato')});
+  });
+  payments.sort(function(a,b){return b.date.localeCompare(a.date);});
+  const expenseCents=expenses.reduce(function(s,r){return s+r.cents;},0);
+
+  const income = leggiTabEconomica_(book, ECON_TEST.income, 7)
+    .map(function(r) {return {
+      id:String(r[0]),date:giornoEconomico_(r[1]),kind:String(r[2]),
+      cents:centesimiLettura_(r[3]),period:String(r[4]||''),
+      arrearsCents:centesimiLettura_(r[5]),note:String(r[6]||'')
+    };}).filter(function(r) {return r.id && r.date >= from && r.date <= to;});
+
+  const balances = leggiTabEconomica_(book, ECON_TEST.balances, 5)
+    .map(function(r) {return {
+      id:String(r[0]),date:giornoEconomico_(r[1]),
+      cents:centesimiLettura_(r[2]),note:String(r[4]||'')
+    };}).filter(function(r) {return r.id && r.date <= to;})
+    .sort(function(a,b) {return a.date.localeCompare(b.date);});
+  const sortedExpenses=expenses.sort(function(a,b){return b.date.localeCompare(a.date);});
+  const sortedIncome=income.sort(function(a,b){return b.date.localeCompare(a.date);});
+  return {
+    test:true,from:from,to:to,categories:categories,
+    expenses:sortedExpenses,income:sortedIncome,
+    expenseCents:expenseCents,payments:payments,paidCents:paidCents,
+    paidByPerson:Array.from(paidByPerson.values()).sort(function(a,b){return a.person.localeCompare(b.person,'it');}),
+    outgoingCents:expenseCents+paidCents,
+    incomeCents:income.reduce(function(s,r){return s+r.cents;},0),
+    lastPoste:balances.length?balances[balances.length-1]:null,
+    // Il saldo Poste è una RILEVAZIONE manuale: non è derivabile dai movimenti
+    // se non sono stati classificati per conto e mezzo di pagamento.
+    balanceIsObserved:true
+  };
+}
+
+
+
+function registraEntrataTest(id, date, kind, amount, period, arrears, notes) {
+  const who=checkAdmin_();
+  validaIdEconomico_(id);validaGiornoEconomico_(date);
+  const k=testoEconomico_(kind,100,true),p=testoEconomico_(period,80,false);
+  const n=testoEconomico_(notes,400,false);
+  if(!k) throw new Error('Indica la tipologia dell’entrata.');
+  const cents=parseImportoEconomico_(amount,false);
+  const arrearsCents=parseImportoEconomico_(arrears,true);
+  if(arrearsCents>cents) throw new Error('Gli arretrati sono compresi nel totale ricevuto e non possono superarlo.');
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000)) throw new Error('Archivio occupato: riprova.');
+  try{
+    const book=getPrestazioniSheet_().getParent();
+    const sheet=book.getSheetByName(ECON_TEST.income);
+    const prev=cercaIdEconomico_(sheet,id);
+    if(prev){
+      const same=giornoEconomico_(prev[1])===date&&String(prev[2])===k&&
+        centesimiLettura_(prev[3])===cents&&String(prev[4]||'')===p&&
+        centesimiLettura_(prev[5])===arrearsCents&&String(prev[6]||'')===n;
+      if(!same)throw new Error('Identificativo già usato per dati differenti.');
+      return {id:id,duplicate:true};
+    }
+    const now=new Date();
+    sheet.appendRow([id,date,k,cents/100,p,arrearsCents/100,n]);
+    book.getSheetByName(ECON_TEST.audit).appendRow([
+      now,'REGISTRA_ENTRATA_TEST',who,'amministratore',id,k+' · '+(cents/100).toFixed(2)+' euro'
+    ]);
+    return {id:id,duplicate:false};
+  }finally{lock.releaseLock();}
+}
+
+function registraSaldoPosteTest(id, date, amount, notes) {
+  const who=checkAdmin_();
+  validaIdEconomico_(id);validaGiornoEconomico_(date);
+  const cents=parseImportoEconomico_(amount,true,true);
+  const note=testoEconomico_(notes,400,false);
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw new Error('Archivio occupato: riprova.');
+  try{
+    const book=getPrestazioniSheet_().getParent(),sheet=book.getSheetByName(ECON_TEST.balances);
+    const prev=cercaIdEconomico_(sheet,id);
+    if(prev){
+      if(giornoEconomico_(prev[1])!==date||centesimiLettura_(prev[2])!==cents||
+         String(prev[4]||'')!==note)throw new Error('Identificativo già usato per dati differenti.');
+      return {id:id,duplicate:true};
+    }
+    const now=new Date();
+    sheet.appendRow([id,date,cents/100,who,note]);
+    book.getSheetByName(ECON_TEST.audit).appendRow([
+      now,'RILEVA_SALDO_POSTE_TEST',who,'amministratore',id,date+' · '+(cents/100).toFixed(2)+' euro'
+    ]);
+    return {id:id,duplicate:false};
+  }finally{lock.releaseLock();}
+}
+
+function leggiTabEconomica_(book,name,cols) {
+  const sheet=book.getSheetByName(name);
+  if(!sheet)throw new Error('Manca la scheda '+name+'.');
+  const last=sheet.getLastRow();
+  if(last<2)return [];
+  return sheet.getRange(2,1,last-1,cols).getValues()
+    .filter(function(r){return String(r[0]||'').trim()!=='';});
+}
+function cercaIdEconomico_(sheet,id) {
+  const last=sheet.getLastRow();if(last<2)return null;
+  const ids=sheet.getRange(2,1,last-1,1).getValues();const found=[];
+  ids.forEach(function(r,i){if(String(r[0])===id)found.push(i+2);});
+  if(found.length>1)throw new Error('ID duplicato nel foglio: intervento necessario.');
+  return found.length?sheet.getRange(found[0],1,1,sheet.getLastColumn()).getValues()[0]:null;
+}
+function validaIdEconomico_(id){
+  if(!/^eco-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(String(id||'')))
+    throw new Error('Identificativo della registrazione non valido.');
+}
+function validaGiornoEconomico_(s){
+  if(!validDateSaldoTest_(s))throw new Error('Data non valida.');
+}
+function verificaPeriodoEconomico_(from,to){
+  validaGiornoEconomico_(from);validaGiornoEconomico_(to);
+  if(from>to)throw new Error('Periodo non valido.');
+}
+function giornoEconomico_(v){return isoDate_(v);}
+function testoEconomico_(v,max,required){
+  const s=String(v||'').trim();
+  if(s.length>max||/^[=+@]/.test(s))throw new Error('Testo non valido o troppo lungo.');
+  return s;
+}
+function parseImportoEconomico_(v,allowZero,allowNegative) {
+  const s=String(v===undefined||v===null?'':v).trim();
+  if(s===''&&allowZero)return 0;
+  if(!/^-?\d{1,8}(?:[.,]\d{1,2})?$/.test(s))throw new Error('Importo non valido (massimo 2 decimali).');
+  const cents=Math.round(Number(s.replace(',','.'))*100);
+  if(!Number.isSafeInteger(cents)||Math.abs(cents)>ECON_TEST.maxCents||
+    (!allowNegative&&cents<0)||(!allowZero&&cents===0))
+    throw new Error('Importo fuori limite.');
+  return cents;
+}
+function centesimiLettura_(value){
+  if(value===''||value===null||value===undefined)return 0;
+  const n=Number(String(value).replace(',','.'));
+  if(!Number.isFinite(n))throw new Error('Importo non leggibile nel foglio.');
+  return Math.round(n*100);
+}
+
+/**
+ * Marianna — pagamenti nel solo ambiente TEST.
+ * NUOVO file PagamentiTest.gs da aggiungere al progetto amministrativo privato.
+ * Dipende dalle funzioni checkAdmin_(), getPrestazioniSheet_(), isoDate_()
+ * di AdminTest.gs. NON copiare nel progetto pubblico del personale.
+ *
+ * Tutti i pagamenti qui registrati sono FITTIZI e modificano soltanto
+ * la copia di test del foglio Google.
+ */
+const SALDI_TEST = Object.freeze({
+  persone: 'Persone',
+  pagamenti: 'Pagamenti',
+  dettagli: 'Dettaglio saldi',
+  audit: 'Audit',
+  centsLimit: 100000000
+});
+
+function elencoPersoneSaldoTest() {
+  checkAdmin_();
+  const book = getPrestazioniSheet_().getParent();
+  const sh = book.getSheetByName(SALDI_TEST.persone);
+  if (!sh) throw new Error('Scheda Persone mancante.');
+  const last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, 5).getValues()
+    .filter(function(row) { return String(row[0]).trim(); })
+    .map(function(row) {
+      return {
+        id: String(row[0]).trim(),
+        name: String(row[1] || '').trim(),
+        active: String(row[4] || '').trim().toLowerCase() === 'sì'
+      };
+    });
+}
+
+function riepilogoSaldoTest(personId, from, to) {
+  checkAdmin_();
+  return calcolaSaldoTest_(personId, from, to, null);
+}
+
+/**
+ * Il client deve passare esattamente gli ID appena visti in anteprima.
+ * Il server rilegge TUTTO sotto lock e blocca saldi già registrati,
+ * variazioni, tariffe ignote e operazioni incomplete.
+ */
+/**
+ * Unica registrazione: il progetto amministrativo non scrive più i saldi
+ * direttamente in Prestazioni/Pagamenti/Dettaglio saldi.
+ * Il servizio centrale riscrive e verifica tutto sotto un unico lock.
+ */
+
+
+function calcolaSaldoTest_(personId, from, to, expectedIds) {
+  checkAdmin_();
+  const person = String(personId || '').trim().toLowerCase();
+  const periodStart = String(from || '').trim();
+  const periodEnd = String(to || '').trim();
+  if (!validDateSaldoTest_(periodStart) || !validDateSaldoTest_(periodEnd) ||
+      periodStart > periodEnd) throw new Error('Seleziona un periodo valido.');
+
+  const sheet = getPrestazioniSheet_();
+  const book = sheet.getParent();
+  const people = book.getSheetByName(SALDI_TEST.persone);
+  const payment = book.getSheetByName(SALDI_TEST.pagamenti);
+  const detail = book.getSheetByName(SALDI_TEST.dettagli);
+  if (!people || !payment || !detail) throw new Error('Schede contabili non disponibili.');
+
+  const peopleData = people.getLastRow() < 2 ? [] :
+    people.getRange(2, 1, people.getLastRow() - 1, 8).getValues();
+  const personRows = peopleData.filter(function(r) {
+    return String(r[0] || '').trim().toLowerCase() === person;
+  });
+  if (personRows.length !== 1) throw new Error('Persona non riconosciuta.');
+  const name = String(personRows[0][1] || '').trim();
+  const rate = centsSaldoTest_(personRows[0][3]);
+
+  // Tariffe di Sara e Sonia confermate nel foglio Persone dall'amministratore.
+  const rateConfirmed = rate !== null && rate > 0;
+  const last = sheet.getLastRow();
+  const raw = last > 1 ? sheet.getRange(2, 1, last - 1, 22).getValues() : [];
+  const allPaidDetails = detail.getLastRow() > 1
+    ? detail.getRange(2, 1, detail.getLastRow() - 1, 4).getValues() : [];
+  const referenced = new Set(allPaidDetails.map(function(r) { return String(r[1] || '').trim(); }));
+  const items = [], blocked = [];
+  raw.forEach(function(row, idx) {
+    if (String(row[3] || '').trim().toLowerCase() !== person) return;
+    const day = isoDate_(row[2]);
+    if (day < periodStart || day > periodEnd) return;
+    if (String(row[14] || '').trim() !== 'Approvato') return;
+    const id = String(row[0] || '').trim();
+    if (!id) return;
+    const state = String(row[21] || '').trim();
+    const payId = String(row[20] || '').trim();
+    if (state === 'Saldato' || payId || referenced.has(id)) return;
+    if (state && state !== 'Non saldato') {
+      blocked.push({ id: id, date: day, reason: 'Stato di pagamento non riconosciuto' }); return;
+    }
+    const begin = clock_(row[5]), end = clock_(row[6]);
+    const startMin = minutesSaldoTest_(begin), endMin = minutesSaldoTest_(end);
+    if (startMin === null || endMin === null || endMin <= startMin) {
+      blocked.push({ id: id, date: day, reason: 'Orari non validi' }); return;
+    }
+    const minutes = endMin - startMin;
+    const accompaniment=String(row[8]||'').trim()==='Accompagnamento';
+    const workCents = accompaniment?0:rateConfirmed?Math.round(minutes * rate / 60):null;
+    const ticketCents = centsSaldoTest_(row[10], true);
+    const forfaitCents = centsSaldoTest_(row[11], true);
+    if (workCents===null||ticketCents===null||forfaitCents===null||
+       (accompaniment?(!['Treno','Automobile','Autobus'].includes(String(row[9]||'').trim())||forfaitCents<=0||row[10]===''||row[10]===null||row[10]===undefined):forfaitCents!==0)) {
+      blocked.push({ id: id, date: day, reason: 'Compenso, mezzo o rimborsi da verificare' }); return;
+    }
+    const cents = workCents + ticketCents + forfaitCents;
+    if (!Number.isSafeInteger(cents) || cents <= 0 || cents > SALDI_TEST.centsLimit) {
+      blocked.push({ id: id, date: day, reason: 'Importo fuori limite' }); return;
+    }
+    items.push({ id: id, row: idx + 2, date: day,
+      person: name, start: begin, end: end, minutes: minutes,
+      workCents: workCents, extrasCents: ticketCents + forfaitCents, forfaitCents:forfaitCents, refundCents:ticketCents, activity:String(row[8]||''),mezzo:String(row[9]||''), cents: cents
+    });
+  });
+  // Non permettere di confermare il pagamento se ci sono voci da chiarire.
+  const ids = items.map(function(x) { return x.id; });
+  if (new Set(ids).size !== ids.length) {
+    throw new Error('Identificativi duplicati in Prestazioni.');
+  }
+  if (expectedIds !== null) {
+    if (!Array.isArray(expectedIds) || expectedIds.length !== ids.length ||
+        new Set(expectedIds).size !== expectedIds.length ||
+        expectedIds.some(function(x) { return ids.indexOf(String(x)) < 0; })) {
+      throw new Error('Le prestazioni sono cambiate. Aggiorna il riepilogo.');
+    }
+  }
+  const totalCents = items.reduce(function(a, x) { return a + x.cents; }, 0);
+  if (!Number.isSafeInteger(totalCents) || totalCents > SALDI_TEST.centsLimit) {
+    throw new Error('Importo complessivo fuori limite.');
+  }
+  return {
+    person: name, personId: person, from: periodStart, to: periodEnd,
+    items: items.map(function(x) { return x; }), blocked: blocked,
+    totalCents: totalCents, totalHours: Math.round(items.reduce(function(a, x) { return a + x.minutes; }, 0) / 60 * 100) / 100,
+    test: true
+  };
+}
+
+function validDateSaldoTest_(str) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) return false;
+  const parts = str.split('-').map(Number);
+  const date = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  return date.getUTCFullYear() === parts[0] &&
+    date.getUTCMonth() === parts[1] - 1 &&
+    date.getUTCDate() === parts[2] &&
+    parts[0] >= 2020 && parts[0] <= 2100;
+}
+
+function centsSaldoTest_(value, allowEmpty) {
+  if ((value === '' || value === null || value === undefined) && allowEmpty) return 0;
+  if (value === '' || value === null || value === undefined) return null;
+  let str = String(value).trim();
+  if (/^\d+(?:,\d{1,2})?$/.test(str)) str = str.replace(',', '.');
+  const num = Number(str);
+  if (!Number.isFinite(num) || num < 0 || num > SALDI_TEST.centsLimit / 100) return null;
+  return Math.round(num * 100);
+}
+
+function minutesSaldoTest_(clock) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(clock)) return null;
+  const p = clock.split(':').map(Number);
+  return p[0] * 60 + p[1];
+}
+
+/**
+ * Pensioni ricorrenti — esclusivamente archivio di TEST.
+ * Progetto amministrativo privato, mai nel progetto pubblico del personale.
+ * Una riga di "Pensioni" rappresenta un intervallo di mesi con importo costante.
+ * I mesi sono calcolati a richiesta: NON vengono create entrate fittizie.
+ */
+const PENSIONI_TEST=Object.freeze({
+  name:'Pensioni',audit:'Audit',maxMonths:600,maxCents:100000000
+});
+
+function elencoPensioniTest(from,to){
+  checkAdmin_();
+  verificaPeriodoPensioni_(from,to);
+  const book=getPrestazioniSheet_().getParent();
+  const segments=segmentiPensioni_(book),groups={};
+  segments.forEach(function(s){
+    const key=s.type.toLocaleLowerCase('it-IT');
+    if(!groups[key])groups[key]={type:s.type,segments:[]};
+    groups[key].segments.push(s);
+  });
+  const first=from.slice(0,7),last=to.slice(0,7);
+  const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM');
+  const end=last<today?last:today;
+  const months=[],totals={},types=Object.keys(groups).sort();
+  if(first<=end){
+    let current=first,count=0;
+    while(current<=end){
+      if(++count>PENSIONI_TEST.maxMonths)throw new Error('Periodo troppo lungo.');
+      const detail=[],seenTotal=0;
+      types.forEach(function(key){
+        const matching=groups[key].segments.filter(function(s){
+          return s.from.slice(0,7)<=current&&(!s.to||s.to.slice(0,7)>=current);
+        });
+        if(matching.length>1)throw new Error('Periodi sovrapposti per '+groups[key].type);
+        if(matching.length===1){
+          detail.push({type:groups[key].type,cents:matching[0].cents});
+          totals[key]=(totals[key]||0)+matching[0].cents;
+        }
+      });
+      const sum=detail.reduce(function(a,b){return a+b.cents;},0);
+      months.push({month:current,cents:sum,items:detail});
+      current=aggiungiMese_(current,1);
+    }
+  }
+  const pensions=types.map(function(key){
+    const all=groups[key].segments.slice().sort(function(a,b){return a.from.localeCompare(b.from);});
+    return {type:groups[key].type,totalCents:totals[key]||0,
+      segments:all.map(function(s){return {from:s.from,to:s.to,cents:s.cents,status:s.status};})};
+  });
+  return {test:true,from:from,to:to,through:end,
+    pensions:pensions,months:months.reverse(),
+    totalCents:months.reduce(function(sum,x){return sum+x.cents;},0),
+    disclaimer:'Previsioni mensili, non accrediti effettivi sul conto Poste.'};
+}
+
+function nuovaPensioneTest(id,type,amount,from,notes){
+  const who=checkAdmin_();
+  validaIdPensione_(id);const name=nomePensione_(type);
+  const cents=importoPensione_(amount);
+  const start=inizioMesePensione_(from);
+  const note=notePensione_(notes);
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
+  try{
+    const book=getPrestazioniSheet_().getParent();
+    const sheet=book.getSheetByName(PENSIONI_TEST.name);
+    const all=segmentiPensioni_(book);
+    const previous=all.filter(function(s){return s.id===id;});
+    if(previous.length){
+      if(previous.length===1&&previous[0].type===name&&previous[0].from===start&&previous[0].cents===cents)
+        return {id:id,duplicate:true};
+      throw new Error('Identificativo già utilizzato.');
+    }
+    if(all.some(function(s){return s.type.toLocaleLowerCase('it-IT')===name.toLocaleLowerCase('it-IT');}))
+      throw new Error('Questa pensione esiste già: usa Variazione importo.');
+    const now=new Date();
+    sheet.appendRow([id,name,cents/100,start,'','Attiva',note]);
+    book.getSheetByName(PENSIONI_TEST.audit).appendRow([
+      now,'NUOVA_PENSIONE_TEST',who,'amministratore',id,
+      name+' · '+start+' · '+(cents/100).toFixed(2)+' euro/mese'
+    ]);
+    return {id:id,duplicate:false};
+  }finally{lock.releaseLock();}
+}
+
+function variaPensioneTest(id,type,amount,from,notes){
+  const who=checkAdmin_();
+  validaIdPensione_(id);
+  const name=nomePensione_(type),cents=importoPensione_(amount);
+  const start=inizioMesePensione_(from),note=notePensione_(notes);
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
+  try{
+    const book=getPrestazioniSheet_().getParent(),sheet=book.getSheetByName(PENSIONI_TEST.name);
+    const all=segmentiPensioni_(book),existing=all.filter(function(s){return s.id===id;});
+    if(existing.length){
+      if(existing.length===1&&existing[0].type===name&&existing[0].from===start&&existing[0].cents===cents)
+        return {id:id,duplicate:true};
+      throw new Error('Identificativo già utilizzato.');
+    }
+    const parts=all.filter(function(s){return s.type.toLocaleLowerCase('it-IT')===name.toLocaleLowerCase('it-IT');})
+      .sort(function(a,b){return a.from.localeCompare(b.from);});
+    if(!parts.length)throw new Error('Pensione non trovata: crea prima la pensione.');
+    const open=parts.filter(function(s){return !s.to;});
+    if(open.length!==1||parts[parts.length-1].id!==open[0].id)
+      throw new Error('Storico non coerente o pensione già conclusa.');
+    const old=open[0];
+    if(start<=old.from)throw new Error('La nuova decorrenza deve essere successiva all’ultima variazione.');
+    if(cents===old.cents)throw new Error('L’importo è invariato.');
+    const prevMonth=aggiungiMese_(start.slice(0,7),-1);
+    const lastDay=Utilities.formatDate(new Date(Date.UTC(Number(prevMonth.slice(0,4)),
+      Number(prevMonth.slice(5,7)),0)), 'UTC','yyyy-MM-dd');
+    const now=new Date();
+    // L'identificativo nuovo serve anche a riconoscere tentativi ripetuti.
+    // In caso di interruzione, lo storico e le righe consentono controllo manuale.
+    book.getSheetByName(PENSIONI_TEST.audit).appendRow([
+      now,'VARIA_PENSIONE_TEST',who,'amministratore',id,
+      name+' · da '+(old.cents/100).toFixed(2)+' a '+(cents/100).toFixed(2)+
+      ' euro/mese dal '+start
+    ]);
+    sheet.getRange(old.row,5,1,2).setValues([[lastDay,'Storica']]);
+    sheet.appendRow([id,old.type,cents/100,start,'','Attiva',note]);
+    return {id:id,duplicate:false};
+  }finally{lock.releaseLock();}
+}
+
+function segmentiPensioni_(book){
+  const sheet=book.getSheetByName(PENSIONI_TEST.name);
+  if(!sheet)throw new Error('Scheda Pensioni mancante.');
+  const hdr=sheet.getRange(1,1,1,7).getDisplayValues()[0];
+  const expected=['ID pensione','Tipologia','Importo mensile previsto (€)',
+    'Decorrenza dal','Decorrenza al','Stato','Note'];
+  expected.forEach(function(x,i){if(hdr[i]!==x)throw new Error('Colonna Pensioni non conforme: '+x);});
+  const last=sheet.getLastRow(),raw=last>1?sheet.getRange(2,1,last-1,7).getValues():[];
+  const items=[];
+  raw.forEach(function(r,i){
+    if(!String(r[0]||'').trim())return;
+    const start=isoDate_(r[3]),end=r[4]?isoDate_(r[4]):'';
+    const name=String(r[1]||'').trim();
+    const cents=centesimiLettura_(r[2]);
+    if(!validDatePensione_(start)||start.slice(8)!=='01'||
+      (end&&!validDatePensione_(end))||end&&end<start||
+      !name||cents<=0)throw new Error('Riga pensione non valida: '+(i+2));
+    items.push({id:String(r[0]),type:name,cents:cents,from:start,to:end,
+      status:String(r[5]||''),row:i+2});
+  });
+  const ids=new Set();
+  items.forEach(function(s){if(ids.has(s.id))throw new Error('ID pensione duplicato.');ids.add(s.id);});
+  const byType={};
+  items.forEach(function(s){const k=s.type.toLocaleLowerCase('it-IT');if(!byType[k])byType[k]=[];byType[k].push(s);});
+  Object.keys(byType).forEach(function(k){
+    const segments=byType[k].sort(function(a,b){return a.from.localeCompare(b.from);});
+    for(let i=1;i<segments.length;i++){
+      if(!segments[i-1].to||segments[i-1].to.slice(0,7)>=segments[i].from.slice(0,7))
+        throw new Error('Periodi sovrapposti per '+segments[i].type);
+    }
+  });
+  return items;
+}
+
+function validDatePensione_(str){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(str||'')))return false;
+  const [y,m,d]=str.split('-').map(Number);
+  if(y<1900||y>2100)return false;
+  const test=new Date(Date.UTC(y,m-1,d));
+  return test.getUTCFullYear()===y&&test.getUTCMonth()===m-1&&test.getUTCDate()===d;
+}
+function aggiungiMese_(ym,delta){
+  const y=Number(ym.slice(0,4)),m=Number(ym.slice(5,7));
+  const d=new Date(Date.UTC(y,m-1+delta,1));
+  return Utilities.formatDate(d,'UTC','yyyy-MM');
+}
+function verificaPeriodoPensioni_(from,to){
+  if(!validDatePensione_(from)||!validDatePensione_(to)||from>to)
+    throw new Error('Intervallo date non valido.');
+}
+function validaIdPensione_(id){
+  if(!/^pen-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(String(id||'')))
+    throw new Error('Identificativo pensione non valido.');
+}
+function inizioMesePensione_(str){
+  if(!validDatePensione_(str)||str.slice(8)!=='01')
+    throw new Error('La decorrenza deve essere il primo giorno del mese.');
+  return str;
+}
+function nomePensione_(value){
+  const s=String(value||'').trim().replace(/\s+/g,' ');
+  if(s.length<2||s.length>100||/^[=+@]/.test(s))
+    throw new Error('Tipologia pensione non valida.');
+  return s;
+}
+function notePensione_(value){
+  const s=String(value||'').trim();
+  if(s.length>400||/^[=+@]/.test(s))throw new Error('Note non valide.');
+  return s;
+}
+function importoPensione_(value){
+  const s=String(value||'').trim();
+  if(!/^\d{1,8}(?:[.,]\d{1,2})?$/.test(s))
+    throw new Error('Importo mensile non valido.');
+  const cents=Math.round(Number(s.replace(',','.'))*100);
+  if(!Number.isSafeInteger(cents)||cents<=0||cents>PENSIONI_TEST.maxCents)
+    throw new Error('Importo mensile fuori limite.');
+  return cents;
+}
+
+/**
+ * Movimenti tra Poste e contanti, solo nell'archivio di TEST.
+ * Progetto Apps Script amministrativo (accesso Solo io).
+ *
+ * Il prelievo NON è una spesa. I saldi effettivi restano rilevazioni manuali.
+ * Le uscite sono conteggiate una volta in Spese/Pagamenti.
+ */
+const LIQ_TEST = Object.freeze({
+  transfer:'Trasferimenti liquidità', cash:'Saldi contanti', expense:'Spese',
+  audit:'Audit', methods:['Poste','Contanti','Non specificato']
+});
+
+function configuraLiquiditaTest(){
+  const who=checkAdmin_();
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw new Error('Configurazione occupata: riprova.');
+  try{
+    const book=getPrestazioniSheet_().getParent();
+    creaSchedaLiq_(book,LIQ_TEST.transfer,
+      ['ID trasferimento','Data trasferimento','Da','A','Importo (€)','Registrato da','Note']);
+    creaSchedaLiq_(book,LIQ_TEST.cash,
+      ['ID rilevazione','Data saldo','Contanti rilevati (€)','Inserito da','Note']);
+    const sh=book.getSheetByName(LIQ_TEST.expense);
+    if(!sh)throw new Error('Scheda Spese mancante.');
+    const header=String(sh.getRange(1,9).getDisplayValue()||'').trim();
+    if(header&&header!=='Fonte pagamento')throw new Error('Colonna I già utilizzata: modifica bloccata.');
+    if(!header)sh.getRange(1,9).setValue('Fonte pagamento');
+    return {ok:true,who:who};
+  }finally{lock.releaseLock();}
+}
+
+function creaSchedaLiq_(book,name,headers){
+  let sh=book.getSheetByName(name);
+  if(!sh){
+    sh=book.insertSheet(name);
+    sh.getRange(1,1,1,headers.length).setValues([headers]);
+    sh.setFrozenRows(1);
+    sh.getRange(1,1,1,headers.length).setFontWeight('bold').setBackground('#e4ede6');
+  }else{
+    const row=sh.getRange(1,1,1,headers.length).getDisplayValues()[0];
+    headers.forEach(function(h,i){if(row[i]!==h)throw new Error('Struttura non conforme in '+name+', colonna '+(i+1));});
+  }
+}
+
+function ensureLiquiditaTest_(){
+  const book=getPrestazioniSheet_().getParent();
+  [LIQ_TEST.transfer,LIQ_TEST.cash].forEach(function(n){if(!book.getSheetByName(n))throw new Error('Esegui prima configuraLiquiditaTest.');});
+  if(book.getSheetByName('Spese').getRange(1,9).getDisplayValue()!=='Fonte pagamento')
+    throw new Error('Esegui prima configuraLiquiditaTest.');
+  return book;
+}
+
+function datiLiquiditaTest(from,to){
+  checkAdmin_();verificaPeriodoEconomico_(from,to);
+  const book=ensureLiquiditaTest_();
+  const transfers=leggiTabEconomica_(book,LIQ_TEST.transfer,7).map(function(r){
+    return {id:String(r[0]),date:isoDate_(r[1]),from:String(r[2]),to:String(r[3]),
+      cents:centesimiLettura_(r[4]),note:String(r[6]||'')};
+  }).filter(function(r){return r.date>=from&&r.date<=to;});
+  const expenses=leggiTabEconomica_(book,LIQ_TEST.expense,9).map(function(r){
+    return {date:isoDate_(r[2]),cents:centesimiLettura_(r[5]),
+      paymentSource:String(r[8]||'Non specificato')};
+  }).filter(function(r){return r.date>=from&&r.date<=to;});
+  const cash=leggiTabEconomica_(book,LIQ_TEST.cash,5).map(function(r){
+    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
+  }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});
+  const poste=leggiTabEconomica_(book,'Saldi Poste',5).map(function(r){
+    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
+  }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});
+  const paid={Poste:0,Contanti:0,'Non specificato':0};
+  expenses.forEach(function(r){
+    const src=LIQ_TEST.methods.indexOf(r.paymentSource)>=0?r.paymentSource:'Non specificato';
+    paid[src]+=r.cents;
+  });
+  const personnel={Poste:0,Contanti:0,'Non specificato':0};
+  const payments=leggiTabEconomica_(book,'Pagamenti',11);
+  const warnings=[];
+  payments.forEach(function(r){
+    const date=isoDate_(r[1]);
+    if(date<from||date>to)return;
+    const state=String(r[9]||'');
+    if(state!=='CONFERMATO_TEST'){
+      warnings.push('Pagamento non definitivo escluso dal riepilogo.');
+      return;
+    }
+    const source=LIQ_TEST.methods.includes(String(r[10]))?
+      String(r[10]):'Non specificato';
+    personnel[source]+=centesimiLettura_(r[6]);
+  });
+  const allOut={Poste:paid.Poste+personnel.Poste,
+    Contanti:paid.Contanti+personnel.Contanti,
+    'Non specificato':paid['Non specificato']+personnel['Non specificato']};
+  // I trasferimenti sono movimenti interni: non rappresentano uscite
+  // complessive e non modificano le rilevazioni dei saldi.
+  const transferSummary={
+    posteToCashCents:0,cashToPosteCents:0,
+    posteToCashCount:0,cashToPosteCount:0
+  };
+  transfers.forEach(function(r){
+    if(r.from==='Poste'&&r.to==='Contanti'){
+      transferSummary.posteToCashCents+=r.cents;
+      transferSummary.posteToCashCount++;
+    }else if(r.from==='Contanti'&&r.to==='Poste'){
+      transferSummary.cashToPosteCents+=r.cents;
+      transferSummary.cashToPosteCount++;
+    }else warnings.push('Trasferimento con direzione non riconosciuta.');
+  });
+  const shifted=transfers.reduce(function(s,r){return s+r.cents;},0);
+  const unidentified={
+    expenseCents:paid['Non specificato'],
+    personnelCents:personnel['Non specificato'],
+    totalCents:allOut['Non specificato'],
+    expenseCount:expenses.filter(function(r){
+      return !['Poste','Contanti'].includes(r.paymentSource);
+    }).length,
+    personnelCount:payments.filter(function(r){
+      const day=isoDate_(r[1]);
+      return day>=from&&day<=to&&String(r[9]||'')==='CONFERMATO_TEST'&&
+        !['Poste','Contanti'].includes(String(r[10]));
+    }).length
+  };
+  // Questi importi sono movimenti del periodo, NON disponibilità
+  // effettive e NON devono essere sommati ai saldi rilevati.
+  const recordedMovement={
+    Poste:{expenseCents:paid.Poste,personnelCents:personnel.Poste,
+      transferInCents:transferSummary.cashToPosteCents,
+      transferOutCents:transferSummary.posteToCashCents,
+      netCents:transferSummary.cashToPosteCents-
+        transferSummary.posteToCashCents-allOut.Poste},
+    Contanti:{expenseCents:paid.Contanti,personnelCents:personnel.Contanti,
+      transferInCents:transferSummary.posteToCashCents,
+      transferOutCents:transferSummary.cashToPosteCents,
+      netCents:transferSummary.posteToCashCents-
+        transferSummary.cashToPosteCents-allOut.Contanti}
+  };
+  return {test:true,from:from,to:to,transfers:transfers.sort(function(a,b){return b.date.localeCompare(a.date);}),
+    transferredCents:shifted,transferSummary:transferSummary,
+    unidentified:unidentified,recordedMovement:recordedMovement,
+    expensesBySource:paid,compensiBySource:personnel,usciteBySource:allOut,warnings:warnings,
+    cash:cash.length?cash[cash.length-1]:null,
+    poste:poste.length?poste[poste.length-1]:null,
+    // Questi sono saldi osservati a date potenzialmente diverse, non saldi stimati.
+    combinedObservedCents:cash.length&&poste.length&&cash[cash.length-1].date===poste[poste.length-1].date
+      ?cash[cash.length-1].cents+poste[poste.length-1].cents:null
+  };
+}
+
+function registraTrasferimentoTest(id,date,from,to,amount,note){
+  const who=checkAdmin_();
+  validaIdEconomico_(id);validaGiornoEconomico_(date);
+  const src=String(from||''),dst=String(to||'');
+  if(!((src==='Poste'&&dst==='Contanti')||(src==='Contanti'&&dst==='Poste')))
+    throw new Error('Trasferimento consentito solo tra Poste e contanti.');
+  const cents=parseImportoEconomico_(amount,false);
+  const text=testoEconomico_(note,400,false);
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
+  try{
+    const book=ensureLiquiditaTest_(),sh=book.getSheetByName(LIQ_TEST.transfer);
+    const old=cercaIdEconomico_(sh,id);
+    if(old){
+      if(isoDate_(old[1])!==date||String(old[2])!==src||String(old[3])!==dst||
+        centesimiLettura_(old[4])!==cents||String(old[6]||'')!==text)
+        throw new Error('ID già utilizzato per dati differenti.');
+      return {id:id,duplicate:true};
+    }
+    const now=new Date();
+    sh.appendRow([id,date,src,dst,cents/100,who,text]);
+    book.getSheetByName(LIQ_TEST.audit).appendRow([
+      now,'TRASFERIMENTO_LIQUIDITA_TEST',who,'amministratore',id,
+      src+' → '+dst+' · '+(cents/100).toFixed(2)+' euro'
+    ]);
+    return {id:id,duplicate:false};
+  }finally{lock.releaseLock();}
+}
+
+function registraSaldoContantiTest(id,date,amount,note){
+  const who=checkAdmin_();
+  validaIdEconomico_(id);validaGiornoEconomico_(date);
+  const cents=parseImportoEconomico_(amount,true);
+  const text=testoEconomico_(note,400,false);
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
+  try{
+    const book=ensureLiquiditaTest_(),sh=book.getSheetByName(LIQ_TEST.cash);
+    const old=cercaIdEconomico_(sh,id);
+    if(old){
+      if(isoDate_(old[1])!==date||centesimiLettura_(old[2])!==cents||
+        String(old[4]||'')!==text)throw new Error('ID già utilizzato per dati differenti.');
+      return {id:id,duplicate:true};
+    }
+    const now=new Date();
+    sh.appendRow([id,date,cents/100,who,text]);
+    book.getSheetByName(LIQ_TEST.audit).appendRow([
+      now,'RILEVA_CONTANTI_TEST',who,'amministratore',id,
+      date+' · '+(cents/100).toFixed(2)+' euro'
+    ]);
+    return {id:id,duplicate:false};
+  }finally{lock.releaseLock();}
+}
+
+/**
+ * Quadro economico unico - SOLA LETTURA nell'archivio di TEST.
+ * Progetto Apps Script amministrativo riservato. Non esporre al servizio pubblico.
+ * Distinzione fondamentale: previsioni, flussi registrati e saldo effettivo Poste.
+ */
+function quadroEconomicoTest(from,to){
+  checkAdmin_();
+  verificaPeriodoEconomico_(from,to);
+  const book=getPrestazioniSheet_().getParent();
+  const pensioni=elencoPensioniTest(from,to);
+  // Riusiamo le stesse regole del riepilogo pagamenti: solo prestazioni
+  // approvate, non saldate e con importi calcolabili. Le voci bloccate
+  // restano separate: non vanno conteggiate come zero da pagare.
+  const persons=elencoPersoneSaldoTest();
+  const outstanding={totalCents:0,itemCount:0,blockedCount:0,people:[]};
+  persons.forEach(function(person){
+    const summary=calcolaSaldoTest_(person.id,from,to,null);
+    outstanding.totalCents+=summary.totalCents;
+    outstanding.itemCount+=summary.items.length;
+    outstanding.blockedCount+=summary.blocked.length;
+    if(summary.items.length||summary.blocked.length){
+      outstanding.people.push({
+        name:summary.person,
+        cents:summary.totalCents,
+        items:summary.items.length,
+        blocked:summary.blocked.length
+      });
+    }
+  });
+  if(!Number.isSafeInteger(outstanding.totalCents))
+    throw new Error('Totale compensi da saldare non valido.');
+  const entrate=leggiTabEconomica_(book,'Entrate ricevute',7);
+  const spese=leggiTabEconomica_(book,'Spese',9);
+  const pagamenti=leggiTabEconomica_(book,'Pagamenti',11);
+  const saldi=leggiTabEconomica_(book,'Saldi Poste',5);
+  const saldiContanti=leggiTabEconomica_(book,'Saldi contanti',5);
+  const movimenti=[];
+  const warnings=[];
+  let incomeCents=0,expenseCents=0,paidCents=0;
+  let sourceUnknownExpenseCents=0,sourceUnknownPaymentCents=0;
+  let sourceUnknownExpenseCount=0,sourceUnknownPaymentCount=0;
+  entrate.forEach(function(r){
+    const d=isoDate_(r[1]);if(d<from||d>to)return;
+    const cents=centesimiLettura_(r[3]);
+    if(cents<0)throw new Error('Entrata negativa nel foglio.');
+    incomeCents+=cents;
+    movimenti.push({date:d,kind:'entrata',title:String(r[2]||'Entrata'),cents:cents});
+  });
+  spese.forEach(function(r){
+    const d=isoDate_(r[2]);if(d<from||d>to)return;
+    const cents=centesimiLettura_(r[5]);
+    if(cents<0)throw new Error('Spesa negativa nel foglio.');
+    expenseCents+=cents;
+    if(!['Poste','Contanti'].includes(String(r[8]||''))){
+      sourceUnknownExpenseCents+=cents;sourceUnknownExpenseCount++;
+    }
+    movimenti.push({date:d,kind:'spesa',title:String(r[3]||'')+' · '+String(r[4]||''),cents:-cents});
+  });
+  pagamenti.forEach(function(r){
+    const d=isoDate_(r[1]);if(d<from||d>to)return;
+    const status=String(r[9]||'').trim();
+    if(status!=='CONFERMATO_TEST'){
+      warnings.push('È presente un pagamento non definitivo; non è incluso nel totale delle uscite.');
+      return;
+    }
+    const cents=centesimiLettura_(r[6]);
+    if(cents<0)throw new Error('Pagamento negativo nel foglio.');
+    paidCents+=cents;
+    if(!['Poste','Contanti'].includes(String(r[10]||''))){
+      sourceUnknownPaymentCents+=cents;sourceUnknownPaymentCount++;
+    }
+    movimenti.push({date:d,kind:'personale',title:'Compenso personale · '+String(r[2]||''),cents:-cents});
+  });
+  const eligible=saldi.map(function(r){
+    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
+  }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});
+  const poste=eligible.length?eligible[eligible.length-1]:null;
+  const isBeforePeriod=poste&&poste.date<from;
+  const cashEligible=saldiContanti.map(function(r){
+    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
+  }).filter(function(r){return r.date<=to;})
+    .sort(function(a,b){return a.date.localeCompare(b.date);});
+  const contanti=cashEligible.length?cashEligible[cashEligible.length-1]:null;
+  const cashBeforePeriod=contanti&&contanti.date<from;
+  movimenti.sort(function(a,b){return b.date.localeCompare(a.date);});
+  return {
+    test:true,from:from,to:to,
+    pensioniPrevisteCents:pensioni.totalCents,
+    pensioniPerMese:pensioni.months,
+    incomeCents:incomeCents,expenseCents:expenseCents,
+    paidCents:paidCents,outgoingCents:expenseCents+paidCents,
+    outstanding:outstanding,
+    netRecordedCents:incomeCents-expenseCents-paidCents,
+    poste:poste,
+    posteBeforePeriod:!!isBeforePeriod,
+    contanti:contanti,
+    contantiBeforePeriod:!!cashBeforePeriod,
+    sourcesUnspecified:{
+      expenseCents:sourceUnknownExpenseCents,
+      personnelCents:sourceUnknownPaymentCents,
+      expenseCount:sourceUnknownExpenseCount,
+      personnelCount:sourceUnknownPaymentCount,
+      totalCents:sourceUnknownExpenseCents+sourceUnknownPaymentCents
+    },
+    bothObservedSameDate:!!(poste&&contanti&&poste.date===contanti.date),
+    movimenti:movimenti.slice(0,100),
+    otherMovements:Math.max(0,movimenti.length-100),
+    warnings:warnings,
+    note:'Il risultato netto riguarda soltanto i movimenti registrati nel periodo, '+
+      'non il saldo Poste o i contanti. I saldi sono rilevazioni manuali, '+
+      'che non vengono aggiornate automaticamente. Le pensioni previste non sono incassi; '+
+      'per il confronto tra rilevazioni e movimenti usa Poste e contanti → Verifica dei saldi.'
+  };
+}
+
+/**
+ * Riconciliazione prudenziale di Poste e contanti, archivio TEST.
+ * Esegue solo letture: non corregge saldi, non crea movimenti.
+ * Le rilevazioni sono punti fermi; movimenti incompleti non generano "quadrature" fittizie.
+ */
+function riconciliaLiquiditaTest(from,to) {
+  checkAdmin_();
+  verificaPeriodoEconomico_(from,to);
+  const book=ensureLiquiditaTest_();
+  const posteRaw=leggiTabEconomica_(book,'Saldi Poste',5);
+  const cashRaw=leggiTabEconomica_(book,'Saldi contanti',5);
+  const transferRaw=leggiTabEconomica_(book,'Trasferimenti liquidità',7);
+  const expenseRaw=leggiTabEconomica_(book,'Spese',9);
+  const incomeRaw=leggiTabEconomica_(book,'Entrate ricevute',7);
+  const paidRaw=leggiTabEconomica_(book,'Pagamenti',11);
+  const snapshots=function(rows,kind){
+    return rows.map(function(r){
+      return {id:String(r[0]),date:isoDate_(r[1]),cents:centesimiLettura_(r[2]),kind:kind};
+    }).filter(function(r){return r.date<=to;})
+    .sort(function(a,b){return a.date.localeCompare(b.date)||a.id.localeCompare(b.id);});
+  };
+  const ps=snapshots(posteRaw,'Poste'),cs=snapshots(cashRaw,'Contanti');
+  const latest=function(a){return a.length?a[a.length-1]:null;};
+  const entries=[];
+  const peoplePayments=paidRaw.map(function(r){
+    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[6]),
+      status:String(r[9]||''),source:String(r[10]||'Non specificato')};
+  });
+  const expenses=expenseRaw.map(function(r){
+    return {date:isoDate_(r[2]),cents:centesimiLettura_(r[5]),source:String(r[8]||'Non specificato')};
+  });
+  const transfers=transferRaw.map(function(r){
+    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[4]),src:String(r[2]),dst:String(r[3])};
+  });
+  const income=incomeRaw.map(function(r){
+    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[3])};
+  });
+  // Si può riconciliare in maniera attendibile solo in assenza di movimenti
+  // non attribuiti e con due rilevazioni distinte per ciascuna fonte.
+  [['Poste',ps],['Contanti',cs]].forEach(function(pair){
+    const type=pair[0],arr=pair[1];
+    // L'ultima rilevazione deve appartenere al periodo richiesto.
+    // La precedente può essere antecedente: costituisce il saldo iniziale.
+    const observed=arr.filter(function(r){return r.date>=from&&r.date<=to;});
+    const b=latest(observed);
+    const previous=b?arr.filter(function(r){
+      return r.date<b.date||(r.date===b.date&&r.id<b.id);
+    }):[];
+    const a=latest(previous);
+    if(!a||!b) {
+      entries.push({source:type,status:'insufficient',
+        reason:'Servono una rilevazione nel periodo e una rilevazione precedente.',
+        start:a||null,end:b||null});
+      return;
+    }
+    if(a.date===b.date){
+      entries.push({source:type,status:'insufficient',reason:'Le due ultime rilevazioni sono dello stesso giorno: ordine dei movimenti non noto.',start:a,end:b});
+      return;
+    }
+    // Consideriamo i movimenti con data strettamente successiva al primo saldo
+    // e fino al secondo. Un saldo è un'osservazione a fine giornata.
+    const within=function(x){return x.date>a.date&&x.date<=b.date;};
+    const unknownExpenses=expenses.filter(function(x){
+      return within(x)&&x.source==='Non specificato';
+    });
+    const paymentsWithin=peoplePayments.filter(within);
+    const unknownPayments=paymentsWithin.filter(function(x){
+      return x.status==='CONFERMATO_TEST'&&!['Poste','Contanti'].includes(x.source);
+    });
+    const incompletePays=paymentsWithin.filter(function(x){
+      return x.status!=='CONFERMATO_TEST';
+    });
+    const unknownIncome=income.filter(within);
+    const other=expenses.filter(function(x){
+      return within(x)&&!['Poste','Contanti','Non specificato'].includes(x.source);
+    });
+    const blockers=[];
+    if(unknownExpenses.length||other.length)
+      blockers.push('Spese senza fonte di pagamento: '+(unknownExpenses.length+other.length));
+    if(unknownPayments.length)
+      blockers.push('Compensi senza fonte del pagamento: '+unknownPayments.length);
+    if(unknownIncome.length)
+      blockers.push('Entrate senza conto destinatario: '+unknownIncome.length);
+    if(incompletePays.length)
+      blockers.push('Pagamenti non confermati: '+incompletePays.length);
+    // Solo i movimenti con fonte esplicita sono attribuiti.
+    const out=expenses.filter(function(x){return within(x)&&x.source===type;})
+      .reduce(function(sum,x){return sum+x.cents;},0);
+    const inTransfer=transfers.filter(function(x){return within(x)&&x.dst===type;})
+      .reduce(function(sum,x){return sum+x.cents;},0);
+    const outTransfer=transfers.filter(function(x){return within(x)&&x.src===type;})
+      .reduce(function(sum,x){return sum+x.cents;},0);
+    const paidPersonnel=paymentsWithin.filter(function(x){
+      return x.status==='CONFERMATO_TEST'&&x.source===type;
+    }).reduce(function(sum,x){return sum+x.cents;},0);
+    const expected=a.cents+inTransfer-outTransfer-out-paidPersonnel;
+    const diff=b.cents-expected;
+    entries.push({source:type,status:blockers.length?'partial':diff===0?'matched':'difference',
+      start:a,end:b,expectedCents:expected,differenceCents:diff,
+      knownExpenseCents:out,knownPersonnelCents:paidPersonnel,
+      transferInCents:inTransfer,transferOutCents:outTransfer,
+      blockers:blockers,reason:blockers.length?'Confronto parziale: mancano attribuzioni.':(diff===0?'Rilevazioni coerenti con i movimenti registrati.':'Differenza da verificare.')});
+  });
+  // Non sommare snapshots presi in giorni diversi. Non retrodatare il saldo.
+  const latestPoste=latest(ps),latestCash=latest(cs);
+  return {test:true,from:from,to:to,entries:entries,
+    latestPoste:latestPoste,latestCash:latestCash,
+    totalObservedCents:latestPoste&&latestCash&&latestPoste.date===latestCash.date
+      ?latestPoste.cents+latestCash.cents:null,
+    note:'La riconciliazione considera spese, compensi confermati e trasferimenti attribuiti a Poste o contanti tra due rilevazioni. Entrate senza destinazione, fonti non specificate e pagamenti incompleti rendono il confronto parziale. Le differenze non modificano mai i saldi.'
+  };
+}
+
+ switch(payload.operation){
+ case 'getPrestazioniTest': if(args.length!==0)throw Error('Parametri non validi.');return getPrestazioniTest(...args);
+case 'verificaAdminTest': if(args.length!==0)throw Error('Parametri non validi.');return verificaAdminTest(...args);
+case 'datiEconomiciTest': if(args.length!==2)throw Error('Parametri non validi.');return datiEconomiciTest(...args);
+case 'registraEntrataTest': if(args.length!==7)throw Error('Parametri non validi.');return registraEntrataTest(...args);
+case 'registraSaldoPosteTest': if(args.length!==4)throw Error('Parametri non validi.');return registraSaldoPosteTest(...args);
+case 'elencoPersoneSaldoTest': if(args.length!==0)throw Error('Parametri non validi.');return elencoPersoneSaldoTest(...args);
+case 'riepilogoSaldoTest': if(args.length!==3)throw Error('Parametri non validi.');return riepilogoSaldoTest(...args);
+case 'elencoPensioniTest': if(args.length!==2)throw Error('Parametri non validi.');return elencoPensioniTest(...args);
+case 'nuovaPensioneTest': if(args.length!==5)throw Error('Parametri non validi.');return nuovaPensioneTest(...args);
+case 'variaPensioneTest': if(args.length!==5)throw Error('Parametri non validi.');return variaPensioneTest(...args);
+case 'datiLiquiditaTest': if(args.length!==2)throw Error('Parametri non validi.');return datiLiquiditaTest(...args);
+case 'registraTrasferimentoTest': if(args.length!==6)throw Error('Parametri non validi.');return registraTrasferimentoTest(...args);
+case 'registraSaldoContantiTest': if(args.length!==4)throw Error('Parametri non validi.');return registraSaldoContantiTest(...args);
+case 'configuraLiquiditaTest': if(args.length!==0)throw Error('Parametri non validi.');if(identity!==String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase())throw Error('Operazione riservata al proprietario.');return configuraLiquiditaTest(...args);
+case 'quadroEconomicoTest': if(args.length!==2)throw Error('Parametri non validi.');return quadroEconomicoTest(...args);
+case 'riconciliaLiquiditaTest': if(args.length!==2)throw Error('Parametri non validi.');return riconciliaLiquiditaTest(...args);
+ default:throw Error('Operazione non consentita.');
+ }
+}
