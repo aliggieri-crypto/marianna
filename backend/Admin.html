@@ -313,12 +313,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <p id="reportStatus" class="status" role="status" aria-live="polite"></p>
 <div id="reportActions" class="actions" hidden>
 <button type="button" id="reportDownload">Scarica PDF</button>
-<a class="report-link" id="reportShare" target="_blank" rel="noopener noreferrer" aria-disabled="true">WhatsApp</a>
-<a class="report-link" id="reportEmail" target="_top" aria-disabled="true">Email</a>
+<button type="button" class="report-link" id="reportShare">Condividi su WhatsApp</button>
+<button type="button" class="report-link" id="reportEmail">Invia per email</button>
 <button type="button" id="reportCopy">Copia riepilogo</button>
 </div>
 <p class="meta" id="reportRecipientInfo"></p>
-<p class="meta" id="reportLinkHelp">WhatsApp ed email aprono un messaggio da controllare e inviare manualmente. Il PDF è facoltativo.</p>
+<p class="meta" id="reportLinkHelp">Email: invio del PDF allegato dopo conferma. WhatsApp: condivisione nativa o allegato manuale.</p>
 <details id="reportTextPreview" hidden><summary>Visualizza il testo del riepilogo</summary><label>Testo completo<textarea id="reportText" readonly rows="12"></textarea></label></details>
 </div>
 
@@ -485,7 +485,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <div class="press-card"><h3>Grafici e storico</h3><div class="press-grid"><label>Periodo<select id="pressPreset"><option value="day">Oggi</option><option value="7">Ultimi 7 giorni</option><option value="30" selected>Ultimi 30 giorni</option><option value="month">Mese corrente</option><option value="year">Anno corrente</option><option value="custom">Personalizzato</option></select></label><label>Dal<input id="pressFrom" type="date"></label><label>Al<input id="pressTo" type="date"></label><label>Fascia oraria<select id="pressFilter"><option value="all">Tutte</option><option value="Mattina">Mattina</option><option value="Metà giornata">Metà giornata</option><option value="Pomeriggio">Pomeriggio</option><option value="Sera">Sera</option><option value="Notte">Notte</option></select></label><label>Grafico<select id="pressMode"><option value="session">Medie per sessione</option><option value="daily">Medie giornaliere</option></select></label></div>
 <div class="press-actions"><button type="button" class="primary" id="pressRefresh">Aggiorna storico</button><button type="button" id="pressPdf" disabled>Genera PDF</button></div><p id="pressStatus" class="press-status" role="status" aria-live="polite"></p>
 <div id="pressSummary"></div><div id="pressCharts"></div><div id="pressDaily"></div><div id="pressHistory" class="press-history"></div>
-<div id="pressShare" hidden><h3>Report PDF riservato</h3><p class="press-note">Scarica il documento e allegalo soltanto a un destinatario autorizzato. Nessun dato sanitario viene inserito nell'indirizzo di condivisione.</p><div class="press-actions"><button type="button" id="pressDownload">Scarica PDF</button><button type="button" id="pressNativeShare">Condividi PDF</button><button type="button" id="pressWhatsApp">WhatsApp</button><button type="button" id="pressEmail">Email</button><button type="button" id="pressCopy">Copia riepilogo</button></div><p id="pressShareStatus" class="press-status" role="status" aria-live="polite"></p></div></div></section>
+<div id="pressShare" hidden><h3>Report PDF riservato</h3><p class="press-note">Scarica il documento e allegalo soltanto a un destinatario autorizzato. Nessun dato sanitario viene inserito nell'indirizzo di condivisione.</p><div class="press-actions"><button type="button" id="pressDownload">Scarica PDF</button><button type="button" id="pressWhatsApp">Condividi su WhatsApp</button><label class="press-notes">Destinatario email<select id="pressMailContact"><option value="">Nessun contatto configurato</option></select></label><button type="button" id="pressEmail" disabled>Invia per email</button><button type="button" id="pressCopy">Copia riepilogo</button></div><p id="pressShareStatus" class="press-status" role="status" aria-live="polite"></p></div></div></section>
 </main>
 <script>
 'use strict';
@@ -1492,7 +1492,7 @@ window.addEventListener('resize',function(){
 let reportFile=null,reportRecipient=null,reportSeq=0,reportTextData=null;
 function reportSetStatus(message){$('#reportStatus').textContent=message;}
 function reportReset(){
- reportSeq++;reportFile=null;reportRecipient=null;reportTextData=null;
+ reportSeq++;reportFile=null;reportRecipient=null;reportTextData=null;shareReportTicket=null;shareReportBase64=null;
  ['reportShare','reportEmail'].forEach(id=>{$('#'+id).removeAttribute('href');$('#'+id).setAttribute('aria-disabled','true');});
  $('#reportText').value='';$('#reportTextPreview').hidden=true;$('#reportTextPreview').open=false;
  $('#reportCopy').disabled=true;
@@ -1520,35 +1520,14 @@ function reportInit(){
   reportDownloadFile();reportSetStatus('Download richiesto. Controlla il file prima di inviarlo.');
  });
 
- ['reportShare','reportEmail'].forEach(id=>$('#'+id).addEventListener('click',function(e){
-  if(!this.hasAttribute('href')){e.preventDefault();reportSetStatus('Recapito non configurato oppure testo non disponibile. Usa Copia riepilogo.');return;}
-  reportSetStatus(this.dataset.manual==='true'?'Collegamento aperto senza testo: usa Copia riepilogo e incolla il messaggio completo.':'Apertura richiesta. Verifica destinatario e testo prima di inviare. Se non si apre, usa Copia riepilogo.');
- }));
+ $('#reportShare').addEventListener('click',()=>sharePdfWa_(reportFile,reportRecipient&&reportRecipient.phone,reportSetStatus));
+ $('#reportEmail').addEventListener('click',sharePrestazioniEmail);
  $('#reportCopy').addEventListener('click',reportCopyText);
 }
-function reportLinkUrls(recipient,message){
- const out={wa:'',mail:'',waManual:false,mailManual:false};
- const body=encodeURIComponent(message.body),subject=encodeURIComponent(message.subject);
- if(recipient.phone){
-  const base='https://wa.me/'+recipient.phone,full=base+'?text='+body;
-  out.waManual=full.length>6000;out.wa=out.waManual?base:full;
- }
- if(recipient.email){
-  const base='mailto:'+encodeURIComponent(recipient.email).replace(/%40/g,'@')+'?subject='+subject,full=base+'&body='+body;
-  out.mailManual=full.length>6000;out.mail=out.mailManual?base:full;
- }
- return out;
-}
 function reportSetLinks(){
- if(!reportTextData)return;
- const urls=reportLinkUrls(reportRecipient,reportTextData);
- [['reportShare',urls.wa,urls.waManual],['reportEmail',urls.mail,urls.mailManual]].forEach(([id,url,manual])=>{
-  const el=$('#'+id);if(url){el.href=url;el.removeAttribute('aria-disabled');}else{el.removeAttribute('href');el.setAttribute('aria-disabled','true');}
-  el.dataset.manual=String(manual);
- });
- $('#reportLinkHelp').textContent=(urls.waManual||urls.mailManual?'Riepilogo lungo: per i collegamenti senza testo usa Copia riepilogo e incolla il messaggio completo. ':'')+
- 'WhatsApp ed email aprono un messaggio da controllare e inviare manualmente. Il PDF è facoltativo.';
- $('#reportText').value=reportTextData.body;$('#reportTextPreview').hidden=false;$('#reportCopy').disabled=false;
+ $('#reportShare').removeAttribute('aria-disabled');$('#reportEmail').removeAttribute('aria-disabled');$('#reportEmail').disabled=!(reportRecipient&&reportRecipient.email&&shareReportTicket);
+ $('#reportLinkHelp').textContent='Email: PDF allegato, invio previa conferma al recapito configurato. WhatsApp: condivisione nativa o download e allegato manuale.';
+ if(reportTextData){$('#reportText').value=reportTextData.body;$('#reportTextPreview').hidden=false;$('#reportCopy').disabled=false;}
 }
 async function reportCopyText(){
  if(!reportTextData)return;
@@ -1598,11 +1577,11 @@ function reportGenerateFile(){
     const binary=atob(data.base64),bytes=new Uint8Array(binary.length);
     for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
     reportFile=new File([bytes],filename,{type:'application/pdf'});
-    reportRecipient=reportValidateRecipient(data.recipient,person);
+    reportRecipient=reportValidateRecipient(data.recipient,person);shareReportTicket=data.mailTicket||null;shareReportBase64=data.base64;
     if(data.message&&typeof data.message.subject==='string'&&data.message.subject.length<=500&&typeof data.message.body==='string'&&data.message.body.length>0&&data.message.body.length<=500000){reportTextData=data.message;reportSetLinks();}
     else{$('#reportLinkHelp').textContent='Testo non disponibile: aggiorna il ponte archivio. Il PDF resta scaricabile.';}
     $('#reportRecipientInfo').textContent='Destinatario: '+(person==='sara'?'Sara':'Sonia')+' · WhatsApp: '+(reportRecipient.phone?'+'+reportRecipient.phone:'non configurato')+' · Email: '+(reportRecipient.email||'non configurata');
-    $('#reportActions').hidden=false;
+    reportSetLinks();$('#reportActions').hidden=false;
     reportSetStatus('Report pronto: '+data.count+' prestazioni di '+(person==='sara'?'Sara':'Sonia')+'. Verifica il destinatario.');
    }catch(e){reportFile=null;$('#reportActions').hidden=true;reportSetStatus('Impossibile preparare il PDF: '+e.message);}
   }).withFailureHandler(failure).generaReportAdminTest(person,from,to,filter);
@@ -1827,7 +1806,7 @@ function pressResetForm(){
  const h=Number(now.time.slice(0,2));pressEl('pressPeriod').value=h<6?'Notte':h<11?'Mattina':h<14?'Metà giornata':h<19?'Pomeriggio':h<24?'Sera':'Notte';
  pressEl('pressFormTitle').textContent='Nuova sessione di misurazione';pressEl('pressSave').textContent='Registra sessione';pressEl('pressCancel').hidden=true;pressPreview();
 }
-function pressClearPdf(){pressPdfSeq++;pressFile=null;pressEl('pressShare').hidden=true;pressEl('pressShareStatus').textContent='';pressEl('pressPdf').disabled=!pressData||!pressData.rows.length;}
+function pressClearPdf(){pressPdfSeq++;pressFile=null;pressMailTicket=null;pressMailBase64=null;pressEl('pressShare').hidden=true;pressEl('pressShareStatus').textContent='';pressEl('pressPdf').disabled=!pressData||!pressData.rows.length;}
 function pressInvalidate(){pressSeq++;pressData=null;pressClearPdf();['pressSummary','pressCharts','pressDaily','pressHistory'].forEach(id=>pressEl(id).replaceChildren());pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Aggiorna lo storico per il periodo selezionato.';}
 function pressFilterArgs(){const from=pressEl('pressFrom').value,to=pressEl('pressTo').value,period=pressEl('pressFilter').value;if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Seleziona un periodo valido, al massimo 367 giorni.');return {from,to,period};}
 function pressLoad(){
@@ -1879,7 +1858,7 @@ function pressRender(){
 }
 function pressGenerate(){
  if(!pressData||!pressData.rows.length)return;pressClearPdf();const seq=pressPdfSeq,p=pressFilterArgs(),mode=pressEl('pressMode').value;pressEl('pressPdf').disabled=true;pressEl('pressStatus').textContent='Generazione PDF…';
- const service=google.script.run.withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;try{if(!r||r.test!==true||r.mimeType!=='application/pdf'||!/^Pressione_Marianna_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)||typeof r.base64!=='string')throw Error('Report non valido.');const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));pressFile=new File([bytes],r.filename,{type:'application/pdf'});pressEl('pressShare').hidden=false;pressEl('pressStatus').textContent='PDF pronto.';pressEl('pressNativeShare').hidden=!(navigator.share&&navigator.canShare&&navigator.canShare({files:[pressFile]}));}catch(e){pressEl('pressStatus').textContent='PDF non disponibile.';}}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;pressEl('pressStatus').textContent='PDF non disponibile. Riprova con un periodo più breve.';});
+ const service=google.script.run.withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;try{if(!r||r.test!==true||r.mimeType!=='application/pdf'||!/^Pressione_Marianna_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)||typeof r.base64!=='string')throw Error('Report non valido.');const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));pressFile=new File([bytes],r.filename,{type:'application/pdf'});pressMailTicket=r.mailTicket||null;pressMailBase64=r.base64;pressMailContacts=Array.isArray(r.contacts)?r.contacts:[];const sel=pressEl('pressMailContact');sel.disabled=false;sel.replaceChildren(new Option(pressMailContacts.length?'Seleziona destinatario':'Nessun contatto configurato',''));pressMailContacts.forEach(x=>sel.add(new Option(x.name+' · '+x.email,x.email)));pressEl('pressEmail').disabled=true;pressEl('pressShare').hidden=false;pressEl('pressStatus').textContent='PDF pronto.';}catch(e){pressEl('pressStatus').textContent='PDF non disponibile.';}}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;pressEl('pressStatus').textContent='PDF non disponibile. Riprova con un periodo più breve.';});
  service.pressionePdfAdminTest(p.from,p.to,p.period,mode);
 }
 function pressDownload(){if(!pressFile)return;const url=URL.createObjectURL(pressFile),a=document.createElement('a');a.href=url;a.download=pressFile.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
@@ -1887,12 +1866,36 @@ function pressInit(){
  pressResetForm();pressPresetApply();pressEl('pressForm').addEventListener('input',pressPreview);pressEl('pressForm').addEventListener('submit',pressSave);pressEl('pressCancel').addEventListener('click',()=>{pressResetForm();pressEl('pressSaveStatus').textContent='Correzione annullata.';});
  pressEl('pressRefresh').addEventListener('click',pressLoad);pressEl('pressPreset').addEventListener('change',()=>{pressPresetApply();pressLoad();});['pressFrom','pressTo'].forEach(id=>pressEl(id).addEventListener('change',()=>{pressEl('pressPreset').value='custom';pressInvalidate();}));pressEl('pressFilter').addEventListener('change',pressLoad);pressEl('pressMode').addEventListener('change',()=>{pressClearPdf();pressRenderCharts();});
  pressEl('pressPdf').addEventListener('click',pressGenerate);pressEl('pressDownload').addEventListener('click',pressDownload);
- pressEl('pressNativeShare').addEventListener('click',async()=>{if(!pressFile)return;try{await navigator.share({files:[pressFile],title:'Diario della pressione – documento riservato'});}catch(e){pressEl('pressShareStatus').textContent='Condivisione non completata. Puoi scaricare e allegare il PDF.';}});
- pressEl('pressWhatsApp').addEventListener('click',()=>{if(!pressFile)return;window.open('https://wa.me/?text='+encodeURIComponent('Ti invio un documento riservato in allegato.'),'_blank','noopener,noreferrer');pressEl('pressShareStatus').textContent='Allega manualmente il PDF scaricato.';});
- pressEl('pressEmail').addEventListener('click',()=>{if(!pressFile)return;window.open('mailto:?subject='+encodeURIComponent('Documento riservato')+'&body='+encodeURIComponent('Ti invio il documento in allegato.'),'_blank','noopener,noreferrer');pressEl('pressShareStatus').textContent='Allega manualmente il PDF scaricato.';});
+ pressEl('pressWhatsApp').addEventListener('click',()=>sharePdfWa_(pressFile,'',s=>pressEl('pressShareStatus').textContent=s));
+ pressEl('pressMailContact').addEventListener('change',()=>{pressEl('pressEmail').disabled=!(pressMailTicket&&pressEl('pressMailContact').value);});
+ pressEl('pressEmail').addEventListener('click',sharePressioneEmail);
  pressEl('pressCopy').addEventListener('click',async()=>{if(!pressData||!pressFile)return;const d=pressData,s='Diario pressione – TEST, dati fittizi\n'+pressFmtDate(d.from)+' – '+pressFmtDate(d.to)+'\nSessioni: '+d.rows.length+' · rilevazioni: '+d.count+'\nMedia: '+pressTriplet(d.avg)+'\nMinimi: '+pressTriplet(d.min)+'\nMassimi: '+pressTriplet(d.max)+'\n'+d.daily.map(r=>pressFmtDate(r.date)+': '+pressTriplet(r.avg)+' ('+r.count+' rilevazioni)').join('\n');try{await navigator.clipboard.writeText(s);pressEl('pressShareStatus').textContent='Riepilogo copiato. Incollalo solo in un messaggio a un destinatario autorizzato.';}catch(e){pressEl('pressShareStatus').textContent='Copia non disponibile. Scarica il PDF.';}});
 }
 
 pressInit();
+
+function sharePdfDownload_(file){const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=file.name;a.target='_blank';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+async function sharePdfWa_(file,phone,status){
+ if(!file)return;
+ try{if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Documento riservato – TEST'});status('Condivisione richiesta al dispositivo. Scegli WhatsApp e controlla il destinatario.');return;}}catch(e){if(e.name==='AbortError'){status('Condivisione annullata.');return;}}
+ sharePdfDownload_(file);window.open('https://wa.me/'+(phone||'')+'?text='+encodeURIComponent('Ti invio un documento riservato in allegato.'),'_blank','noopener,noreferrer');status('PDF scaricato. Allega il file manualmente su WhatsApp; se non si apre, apri WhatsApp dal dispositivo.');
+}
+async function sharePdfCopy_(text,status){try{await navigator.clipboard.writeText(text);status('Riepilogo copiato. Condividilo solo con destinatari autorizzati.');}catch(e){status('Copia non disponibile. Usa il PDF.');}}
+
+var shareReportTicket=null,shareReportBase64=null,pressMailTicket=null,pressMailBase64=null,pressMailContacts=[];
+function sharePrestazioniEmail(){
+ if(!reportFile||!reportRecipient||!reportRecipient.email||!shareReportTicket)return;
+ const recipient=reportRecipient.email,person=reportRecipient.person,seq=reportSeq;
+ if(!window.confirm('Inviare il PDF TEST '+reportFile.name+' a '+recipient+'?'))return;
+ $('#reportEmail').disabled=true;reportSetStatus('Invio email in corso…');
+ google.script.run.withSuccessHandler(r=>{if(seq!==reportSeq)return;shareReportTicket=null;reportSetStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(()=>{if(seq!==reportSeq)return;shareReportTicket=null;reportSetStatus('Invio non confermato. Controlla la posta, le autorizzazioni e il recapito. Non ripetere senza verifica.');}).inviaReportAdminTest('prestazioni',person,recipient,reportFile.name,shareReportBase64,shareReportTicket);
+}
+function sharePressioneEmail(){
+ const recipient=pressEl('pressMailContact').value;if(!pressFile||!pressMailTicket||!pressMailContacts.some(r=>r.email===recipient))return;
+ if(!window.confirm('Inviare il PDF sanitario TEST '+pressFile.name+' a '+recipient+'?'))return;
+ const seq=pressPdfSeq,status=s=>pressEl('pressShareStatus').textContent=s;
+ pressEl('pressEmail').disabled=true;pressEl('pressMailContact').disabled=true;status('Invio email in corso…');
+ google.script.run.withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressMailContact').disabled=false;pressMailTicket=null;status(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressMailContact').disabled=false;pressMailTicket=null;status('Invio non confermato. Controlla la posta e le autorizzazioni prima di riprovare.');}).inviaReportAdminTest('pressione','',recipient,pressFile.name,pressMailBase64,pressMailTicket);
+}
 </script>
 </body></html>
