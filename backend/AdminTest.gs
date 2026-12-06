@@ -24,4 +24,15 @@ function adminEmailConsentitaMulti_(props,email){
 
 function checkAdmin_(){const props=PropertiesService.getScriptProperties();const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase(),effective=String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase();if(!active||active!==effective||!adminEmailConsentitaMulti_(props,active))throw Error('Accesso non autorizzato. Accedi con il tuo account Google autorizzato.');return active;}
 function checkAdminOwner_(){const who=checkAdmin_();if(who!==String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase())throw Error('Operazione riservata al proprietario.');return who;}
-function identitaAdminTest(){return {test:true,user:checkAdmin_()};}
+function identitaAdminTest(){
+ const who=checkAdmin_(),result={test:true,user:who,name:'',photo:''};
+ const raw=PropertiesService.getScriptProperties().getProperty('ADMIN_PROFILES_TEST')||'{}';
+ try{
+  const profiles=JSON.parse(raw);
+  if(!profiles||typeof profiles!=='object'||Array.isArray(profiles)||!Object.prototype.hasOwnProperty.call(profiles,who))return result;
+  const p=profiles[who];if(!p||typeof p!=='object')return result;
+  if(typeof p.name==='string'&&p.name.trim()&&p.name.length<=100)result.name=p.name.trim();
+  if(typeof p.photo==='string'&&p.photo.length<=8500&&/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(p.photo))result.photo=p.photo;
+ }catch(e){/* Profilo facoltativo: non bloccare l'accesso. */}
+ return result;
+}
