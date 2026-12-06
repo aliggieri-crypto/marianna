@@ -29,7 +29,7 @@ function getPrestazioniTest() {
   const last = sheet.getLastRow();
   if (last < 2) return { user: who, rows: [], test: true };
   const raw = sheet.getRange(2, 1, last - 1, 22).getValues();
-  const rates=tariffeSchedePrestazioni_(sheet.getParent());
+  const rates=tariffeSchedePrestazioni_(sheet.getParent()),traceIndex=auditIndiceTest_(sheet.getParent());
   const result = raw.map(function(row) {
     return {
       id: String(row[0] || ''),
@@ -44,7 +44,7 @@ function getPrestazioniTest() {
       source: String(row[16] || ''),
       note: String(row[19] || ''),
       paid: String(row[21] || ''),
-      approvedAt: isoDateTime_(row[18])
+      approvedAt: isoDateTime_(row[18]),trace:auditPrestazioneTest_(row,traceIndex)
     };
   }).filter(function(p) { return p.id; });
   result.sort(function(a,b){
