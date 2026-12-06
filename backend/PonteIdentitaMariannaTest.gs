@@ -331,7 +331,7 @@ function generaReportMariannaTest(person,from,to,filter){
     !report.base64.startsWith('JVBERi0')||report.base64.length>10666668||
     !Number.isSafeInteger(report.count)||report.count<0||report.count>500)
     throw new Error('Risposta PDF non valida.');
-  return Object.assign({},report,{recipient:recapitiReportMariannaTest_(person)});
+  return mailReportAutorizza_(Object.assign({},report,{recipient:recapitiReportMariannaTest_(person)}),'prestazioni:'+person+':'+verificaIdentitaPonte_());
 }
 
 function recapitiReportMariannaTest_(person){
@@ -405,4 +405,63 @@ function chiamaPressioneMariannaPonteTest_(action,data){
 
 function pressioneLeggiMariannaTest(from,to,period){return chiamaPressioneMariannaPonteTest_('pressioneLeggiTest',{from,to,period});}
 function pressioneSalvaMariannaTest(p){return chiamaPressioneMariannaPonteTest_('pressioneSalvaTest',p);}
-function pressionePdfMariannaTest(from,to,period,mode){return chiamaPressioneMariannaPonteTest_('pressionePdfTest',{from,to,period,mode});}
+function pressionePdfMariannaTest(from,to,period,mode){const who=verificaIdentitaPonte_();const report=chiamaPressioneMariannaPonteTest_('pressionePdfTest',{from,to,period,mode});return mailReportAutorizza_(Object.assign({},report,{contacts:mailReportContattiSanitari_()}),'pressione:'+who);}
+
+/** Condivisione PDF TEST. Autorizzazione firmata sul file esatto, mai salvato su Drive. */
+function mailReportEmailValida_(s){return typeof s==='string'&&s.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(s);}
+function mailReportHex_(b){return b.map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');}
+function mailReportDigest_(s){return mailReportHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,s,Utilities.Charset.UTF_8));}
+function mailReportSecret_(){
+ const props=PropertiesService.getScriptProperties(),lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{let s=props.getProperty('REPORT_MAIL_SIGNING_TEST');if(!s){s=Utilities.getUuid()+Utilities.getUuid();props.setProperty('REPORT_MAIL_SIGNING_TEST',s);}return s;}finally{lock.releaseLock();}
+}
+function mailReportEqual_(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
+function mailReportPdfValido_(r){return r&&r.test===true&&r.mimeType==='application/pdf'&&typeof r.filename==='string'&&/^(Prestazioni_(Sara|Sonia)|Pressione_Marianna)_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)&&typeof r.base64==='string'&&r.base64.length<=10666668&&r.base64.startsWith('JVBERi0');}
+function mailReportFirma_(data,key){return mailReportHex_(Utilities.computeHmacSha256Signature(JSON.stringify(data),key));}
+function mailReportAutorizza_(report,scope){
+ if(!mailReportPdfValido_(report))throw Error('PDF non valido.');
+ const data={scope,filename:report.filename,digest:mailReportDigest_(report.base64),expires:Date.now()+30*60000,nonce:Utilities.getUuid()};
+ return Object.assign({},report,{mailTicket:{data,signature:mailReportFirma_(data,mailReportSecret_())}});
+}
+function mailReportInvia_(scope,recipient,filename,base64,ticket,verify){
+ if(!mailReportEmailValida_(recipient)||!mailReportPdfValido_({test:true,mimeType:'application/pdf',filename,base64})||!ticket||!ticket.data)throw Error('Dati invio non validi.');
+ const t=ticket.data;
+ if(Object.keys(t).sort().join(',')!=='digest,expires,filename,nonce,scope'||t.scope!==scope||t.filename!==filename||!Number.isSafeInteger(t.expires)||Date.now()>t.expires||t.expires>Date.now()+30*60000||!/^[a-f0-9-]{36}$/i.test(t.nonce)||!mailReportEqual_(t.digest,mailReportDigest_(base64))||!mailReportEqual_(ticket.signature,mailReportFirma_(t,mailReportSecret_())))throw Error('Autorizzazione PDF scaduta o non valida. Prepara nuovamente il report.');
+ const bytes=Utilities.base64Decode(base64);
+ if(bytes.length>8000000||bytes.length<5||String.fromCharCode.apply(null,bytes.slice(0,5))!=='%PDF-')throw Error('Allegato non valido.');
+ const lock=LockService.getScriptLock();lock.waitLock(15000);
+ try{
+  verify();const props=PropertiesService.getScriptProperties(),day=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd'),stored=JSON.parse(props.getProperty('REPORT_MAIL_STATE_TEST')||'{}');
+  // Un ticket puo essere spedito una sola volta, anche con due schede aperte.
+  const entries=stored.day===day&&Array.isArray(stored.entries)?stored.entries:[];
+  if(entries.some(x=>x.nonce===t.nonce))throw Error('Invio già richiesto. Verifica la posta prima di preparare un altro PDF.');
+  if(entries.filter(x=>x.scope===scope).length>=5||entries.length>=20)throw Error('Limite giornaliero TEST raggiunto.');
+  if(MailApp.getRemainingDailyQuota()<1)throw Error('Quota email esaurita.');
+  const subject='[TEST] Documento riservato – '+(filename.startsWith('Pressione_')?'diario pressione':'report prestazioni');
+  const body='Documento di prova con dati fittizi, in allegato. Non è un documento sanitario o contabile definitivo. Non inoltrare senza autorizzazione.';
+  entries.push({scope,nonce:t.nonce});props.setProperty('REPORT_MAIL_STATE_TEST',JSON.stringify({day,entries}));
+  MailApp.sendEmail({to:recipient,subject,body,attachments:[Utilities.newBlob(bytes,'application/pdf',filename)],name:'Marianna – ambiente TEST'});
+  return {test:true,sent:true};
+ }finally{lock.releaseLock();}
+}
+
+function mailReportContattiSanitari_(){
+ const raw=PropertiesService.getScriptProperties().getProperty('REPORT_HEALTH_CONTACTS_TEST')||'[]';
+ let list;try{list=JSON.parse(raw);}catch(e){throw Error('Rubrica sanitaria non valida.');}
+ if(!Array.isArray(list)||list.length>30||list.some(r=>!r||typeof r.name!=='string'||!r.name.trim()||r.name.length>100||!mailReportEmailValida_(r.email)))throw Error('Rubrica sanitaria non valida.');
+ return list.map(r=>({name:r.name,email:r.email}));
+}
+
+function inviaReportMariannaTest(kind,person,recipient,filename,base64,ticket){
+ const who=verificaIdentitaPonte_();
+ if(kind==='prestazioni'&&['sara','sonia'].includes(person)){
+  const verify=()=>{if(verificaIdentitaPonte_()!==who||recapitiReportMariannaTest_(person).email!==recipient)throw Error('Destinatario non autorizzato o modificato.');};verify();
+  return mailReportInvia_('prestazioni:'+person+':'+who,recipient,filename,base64,ticket,verify);
+ }
+ if(kind==='pressione'&&person===''){
+  const verify=()=>{if(verificaIdentitaPonte_()!==who||!mailReportContattiSanitari_().some(r=>r.email===recipient))throw Error('Destinatario non presente nella rubrica privata.');};verify();
+  return mailReportInvia_('pressione:'+who,recipient,filename,base64,ticket,verify);
+ }
+ throw Error('Invio non consentito.');
+}
+function verificaAutorizzazioneEmailMariannaTest(){verificaIdentitaPonte_();return {test:true,mailAvailable:MailApp.getRemainingDailyQuota()>0};}
