@@ -335,31 +335,33 @@ function pageResult_(ok, message, kind) {
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch];
   });
   const duplicate = kind === 'duplicate';
-  const heading = duplicate ? 'Prestazione già presente' :
+  const heading = duplicate ? 'Prestazione non registrata' :
     (ok ? 'Registrazione ricevuta' : 'Registrazione non riuscita');
   // La verifica dei duplicati viene fatta dal server sotto lock.
   // Questa schermata è solo un avviso: non effettua scritture.
   const alertStart = duplicate ?
-    '<section class="duplicate" role="alertdialog" aria-labelledby="esitoTitolo" aria-describedby="esitoTesto">' : '';
-  const alertEnd = duplicate ? '</section>' : '';
+    '<main class="duplicate" role="main" aria-labelledby="esitoTitolo" aria-describedby="esitoTesto">' : '';
+  const alertEnd = duplicate ? '</main>' : '';
   return HtmlService.createHtmlOutput(
     '<!doctype html><html lang="it"><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">' +
     '<title>Esito registrazione</title>' +
-    '<style>body{font:18px/1.5 system-ui;padding:40px 18px;max-width:560px;margin:auto;color:#21392f}' +
+    '<style>body{font:18px/1.5 system-ui;padding:40px 18px;max-width:560px;margin:auto;color:#322a2b;background:#fcfaf5}' +
     'h1{color:' + color + '}' +
-    '.duplicate{border:2px solid #9d3434;background:#fff3f1;border-radius:16px;' +
-    'padding:20px;margin-top:12px;box-shadow:0 12px 30px #673c3c1b}' +
-    '.duplicate h1{margin-top:0}' +
-    'a.home{display:inline-block;background:#244d41;color:white;text-decoration:none;' +
-    'padding:13px 20px;border-radius:11px;font-weight:650;margin-top:12px}' +
+    '.duplicate{border:1px solid #eadfd8;background:#fff;border-radius:24px;text-align:center;' +
+    'padding:28px 20px;margin-top:12px;box-shadow:0 12px 30px #673c3c1b}' +
+    '.duplicate h1{margin-top:10px;font-size:clamp(24px,5vw,32px)}' +
+    '.symbol{display:inline-grid;place-items:center;width:68px;height:68px;border-radius:50%;background:#fff1c8;color:#54121e;font-size:38px;font-weight:800}' +
+    'a.home{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:56px;width:100%;background:#8e1f2f;color:white;text-decoration:none;' +
+    'padding:13px 20px;border-radius:12px;font-weight:650;margin-top:12px;text-align:center}' +
     'a.home:focus-visible{outline:3px solid #74ae8f;outline-offset:3px}' +
     '</style>' +
     alertStart +
+    (duplicate ? '<span class="symbol" aria-hidden="true">!</span>' : '') +
     '<h1 id="esitoTitolo">' + heading + '</h1>' +
     '<p id="esitoTesto">' + safe + '</p>' +
     '<p><a class="home" href="https://aliggieri-crypto.github.io/marianna/" ' +
-    'target="_top" rel="noopener">Torna alla pagina iniziale</a></p>' +
+    'target="_top" rel="noopener">Torna alla registrazione</a></p>' +
     alertEnd +
     (duplicate ? '' : '<p>Puoi anche chiudere questa finestra.</p>') +
     '</html>'
