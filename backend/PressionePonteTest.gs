@@ -75,12 +75,23 @@ function pressioneLeggiPonteTest_(p){
  rows.forEach(r=>{const entry=index.get(r.id+'|Revisione '+r.revision);r.actor=auditRecordTest_(entry&&entry[2],entry&&entry[0]);});
  return {test:true,from:p.from,to:p.to,period:p.period,rows,...pressioneRiepilogo_(rows)};
 }
+// Indici numerici per mantenere la spaziatura uniforme e mostrare solo etichette leggibili.
+function pressioneRiferimentiGrafico_(points){
+ const n=points.length;if(!n)return [];
+ const count=Math.min(n,7);
+ return Array.from({length:count},(_,i)=>{
+  const index=count===1?0:Math.round(i*(n-1)/(count-1));
+  const label=points[index].label,short=label.replace(/^(\d{2}\/\d{2})\/\d{4}(?=\s|$)/,'$1');
+  return {v:index+1,f:short,full:label};
+ });
+}
 function pressioneGraficoPdf_(points,indices,title,unit){
  if(!points.length)return '';
- const dt=Charts.newDataTable().addColumn(Charts.ColumnType.STRING,'Data / ora');
+ const dt=Charts.newDataTable().addColumn(Charts.ColumnType.NUMBER,'Posizione');
  indices.forEach(i=>dt.addColumn(Charts.ColumnType.NUMBER,['Massima','Minima','Pulsazioni'][i]));
- points.forEach(p=>dt.addRow([p.label,...indices.map(i=>p.avg[i])]));
- const chart=Charts.newLineChart().setDataTable(dt.build()).setTitle(title).setDimensions(1000,280).setColors(indices.map(i=>['#a82b36','#3272bd','#39845c'][i])).setLegendPosition(Charts.Position.BOTTOM).setOption('pointSize',4).setOption('hAxis',{showTextEvery:Math.max(1,Math.ceil(points.length/8)),slantedText:true}).setYAxisTitle(unit).build();
+ points.forEach((p,i)=>dt.addRow([i+1,...indices.map(j=>p.avg[j])]));
+ const refs=pressioneRiferimentiGrafico_(points),ticks=refs.map(r=>({v:r.v,f:r.f}));
+ const chart=Charts.newLineChart().setDataTable(dt.build()).setTitle(title).setDimensions(1000,310).setColors(indices.map(i=>['#a82b36','#3272bd','#39845c'][i])).setLegendPosition(Charts.Position.BOTTOM).setOption('pointSize',4).setOption('chartArea',{left:85,top:45,width:830,height:190}).setOption('hAxis',{ticks,viewWindow:{min:0.65,max:points.length+0.35},slantedText:false,textStyle:{fontSize:12},gridlines:{color:'transparent'},minorGridlines:{count:0}}).setYAxisTitle(unit).build();
  return '<img style="width:100%;max-height:70mm" alt="'+title+'" src="data:image/png;base64,'+Utilities.base64Encode(chart.getAs('image/png').getBytes())+'">';
 }
 function pressionePdfPonteTest_(p){
@@ -98,7 +109,7 @@ function pressionePdfPonteTest_(p){
  '<div class="graph">'+pressioneGraficoPdf_(points,[0,1],'Pressione – '+(p.mode==='daily'?'medie giornaliere':'medie delle sessioni'),'mmHg')+'</div><div class="graph">'+pressioneGraficoPdf_(points,[2],'Pulsazioni – '+(p.mode==='daily'?'medie giornaliere':'medie delle sessioni'),'bpm')+'</div>'+
  '<h2>Medie giornaliere</h2><table><thead><tr><th>Data</th><th>N. rilevazioni</th><th>Massima media (mmHg)</th><th>Minima media (mmHg)</th><th>Pulsazioni medie (bpm)</th></tr></thead><tbody>'+d.daily.map(r=>tr([date(r.date),r.count,...r.avg])).join('')+'</tbody></table>'+
  '<h2>Dettaglio sessioni</h2><table><thead><tr><th>Data e ora</th><th>Fascia</th><th>Rilevazione 1</th><th>Rilevazione 2</th><th>Rilevazione 3</th><th>N.</th><th>Media</th><th>Note</th></tr></thead><tbody>'+d.rows.map(r=>tr([date(r.date)+' '+r.time,r.period,...[0,1,2].map(i=>triplet(r.readings[i])),r.count,triplet(r.avg),r.notes])).join('')+'</tbody></table>'+
- '<p class="note">Medie aritmetiche delle singole rilevazioni disponibili, arrotondate all’intero; i campi non compilati non valgono zero. Le medie giornaliere ponderano ogni singola rilevazione. I grafici mostrano i punti in ordine cronologico, con spaziatura uniforme tra i punti. Nessuna interpretazione clinica automatica. Documento da condividere solo con destinatari autorizzati.</p></body></html>';
+ '<p class="note">Medie aritmetiche delle singole rilevazioni disponibili, arrotondate all’intero; i campi non compilati non valgono zero. Le medie giornaliere ponderano ogni singola rilevazione. I grafici mostrano i punti in ordine cronologico, con spaziatura uniforme tra i punti. Per mantenere leggibili i grafici sono riportati sull’asse orizzontale fino a sette riferimenti di data e ora; tutte le date complete e le misurazioni sono nelle tabelle. Nessuna interpretazione clinica automatica. Documento da condividere solo con destinatari autorizzati.</p></body></html>';
  const filename='Pressione_Marianna_'+d.from+'_'+d.to+'_TEST.pdf',blob=HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(filename);
  return {test:true,filename,base64:Utilities.base64Encode(blob.getBytes()),mimeType:'application/pdf'};
 }
