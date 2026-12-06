@@ -7,7 +7,7 @@
  */
 function chiamaPonteAdminTest_(action,data){
   const who=checkAdmin_();
-  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest'].includes(action))
+  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest'].includes(action))
     throw new Error('Operazione non consentita.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('ADMIN_BRIDGE_URL')||'').trim();
@@ -175,7 +175,7 @@ function opzioniInserimentoAdminTest(){
 }
 function inserisciPrestazioneAdminTest(p){
   checkAdmin_();
-  if(!p||Object.keys(p).sort().join(',')!=='activity,date,end,id,notes,person,start,ticketCents,withForfait')
+  if(!p||!['activity,date,end,id,notes,person,start,ticketCents,withForfait','activity,date,end,id,mezzo,notes,person,start,ticketCents,withForfait'].includes(Object.keys(p).sort().join(',')))
     throw new Error('Parametri non validi.');
   const result=chiamaPonteAdminTest_('adminRegistraPrestazioneTest',p);
   if(!result||result.test!==true||
@@ -200,4 +200,12 @@ function recapitiReportAdminTest_(person){
   return {person:person,
     phone:/^[1-9]\d{6,14}$/.test(phone)?phone:'',
     email:/^[A-Za-z0-9.!#$%&'*+/=?^_~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(email)&&email.length<=254?email:''};
+}
+
+function impostaForfaitAdminTest(person,cents){
+  checkAdmin_();
+  if(!['sara','sonia'].includes(person)||!Number.isSafeInteger(cents)||cents<=0||cents>100000)throw new Error('Forfait non valido.');
+  const r=chiamaPonteAdminTest_('adminImpostaForfaitTest',{person:person,cents:cents});
+  if(!r||r.test!==true||r.person!==person||r.forfaitCents!==cents)throw new Error('Modifica non confermata.');
+  return r;
 }
