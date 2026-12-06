@@ -287,13 +287,17 @@ body[data-preview="phone"] .app-header-left{gap:8px;min-width:0}
 body[data-preview="phone"] .app-header h1{overflow-wrap:anywhere}
 body[data-preview="phone"] .report-card .actions button,body[data-preview="phone"] .report-card #reportActions>*{min-width:0;max-width:100%;white-space:normal}
 
+.admin-avatar{display:block;width:48px;height:48px;flex:0 0 48px;object-fit:cover;border-radius:50%;border:2px solid #fff9e6;box-shadow:0 2px 8px #0004}
+.admin-avatar[hidden]{display:none!important}.admin-heading{min-width:0}.admin-heading h1{overflow-wrap:anywhere}
+@media(max-width:600px){.admin-avatar{width:38px;height:38px;flex-basis:38px}.admin-heading h1{font-size:15px;line-height:1.2}}
+body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 </style>
 </head>
 <body>
 <header class="app-header">
   <div class="app-header-left">
     <button type="button" class="menu-toggle" id="menuToggle" aria-label="Apri o chiudi il menu laterale" aria-controls="appSidebar" aria-expanded="true">☰</button>
-    <div><h1>Marianna · amministrazione</h1><p id="adminIdentityHeader">Ambiente di test · accesso riservato</p></div>
+    <img class="admin-avatar" id="adminAvatar" alt="" width="48" height="48" hidden><div class="admin-heading"><h1 id="adminTitle">Marianna · amministrazione</h1><p id="adminIdentityHeader">Ambiente di test · accesso riservato</p></div>
   </div>
   <label class="preview-picker">Visualizzazione
     <select id="devicePreview" aria-label="Anteprima interfaccia">
@@ -1989,6 +1993,15 @@ function mailConfirmOpen_(button,filename,recipient,isValid,send,status,subject,
  status('Controlla i dati e premi Conferma e invia.');to.focus();
 }
 
-google.script.run.withSuccessHandler(function(result){if(result&&result.test===true&&typeof result.user==='string'){document.getElementById('adminIdentityHeader').textContent='TEST · '+result.user;document.getElementById('adminIdentitySidebar').textContent='Account: '+result.user;}}).withFailureHandler(function(){document.getElementById('adminIdentitySidebar').textContent='Identità non verificata. Riapri con l’account autorizzato.';}).identitaAdminTest();
+google.script.run.withSuccessHandler(function(result){
+ if(!result||result.test!==true||typeof result.user!=='string')return;
+ const name=typeof result.name==='string'?result.name.trim():'',avatar=document.getElementById('adminAvatar');
+ document.getElementById('adminTitle').textContent=name||'Marianna · amministrazione';
+ document.getElementById('adminIdentityHeader').textContent=name?'Amministrazione · TEST':'TEST · '+result.user;
+ document.getElementById('adminIdentitySidebar').textContent=(name?name+' · ':'')+'Account: '+result.user;
+ if(typeof result.photo==='string'&&/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(result.photo)&&result.photo.length<=8500){
+  avatar.onload=()=>{avatar.hidden=false;};avatar.onerror=()=>{avatar.hidden=true;};avatar.alt=name||'Profilo amministratore';avatar.src='data:image/jpeg;base64,'+result.photo;
+ }
+}).withFailureHandler(function(){document.getElementById('adminIdentitySidebar').textContent='Identità non verificata. Riapri con l’account autorizzato.';}).identitaAdminTest();
 </script>
 </body></html>
