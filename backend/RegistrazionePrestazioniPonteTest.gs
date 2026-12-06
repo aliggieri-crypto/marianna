@@ -96,7 +96,7 @@ function registraPrestazioneManualePonteTest_(p,email,role){
     const auditRows=an>1?audit.getRange(2,1,an-1,6).getValues():[];
     const previousAudit=auditRows.filter(function(r){return String(r[1])==='REGISTRA_PRESTAZIONE_TEST'&&String(r[4])===v.id;});
     function writeAudit(){
-      if(previousAudit.length===0)audit.appendRow([new Date(),'REGISTRA_PRESTAZIONE_TEST',expected,
+      if(previousAudit.length===0)audit.appendRow([new Date(),'REGISTRA_PRESTAZIONE_TEST',identity,
         role,v.id,'Registrazione manuale (TEST)']);
     }
     if(same.length){
@@ -106,7 +106,7 @@ function registraPrestazioneManualePonteTest_(p,email,role){
         String(r[8])!==v.activity||String(r[9]||'')!==v.mezzo||denaroPonte_(r[10])!==v.ticketCents||
         (v.activity==='Accompagnamento'?denaroPonte_(r[11])<=0:denaroPonte_(r[11])!==0)||
         ![v.notes,safe].includes(String(r[19]||''))||previousAudit.length>1||
-        previousAudit.some(function(a){return String(a[2]).trim().toLowerCase()!==expected||String(a[3])!==role;}))
+        previousAudit.some(function(a){return String(a[2]).trim().toLowerCase()!==identity||String(a[3])!==role;}))
         throw new Error('Identificativo già utilizzato: verificare archivio.');
       writeAudit();
       return {test:true,duplicate:true,id:v.id};
@@ -181,7 +181,7 @@ function impostaForfaitAccompagnamentoPonteTest_(p,email){
     const i=found[0],old=denaroPonte_(rows[i][5]);
     if(old!==p.cents){
       sh.getRange(i+2,6).setValue(p.cents/100);
-      sheets.audit.appendRow([new Date(),'IMPOSTA_FORFAIT_TEST',expected,'amministratore',p.person,old+' -> '+p.cents+' centesimi']);
+      sheets.audit.appendRow([new Date(),'IMPOSTA_FORFAIT_TEST',String(email||'').trim().toLowerCase(),'amministratore',p.person,old+' -> '+p.cents+' centesimi']);
       SpreadsheetApp.flush();
     }
     return {test:true,person:p.person,forfaitCents:p.cents};
