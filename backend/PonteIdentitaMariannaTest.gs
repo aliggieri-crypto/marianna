@@ -288,3 +288,59 @@ function chiamaStoricoMariannaPonteTest_(data){
 }
 
 function storicoPagamentiMariannaTest(person,from,to,source){return chiamaStoricoMariannaPonteTest_({person:String(person),from:String(from),to:String(to),source:String(source)});}
+
+function chiamaReportMariannaPonteTest_(data){
+  const email=verificaIdentitaPonte_();
+  const action='reportPrestazioniTest';
+  const props=PropertiesService.getScriptProperties();
+  const url=String(props.getProperty('BRIDGE_URL')||'').trim();
+  const key=String(props.getProperty('BRIDGE_SECRET')||'');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
+     key.length<64)throw new Error('Servizio privato non configurato.');
+  const timestamp=Date.now(),nonce=Utilities.getUuid();
+  const signed=String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+  const signature=Utilities.computeHmacSha256Signature(signed,key).map(function(x){
+    return ('0'+(x&255).toString(16)).slice(-2);
+  }).join('');
+  const response=UrlFetchApp.fetch(url,{
+    method:'post',contentType:'application/json',muteHttpExceptions:true,
+    payload:JSON.stringify({version:1,email:email,action:action,data:data,
+      timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
+  });
+  if(response.getResponseCode()!==200)
+    throw new Error('Report non disponibile. Riprova.');
+  let obj;
+  try{obj=JSON.parse(response.getContentText());}
+  catch(e){throw new Error('Report non disponibile. Riprova.');}
+  if(!obj||obj.ok!==true||obj.test!==true||!obj.data)
+    throw new Error('Report non disponibile. Riprova.');
+  return obj.data;
+}
+
+function generaReportMariannaTest(person,from,to,filter){
+  verificaIdentitaPonte_();
+  person=String(person||'');from=String(from||'');to=String(to||'');filter=String(filter||'all');
+  if(!['sara','sonia'].includes(person)||!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to)||
+    from>to||(Date.parse(to)-Date.parse(from))/86400000>366||
+    !['all','approved','pending','paid','unpaid','rejected'].includes(filter))
+    throw new Error('Seleziona assistente, periodo (massimo un anno) e stato validi.');
+  const report=chiamaReportMariannaPonteTest_({person:person,from:from,to:to,filter:filter});
+  const filename='Prestazioni_'+(person==='sara'?'Sara':'Sonia')+'_'+from+'_'+to+'_TEST.pdf';
+  if(!report||report.test!==true||report.person!==person||report.filename!==filename||
+    report.mimeType!=='application/pdf'||typeof report.base64!=='string'||
+    !report.base64.startsWith('JVBERi0')||report.base64.length>10666668||
+    !Number.isSafeInteger(report.count)||report.count<0||report.count>500)
+    throw new Error('Risposta PDF non valida.');
+  return Object.assign({},report,{recipient:recapitiReportMariannaTest_(person)});
+}
+
+function recapitiReportMariannaTest_(person){
+  if(!['sara','sonia'].includes(person))throw new Error('Assistente non valida.');
+  const props=PropertiesService.getScriptProperties(),prefix='REPORT_'+person.toUpperCase();
+  const rawPhone=String(props.getProperty(prefix+'_WHATSAPP')||'').trim();
+  const phone=rawPhone.replace(/[\s().-]/g,'').replace(/^\+/,'');
+  const email=String(props.getProperty(prefix+'_EMAIL')||'').trim();
+  return {person:person,
+    phone:/^[1-9]\d{6,14}$/.test(phone)?phone:'',
+    email:/^[A-Za-z0-9.!#$%&'*+/=?^_~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(email)&&email.length<=254?email:''};
+}
