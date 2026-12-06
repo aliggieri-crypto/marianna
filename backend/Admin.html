@@ -501,17 +501,49 @@ function changeState(p,next){
 $('#reload').addEventListener('click',load);$('#filter').addEventListener('change',render);
 
 const eur=n=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(n/100);
-let saldoPreview=null,saldoPeopleLoaded=false;
+let saldoPreview=null,saldoPeopleLoaded=false,saldoSequence=0,saldoWriting=false;
+
+function riepilogoImportiPagamento(items,total){
+ if(!Array.isArray(items)||!Number.isSafeInteger(total)||total<0)throw Error('Riepilogo non valido.');
+ const s={work:0,forfait:0,refund:0,serviceMinutes:0,accompMinutes:0,total:0,count:0};
+ const ids=new Set();
+ items.forEach(function(p){
+  if(!p||!p.id||ids.has(p.id)||![p.workCents,p.forfaitCents,p.refundCents,p.cents,p.minutes].every(v=>Number.isSafeInteger(v)&&v>=0)||
+    p.minutes===0||p.workCents+p.forfaitCents+p.refundCents!==p.cents||
+    !['Pulizie','Assistenza','Altro','Accompagnamento'].includes(p.activity)||
+    (p.activity==='Accompagnamento'?(p.workCents!==0||p.forfaitCents<=0||!['Treno','Autobus','Automobile'].includes(p.mezzo)):p.forfaitCents!==0))
+     throw Error('Dettaglio compensi non coerente. Aggiorna il riepilogo.');
+  ids.add(p.id);s.count++;s.work+=p.workCents;s.forfait+=p.forfaitCents;s.refund+=p.refundCents;s.total+=p.cents;
+  if(p.activity==='Accompagnamento')s.accompMinutes+=p.minutes;else s.serviceMinutes+=p.minutes;
+ });
+ if(s.total!==total||![s.work,s.forfait,s.refund,s.serviceMinutes,s.accompMinutes,s.total].every(Number.isSafeInteger))throw Error('Totale non coerente.');
+ return s;
+}
+function durataPagamento(m){return Math.floor(m/60)+' h '+(m%60)+' min';}
+function righeRiepilogoPagamento(s){return [
+ 'Compensi orari: '+eur(s.work),
+ 'Forfait accompagnamenti: '+eur(s.forfait),
+ 'Rimborsi trasporto: '+eur(s.refund),
+ 'Ore retribuite: '+durataPagamento(s.serviceMinutes),
+ 'Durata informativa accompagnamenti: '+durataPagamento(s.accompMinutes),
+ s.count+' prestazioni liquidabili'
+];}
+function dettaglioRigaPagamento(p){return p.activity+(p.mezzo?' in '+p.mezzo.toLowerCase():'')+
+ ' · '+(p.activity==='Accompagnamento'?'Durata informativa: ':'Durata retribuita: ')+durataPagamento(p.minutes)+
+ ' · '+(p.activity==='Accompagnamento'?'Forfait '+eur(p.forfaitCents):'Compenso ore '+eur(p.workCents))+
+ ' · '+(p.mezzo==='Automobile'?'Benzina ':'Rimborso ')+eur(p.refundCents)+' · Totale '+eur(p.cents);}
+
 function statusSaldo(m,error){$('#saldoStatus').textContent=m;$('#saldoStatus').classList.toggle('error',!!error)}
+
 function disegnaSaldo(result){
- saldoPreview=result;const target=$('#saldoRisultato');target.replaceChildren();
+ const target=$('#saldoRisultato');target.replaceChildren();
+ const totals=riepilogoImportiPagamento(result.items,result.totalCents);
+ saldoPreview=result;
  const summary=node('div','summary');
  summary.append(node('div','',result.person+' · '+result.from+' / '+result.to));
  summary.append(node('strong','',eur(result.totalCents)));
- summary.append(node('div','',result.totalHours+' ore · '+result.items.length+' prestazioni liquidabili'));
- result.items.forEach(function(p){
-  summary.append(node('div','line',p.date+' · '+p.start+'–'+p.end+' · '+eur(p.cents)));
- });
+ righeRiepilogoPagamento(totals).forEach(s=>summary.append(node('div','',s)));
+ result.items.forEach(function(p){summary.append(node('div','line',p.date+' · '+p.start+'–'+p.end+' · '+dettaglioRigaPagamento(p)));});
  target.append(summary);
  if(result.blocked.length){
   const box=node('div','warning','Attenzione: '+result.blocked.length+' prestazioni escluse per dati da verificare.');
@@ -519,43 +551,76 @@ function disegnaSaldo(result){
  }
  const okay=result.items.length>0&&result.blocked.length===0;
  $('#saldoConferma').hidden=!okay;
- statusSaldo(okay?'Importo calcolato: verifica prima di confermare.': 'Nessun saldo confermabile per questa selezione.',!okay);
+ statusSaldo(okay?'Importo calcolato: verifica prima di confermare.':'Nessun saldo confermabile per questa selezione.',!okay);
+}
+function disegnaSaldoTutte(results){
+ saldoPreview=null;$('#saldoConferma').hidden=true;
+ const target=$('#saldoRisultato');target.replaceChildren();
+ const total=results.reduce((a,r)=>a+r.totalCents,0);
+ const sums=riepilogoImportiPagamento(results.flatMap(r=>r.items),total);
+ const overview=node('div','summary');overview.append(node('h3','','Tutte le assistenti'),node('strong','',eur(total)));
+ righeRiepilogoPagamento(sums).forEach(s=>overview.append(node('div','',s)));
+ overview.append(node('p','meta','Riepilogo complessivo. I pagamenti si confermano separatamente per ciascuna assistente.'));
+ target.append(overview);
+ results.forEach(function(r){
+  const box=node('div','summary'),s=riepilogoImportiPagamento(r.items,r.totalCents);
+  box.append(node('h3','',r.person),node('strong','',eur(r.totalCents)));
+  righeRiepilogoPagamento(s).forEach(v=>box.append(node('div','',v)));
+  r.items.forEach(p=>box.append(node('div','line',p.date+' · '+p.start+'–'+p.end+' · '+dettaglioRigaPagamento(p))));
+  r.blocked.forEach(p=>box.append(node('div','warning',p.date+' · '+p.reason)));
+  if(r.items.length&&!r.blocked.length){
+   const b=node('button','primary','Vai al pagamento di '+r.person);b.type='button';
+   b.onclick=()=>{$('#saldoPersona').value=r.personId;getSaldo();};box.append(b);
+  }else if(!r.items.length)box.append(node('p','meta','Nessuna prestazione da liquidare.'));
+  target.append(box);
+ });
+ statusSaldo('Riepilogo complessivo calcolato. Seleziona un’assistente per confermare il pagamento.');
 }
 function getSaldo(){
- if(busy)return;
+ if(busy||saldoWriting)return;
  const persona=$('#saldoPersona').value,dal=$('#saldoDal').value,al=$('#saldoAl').value;
  if(!persona||!dal||!al||dal>al){statusSaldo('Seleziona persona e periodo validi.',true);return;}
- $('#saldoConferma').hidden=true;saldoPreview=null;
- statusSaldo('Calcolo in corso…');
- google.script.run.withSuccessHandler(disegnaSaldo).withFailureHandler(function(err){
-  statusSaldo('Calcolo non riuscito: '+(err.message||err),true);
- }).riepilogoSaldoTest(persona,dal,al);
+ const seq=++saldoSequence;
+ $('#saldoConferma').hidden=true;saldoPreview=null;$('#saldoRisultato').replaceChildren();
+ $('#saldoCalcola').disabled=true;statusSaldo('Calcolo in corso…');
+ const persons=persona==='all'?Array.from($('#saldoPersona').options).map(o=>o.value).filter(x=>x&&x!=='all'):[persona];
+ const read=id=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).riepilogoSaldoTest(id,dal,al));
+ Promise.all(persons.map(read)).then(function(results){
+  if(seq!==saldoSequence)return;
+  if(!results.length||results.some((r,i)=>!r||r.test!==true||r.personId!==persons[i]||r.from!==dal||r.to!==al||!Array.isArray(r.blocked)))throw Error('Risposta non valida.');
+  results.forEach(r=>riepilogoImportiPagamento(r.items,r.totalCents));
+  if(persona==='all')disegnaSaldoTutte(results);else disegnaSaldo(results[0]);
+ }).catch(function(err){if(seq===saldoSequence){saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();statusSaldo('Calcolo non riuscito: '+(err.message||err),true);}}).finally(function(){if(seq===saldoSequence)$('#saldoCalcola').disabled=false;});
 }
 function preparaPersone(){
  google.script.run.withSuccessHandler(function(people){
   const input=$('#saldoPersona'),previous=input.value;input.replaceChildren();
+  if(people.length)input.add(new Option('Tutte le assistenti','all'));
   people.forEach(function(p){input.add(new Option(p.name,p.id))});
-  if(people.some(p=>p.id===previous))input.value=previous;
+  if(previous==='all'||people.some(p=>p.id===previous))input.value=previous;
   saldoPeopleLoaded=true;
   if(people.length===0)statusSaldo('Nessuna persona registrata.',true);
  }).withFailureHandler(function(err){statusSaldo('Errore elenco persone: '+(err.message||err),true)}).elencoPersoneSaldoTest();
 }
 function confermaSaldo(){
  const d=saldoPreview;
- if(!d||!d.items.length||d.blocked.length)return;
+ if(saldoWriting||!d||!d.items.length||d.blocked.length||d.personId!==$('#saldoPersona').value||d.from!==$('#saldoDal').value||d.to!==$('#saldoAl').value)return;
  const fonte=$('#saldoFonte').value;
  if(!['Poste','Contanti'].includes(fonte)){
   statusSaldo('Seleziona prima Poste o Contanti.',true);return;
  }
  if(!confirm('ATTENZIONE: registrare il pagamento DI PROVA di '+eur(d.totalCents)+
    ' a '+d.person+' da '+fonte+'? Le prestazioni verranno contrassegnate come saldate.'))return;
- $('#saldoConferma').hidden=true;$('#saldoCalcola').disabled=true;
+ saldoWriting=true;$('#saldoConferma').hidden=true;$('#saldoCalcola').disabled=true;
+ ['saldoPersona','saldoDal','saldoAl','saldoFonte'].forEach(id=>$('#'+id).disabled=true);
  statusSaldo('Registrazione del saldo di prova in corso…');
  google.script.run.withSuccessHandler(function(res){
+  saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte'].forEach(id=>$('#'+id).disabled=false);
   $('#saldoCalcola').disabled=false;saldoPreview=null;
   $('#saldoRisultato').replaceChildren();statusSaldo('Pagamento di test registrato: '+eur(res.totalCents)+'. Prestazioni saldate: '+res.count);
   load();
  }).withFailureHandler(function(err){
+  saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte'].forEach(id=>$('#'+id).disabled=false);
   $('#saldoCalcola').disabled=false;saldoPreview=null;$('#saldoRisultato').replaceChildren();
   statusSaldo('Operazione non conclusa: '+(err.message||err)+'. Verifica il foglio e lo storico prima di riprovare.',true);
  }).confermaPagamentoTest(d.personId,d.from,d.to,d.items.map(function(x){return x.id}),d.totalCents,fonte);
@@ -564,7 +629,7 @@ $('#saldoCalcola').addEventListener('click',getSaldo);
 $('#saldoConferma').addEventListener('click',confermaSaldo);
 ['saldoPersona','saldoDal','saldoAl','saldoFonte'].forEach(function(id){
  $('#'+id).addEventListener('change',function(){
-  saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();
+  ++saldoSequence;$('#saldoCalcola').disabled=saldoWriting;saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();
  });
 });
 $('#saldoDal').value='2026-12-01';$('#saldoAl').value='2026-12-31';
