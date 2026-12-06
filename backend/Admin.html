@@ -279,14 +279,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <div class="card">
 <div class="settlement-form">
 <label>Persona incaricata<select id="saldoPersona"><option value="">Caricamento…</option></select></label>
-<label>Fonte del pagamento<select id="saldoFonte"><option value="">Seleziona</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option></select></label>
+<label>Visualizza<select id="saldoModo"><option value="due">Prestazioni da saldare</option><option value="paid">Prestazioni già saldate</option><option value="all">Tutti i pagamenti</option></select></label>
+<label>Fonte dei pagamenti saldati<select id="saldoFiltroFonte" disabled><option value="all">Tutte le fonti</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option><option value="unknown">Non specificato</option></select></label>
+<label id="saldoFonteLabel">Fonte per il nuovo pagamento<select id="saldoFonte"><option value="">Seleziona</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option></select></label>
 <label>Dal<input id="saldoDal" type="date"></label>
 <label>Al<input id="saldoAl" type="date"></label>
 </div>
 <button type="button" class="primary" id="saldoCalcola">Calcola importo</button>
 <p id="saldoStatus" class="status" aria-live="polite"></p>
+<p class="meta" id="saldoFiltroHelp">Le prestazioni da saldare sono filtrate per data del servizio. La fonte sarà scelta al momento del pagamento.</p>
 <div id="saldoRisultato"></div>
 <button type="button" id="saldoConferma" class="primary" hidden>Conferma pagamento di test</button>
+<div id="saldoStorico"></div>
 </div>
 </section>
 
@@ -533,6 +537,70 @@ function dettaglioRigaPagamento(p){return p.activity+(p.mezzo?' in '+p.mezzo.toL
  ' · '+(p.activity==='Accompagnamento'?'Forfait '+eur(p.forfaitCents):'Compenso ore '+eur(p.workCents))+
  ' · '+(p.mezzo==='Automobile'?'Benzina ':'Rimborso ')+eur(p.refundCents)+' · Totale '+eur(p.cents);}
 
+
+function validaStoricoPagamenti(data,person,from,to,source){
+ if(!data||data.test!==true||data.person!==person||data.from!==from||data.to!==to||data.source!==source||!Array.isArray(data.entries)||!Number.isSafeInteger(data.totalCents)||data.totalCents<0)throw Error('Storico non valido.');
+ const seen=new Set();
+ data.entries.forEach(e=>{
+  if(!e||!e.id||seen.has(e.id)||!['sara','sonia'].includes(e.person)||person!=='all'&&e.person!==person||e.date<from||e.date>to||
+   !['Poste','Contanti','Non specificato'].includes(e.source)||source!=='all'&&e.source!==(source==='unknown'?'Non specificato':source)||!Number.isSafeInteger(e.cents)||e.cents<0||typeof e.breakdownValid!=='boolean'||!Array.isArray(e.items))throw Error('Movimento storico non valido.');
+  seen.add(e.id);
+ });
+ if(data.entries.reduce((a,e)=>a+e.cents,0)!==data.totalCents)throw Error('Totale storico non coerente.');
+ return data;
+}
+function totaliStoricoPagamenti(entries){
+ const sum={work:0,forfait:0,refund:0,serviceMinutes:0,accompMinutes:0,unknown:0,total:0,count:0,unknownCount:0};
+ entries.forEach(e=>{
+  sum.total+=e.cents;sum.count++;
+  if(!e.breakdownValid){sum.unknown+=e.cents;sum.unknownCount++;return;}
+  let s={work:0,forfait:0,refund:0,serviceMinutes:0,accompMinutes:0},ok=e.items.length>0;
+  e.items.forEach(p=>{
+   if(![p.workCents,p.forfaitCents,p.refundCents,p.cents,p.minutes].every(x=>Number.isSafeInteger(x)&&x>=0)||p.workCents+p.forfaitCents+p.refundCents!==p.cents||!['Pulizie','Assistenza','Altro','Accompagnamento'].includes(p.activity)){ok=false;return;}
+   s.work+=p.workCents;s.forfait+=p.forfaitCents;s.refund+=p.refundCents;
+   if(p.activity==='Accompagnamento')s.accompMinutes+=p.minutes;else s.serviceMinutes+=p.minutes;
+  });
+  if(!ok||s.work+s.forfait+s.refund!==e.cents){sum.unknown+=e.cents;sum.unknownCount++;return;}
+  Object.keys(s).forEach(k=>sum[k]+=s[k]);
+ });
+ return sum;
+}
+function righeStoricoPagamenti(entries){
+ const s=totaliStoricoPagamenti(entries);
+ return ['Compensi orari saldati: '+eur(s.work),'Forfait saldati: '+eur(s.forfait),'Rimborsi saldati: '+eur(s.refund),
+ 'Ore retribuite: '+durataPagamento(s.serviceMinutes),'Durata informativa accompagnamenti: '+durataPagamento(s.accompMinutes),
+ ...(s.unknownCount?['Importi senza dettaglio riconciliato: '+eur(s.unknown)+' ('+s.unknownCount+' pagamenti). Le voci sopra includono solo i dettagli disponibili.']:[]),
+ ...['Poste','Contanti','Non specificato'].map(k=>k+': '+eur(entries.filter(e=>e.source===k).reduce((a,e)=>a+e.cents,0))),
+ s.count+' pagamenti confermati'];
+}
+
+function aggiornaFiltriSaldo(){
+ const mode=$('#saldoModo').value;
+ $('#saldoFiltroFonte').disabled=saldoWriting||mode==='due';
+ $('#saldoFonteLabel').hidden=mode==='paid'||$('#saldoPersona').value==='all';
+ $('#saldoFiltroHelp').textContent=mode==='due'?'Periodo riferito alla data del servizio. La fonte sarà scelta al momento del pagamento.':mode==='paid'?'Periodo riferito alla data effettiva del pagamento.':'Il periodo si riferisce alla data del servizio per gli importi da saldare, e alla data del pagamento per lo storico. Il filtro fonte riguarda solo i saldi già registrati.';
+}
+function disegnaStoricoSaldo(data){
+ const target=$('#saldoStorico');target.replaceChildren();
+ const overview=node('div','summary');
+ overview.append(node('h3','','Storico dei pagamenti confermati'),node('strong','','Totale saldato: '+eur(data.totalCents)));
+ righeStoricoPagamenti(data.entries).forEach(s=>overview.append(node('div','',s)));
+ target.append(overview);
+ const people=data.person==='all'?['sara','sonia']:[data.person];
+ people.forEach(id=>{
+  const entries=data.entries.filter(e=>e.person===id),box=node('div','summary');
+  box.append(node('h3','',id==='sara'?'Sara':'Sonia'),node('strong','',eur(entries.reduce((a,e)=>a+e.cents,0))));
+  righeStoricoPagamenti(entries).forEach(s=>box.append(node('div','',s)));
+  entries.forEach(e=>{
+   const line=node('div','line',e.date+' · '+e.source+' · '+eur(e.cents)+' · periodo servizi '+e.from+' / '+e.to);
+   if(e.breakdownValid)e.items.forEach(p=>line.append(node('div','meta',p.date+' · '+p.activity+(p.mezzo?' in '+p.mezzo.toLowerCase():'')+' · '+eur(p.cents))));
+   else line.append(node('div','meta','Dettaglio prestazioni non disponibile o da riconciliare.'));
+   box.append(line);
+  });
+  if(!entries.length)box.append(node('p','meta','Nessun pagamento confermato per questa selezione.'));
+  target.append(box);
+ });
+}
 function statusSaldo(m,error){$('#saldoStatus').textContent=m;$('#saldoStatus').classList.toggle('error',!!error)}
 
 function disegnaSaldo(result){
@@ -580,17 +648,25 @@ function getSaldo(){
  if(busy||saldoWriting)return;
  const persona=$('#saldoPersona').value,dal=$('#saldoDal').value,al=$('#saldoAl').value;
  if(!persona||!dal||!al||dal>al){statusSaldo('Seleziona persona e periodo validi.',true);return;}
- const seq=++saldoSequence;
- $('#saldoConferma').hidden=true;saldoPreview=null;$('#saldoRisultato').replaceChildren();
+ const seq=++saldoSequence,mode=$('#saldoModo').value,filter=$('#saldoFiltroFonte').value;
+ aggiornaFiltriSaldo();
+ $('#saldoConferma').hidden=true;saldoPreview=null;$('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();
  $('#saldoCalcola').disabled=true;statusSaldo('Calcolo in corso…');
  const persons=persona==='all'?Array.from($('#saldoPersona').options).map(o=>o.value).filter(x=>x&&x!=='all'):[persona];
  const read=id=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).riepilogoSaldoTest(id,dal,al));
- Promise.all(persons.map(read)).then(function(results){
+ const due=mode==='paid'?Promise.resolve([]):Promise.all(persons.map(read));
+ const paid=mode==='due'?Promise.resolve(null):new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).storicoPagamentiAdminTest(persona,dal,al,filter));
+ Promise.all([due,paid]).then(function([results,history]){
   if(seq!==saldoSequence)return;
-  if(!results.length||results.some((r,i)=>!r||r.test!==true||r.personId!==persons[i]||r.from!==dal||r.to!==al||!Array.isArray(r.blocked)))throw Error('Risposta non valida.');
-  results.forEach(r=>riepilogoImportiPagamento(r.items,r.totalCents));
-  if(persona==='all')disegnaSaldoTutte(results);else disegnaSaldo(results[0]);
- }).catch(function(err){if(seq===saldoSequence){saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();statusSaldo('Calcolo non riuscito: '+(err.message||err),true);}}).finally(function(){if(seq===saldoSequence)$('#saldoCalcola').disabled=false;});
+  if(mode!=='paid'){
+   if(!results.length||results.some((r,i)=>!r||r.test!==true||r.personId!==persons[i]||r.from!==dal||r.to!==al||!Array.isArray(r.blocked)))throw Error('Risposta non valida.');
+   results.forEach(r=>riepilogoImportiPagamento(r.items,r.totalCents));
+  }
+  if(history)validaStoricoPagamenti(history,persona,dal,al,filter);
+  if(mode!=='paid'){if(persona==='all')disegnaSaldoTutte(results);else disegnaSaldo(results[0]);}
+  if(history)disegnaStoricoSaldo(history);
+  if(mode==='paid')statusSaldo('Storico aggiornato. Nessun nuovo pagamento verrà registrato.');
+ }).catch(function(err){if(seq===saldoSequence){saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();statusSaldo('Calcolo non riuscito: '+(err.message||err),true);}}).finally(function(){if(seq===saldoSequence)$('#saldoCalcola').disabled=false;});
 }
 function preparaPersone(){
  google.script.run.withSuccessHandler(function(people){
@@ -598,13 +674,13 @@ function preparaPersone(){
   if(people.length)input.add(new Option('Tutte le assistenti','all'));
   people.forEach(function(p){input.add(new Option(p.name,p.id))});
   if(previous==='all'||people.some(p=>p.id===previous))input.value=previous;
-  saldoPeopleLoaded=true;
+  saldoPeopleLoaded=true;aggiornaFiltriSaldo();
   if(people.length===0)statusSaldo('Nessuna persona registrata.',true);
  }).withFailureHandler(function(err){statusSaldo('Errore elenco persone: '+(err.message||err),true)}).elencoPersoneSaldoTest();
 }
 function confermaSaldo(){
  const d=saldoPreview;
- if(saldoWriting||!d||!d.items.length||d.blocked.length||d.personId!==$('#saldoPersona').value||d.from!==$('#saldoDal').value||d.to!==$('#saldoAl').value)return;
+ if($('#saldoModo').value==='paid'||saldoWriting||!d||!d.items.length||d.blocked.length||d.personId!==$('#saldoPersona').value||d.from!==$('#saldoDal').value||d.to!==$('#saldoAl').value)return;
  const fonte=$('#saldoFonte').value;
  if(!['Poste','Contanti'].includes(fonte)){
   statusSaldo('Seleziona prima Poste o Contanti.',true);return;
@@ -612,24 +688,25 @@ function confermaSaldo(){
  if(!confirm('ATTENZIONE: registrare il pagamento DI PROVA di '+eur(d.totalCents)+
    ' a '+d.person+' da '+fonte+'? Le prestazioni verranno contrassegnate come saldate.'))return;
  saldoWriting=true;$('#saldoConferma').hidden=true;$('#saldoCalcola').disabled=true;
- ['saldoPersona','saldoDal','saldoAl','saldoFonte'].forEach(id=>$('#'+id).disabled=true);
+ ['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte'].forEach(id=>$('#'+id).disabled=true);
  statusSaldo('Registrazione del saldo di prova in corso…');
  google.script.run.withSuccessHandler(function(res){
-  saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte'].forEach(id=>$('#'+id).disabled=false);
+  saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte'].forEach(id=>$('#'+id).disabled=false);aggiornaFiltriSaldo();
   $('#saldoCalcola').disabled=false;saldoPreview=null;
-  $('#saldoRisultato').replaceChildren();statusSaldo('Pagamento di test registrato: '+eur(res.totalCents)+'. Prestazioni saldate: '+res.count);
+  $('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();statusSaldo('Pagamento di test registrato: '+eur(res.totalCents)+'. Prestazioni saldate: '+res.count);
   load();
  }).withFailureHandler(function(err){
-  saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte'].forEach(id=>$('#'+id).disabled=false);
+  saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte'].forEach(id=>$('#'+id).disabled=false);aggiornaFiltriSaldo();
   $('#saldoCalcola').disabled=false;saldoPreview=null;$('#saldoRisultato').replaceChildren();
   statusSaldo('Operazione non conclusa: '+(err.message||err)+'. Verifica il foglio e lo storico prima di riprovare.',true);
  }).confermaPagamentoTest(d.personId,d.from,d.to,d.items.map(function(x){return x.id}),d.totalCents,fonte);
 }
 $('#saldoCalcola').addEventListener('click',getSaldo);
 $('#saldoConferma').addEventListener('click',confermaSaldo);
-['saldoPersona','saldoDal','saldoAl','saldoFonte'].forEach(function(id){
+['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte'].forEach(function(id){
  $('#'+id).addEventListener('change',function(){
-  ++saldoSequence;$('#saldoCalcola').disabled=saldoWriting;saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();
+  if(id==='saldoFonte')return;
+  ++saldoSequence;$('#saldoCalcola').disabled=saldoWriting;saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();aggiornaFiltriSaldo();
  });
 });
 $('#saldoDal').value='2026-12-01';$('#saldoAl').value='2026-12-31';
