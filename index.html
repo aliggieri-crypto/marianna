@@ -47,25 +47,8 @@ footer{color:#786a67}
 <header><div class="brand">Marianna<span>Gestione economica e prestazioni lavorative</span></div><span aria-hidden="true">✦</span></header>
 <main>
 <div class="intro"><span class="eyebrow">Area di accesso</span><h1>Un posto semplice per gestire tutto.</h1><p class="muted">Il personale registra le prestazioni dal modulo dedicato. Le informazioni economiche saranno riservate agli utenti autorizzati.</p></div>
-<div class="status" role="status"><strong>Versione di preparazione.</strong> Gli invii non sono ancora attivi. Non inserire dati personali reali: stiamo completando il collegamento protetto a Google Sheets.</div>
-<div class="layout">
-<section class="card" aria-labelledby="titolo-prestazioni"><div class="symbol" aria-hidden="true">◷</div><h2 id="titolo-prestazioni">Registra una prestazione lavorativa</h2><p class="muted">Per Sara, Sonia e le altre persone incaricate. Non serve creare un account.</p>
-<form id="workForm" method="POST" target="_self" accept-charset="UTF-8"><input type="text" name="website" value="" autocomplete="off" tabindex="-1" aria-hidden="true" style="position:absolute;left:-10000px;opacity:0" ><div class="field-grid">
-<label>Persona incaricata<select name="persona" required><option value="">Seleziona</option><option>Sara</option><option>Sonia</option></select></label>
-<label>Data della prestazione<input type="date" name="data" id="workDate" required><span id="workDatePreview" class="mini" aria-live="polite">Seleziona una data</span></label>
-<label><span id="workStartText">Ingresso</span><input type="time" name="ingresso" required></label>
-<label><span id="workEndText">Uscita</span><input type="time" name="uscita" required></label>
-<p id="workTimeHelp" class="mini" style="grid-column:1/-1;margin:0" hidden>Gli orari sono richiesti esclusivamente per la verifica delle prestazioni e non influiscono sul compenso forfettario.</p>
-<label>Attività<select name="attivita" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
-<label id="workMezzoLabel" hidden>Mezzo di trasporto<select id="workMezzo" name="mezzo" disabled><option value="">Seleziona</option><option>Treno</option><option>Autobus</option><option>Automobile</option></select></label>
-<label id="workRefundLabel" hidden><span id="workRefundText">Rimborso biglietti (€)</span><input id="workRefund" name="rimborso" type="text" inputmode="decimal" placeholder="Anche 0" maxlength="10" disabled></label>
-<p id="workForfaitNote" class="mini" hidden>Il compenso per l’accompagnamento è il forfait configurato più il rimborso.</p>
-<label>Codice personale<input id="workerCode" type="password" name="codice" autocomplete="off" minlength="4" maxlength="200" required placeholder="Il tuo codice personale" disabled></label>
-</div><label style="margin-top:14px">Note facoltative<input name="note" maxlength="160" placeholder="Eventuali osservazioni"></label>
-<button class="primary wide muted-button" id="submitWork" type="submit" disabled aria-disabled="true">Invia prestazione · non ancora attivo</button>
-<p id="workHelp" class="mini" aria-live="polite">Quando il modulo sarà collegato, ogni prestazione verrà inviata in attesa di approvazione. Nessun compenso sarà automaticamente autorizzato.</p>
-</form>
-</section>
+<div class="status" role="status"><strong>Ambiente di prova.</strong> Non inserire dati personali reali.</div>
+<div class="layout"><section class="card" aria-labelledby="titolo-prestazioni"><div class="symbol" aria-hidden="true">◷</div><h2 id="titolo-prestazioni">Area personale delle assistenti</h2><p>Per registrare e consultare le tue prestazioni, apri il collegamento personale che ti ha inviato l'amministratore.</p><p><strong>Non occorrono login, password o PIN.</strong></p><p class="muted">Puoi utilizzare il tuo collegamento da qualsiasi dispositivo. Conservalo in modo riservato: permette di accedere anche ai tuoi compensi.</p><p class="muted">Se non hai più il collegamento, chiedine uno nuovo all'amministratore.</p></section>
 <section class="card" aria-labelledby="titolo-riservato"><div class="symbol" aria-hidden="true">▣</div><h2 id="titolo-riservato">Area riservata</h2><p class="muted">Per l'amministratore e Marianna: spese, pensione, saldo Poste, approvazioni e dashboard.</p>
 <div class="line"></div>
 <p><strong>Accesso con login</strong></p><p class="mini">Il servizio di autenticazione è ancora da attivare. Le informazioni private non sono accessibili da questa pagina.</p>
@@ -77,61 +60,4 @@ footer{color:#786a67}
 </section>
 </div></main>
 <footer>Progetto Marianna · anteprima pubblica. Nessun dato economico reale è pubblicato sul sito.</footer>
-<script src="./config.js"></script>
-<script>
-(function(){
-"use strict";
-const dateInput=document.getElementById("workDate"),datePreview=document.getElementById("workDatePreview");
-const days=["domenica","lunedì","martedì","mercoledì","giovedì","venerdì","sabato"];
-function formatDateIt(v){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v);if(!m)return "";
- const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));
- return days[d.getUTCDay()]+" "+m[3]+"-"+m[2]+"-"+m[1];}
-dateInput.addEventListener("change",()=>{datePreview.textContent=formatDateIt(dateInput.value)||"Seleziona una data";});
-const endpoint=window.MARIANNA_PUBLIC_ENDPOINT || "";
-const trusted=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(endpoint);
-const form=document.getElementById("workForm");
-const button=document.getElementById("submitWork");
-const code=document.getElementById("workerCode");
-const help=document.getElementById("workHelp");
-const activity=form.elements.attivita,mezzo=document.getElementById("workMezzo"),refund=document.getElementById("workRefund");
-function updateTransport(){
- const accomp=activity.value==="Accompagnamento";
- document.getElementById("workStartText").textContent=accomp?"Inizio accompagnamento":"Ingresso";
- document.getElementById("workEndText").textContent=accomp?"Fine accompagnamento":"Uscita";
- document.getElementById("workTimeHelp").hidden=!accomp;
- document.getElementById("workMezzoLabel").hidden=!accomp;
- mezzo.disabled=!accomp;mezzo.required=accomp;
- if(!accomp){mezzo.value="";refund.value="";}
- const show=accomp&&["Treno","Autobus","Automobile"].includes(mezzo.value);
- document.getElementById("workRefundLabel").hidden=!show;
- refund.disabled=!show;refund.required=show;
- document.getElementById("workRefundText").textContent=mezzo.value==="Automobile"?"Rimborso benzina (€)":"Rimborso biglietti (€)";
- document.getElementById("workForfaitNote").hidden=!accomp;
- if(!show)refund.value="";
-}
-activity.addEventListener("change",updateTransport);mezzo.addEventListener("change",()=>{refund.value="";updateTransport();});updateTransport();
-
-if(!trusted){help.textContent="Il servizio di registrazione non è ancora attivo. Non inserire dati reali.";return;}
-form.action=endpoint;
-button.disabled=false;
-button.setAttribute("aria-disabled","false");
-button.classList.remove("muted-button");
-button.textContent="Invia prestazione";
-code.disabled=false;
-help.textContent="Usa il codice assegnato dall’amministratore. I PIN brevi sono ammessi esclusivamente nell’archivio di prova. Dopo l’invio comparirà l’esito di Google in questa stessa scheda. Per tornare al modulo usa il pulsante Indietro del browser. Ogni registrazione rimane in attesa di approvazione.";
-form.addEventListener("submit",function(event){
- const data=new FormData(form);
- const begin=data.get("ingresso"),end=data.get("uscita");
- const toMin=t=>Number(t.slice(0,2))*60+Number(t.slice(3,5));
- if(!begin||!end||toMin(end)<=toMin(begin)){
-  event.preventDefault();alert("L’ora di uscita deve essere successiva all’ingresso.");return;
- }
- if(activity.value==="Accompagnamento"){
- const raw=refund.value.trim().replace(",",".");
- if(!["Treno","Autobus","Automobile"].includes(mezzo.value)||!/^\d{1,4}(?:\.\d{1,2})?$/.test(raw)||Number(raw)>1000){
- event.preventDefault();alert("Inserisci il rimborso, anche 0, e seleziona il mezzo.");return;}
- }
- if(!confirm("Confermi la registrazione di questa prestazione?"))event.preventDefault();
-});
-})();
-</script></body></html>
+</body></html>
