@@ -40,7 +40,8 @@ function pressioneLeggiRevisioni_(sh){
  return out;
 }
 function pressionePubblica_(r){return {id:r.id,revision:r.revision,date:r.date,time:r.time,period:r.period,readings:r.readings,avg:r.avg,notes:r.notes,count:r.readings.length};}
-function pressioneSalvaPonteTest_(p,role){
+function pressioneSalvaPonteTest_(p,role,identity){
+ if(typeof identity!=='string'||!identity)throw Error('Identità non valida.');
  const keys='date,id,notes,period,readings,requestId,revision,time';
  if(!p||Object.keys(p).sort().join(',')!==keys||!['admin','marianna'].includes(role)||!pressioneIdValido_(p.requestId)||!pressioneDataValida_(p.date)||p.date>pressioneOggi_()||typeof p.time!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(p.time)||!PRESSIONE_TEST_PERIODI.includes(p.period)||!pressioneRilevazioniValide_(p.readings)||typeof p.notes!=='string'||p.notes.length>500||!(p.id===''&&p.revision===0||pressioneIdValido_(p.id)&&Number.isSafeInteger(p.revision)&&p.revision>=1))throw Error('Dati pressione non validi.');
  const lock=LockService.getScriptLock();lock.waitLock(15000);
@@ -52,8 +53,10 @@ function pressioneSalvaPonteTest_(p,role){
   }
   const old=p.id?all.filter(r=>r.id===p.id).pop():null;
   if(p.id&&(!old||old.revision!==p.revision))throw Error('Sessione modificata: aggiornare lo storico.');
+  const audit=sh.getParent().getSheetByName('Audit');if(!audit)throw Error('Audit non disponibile.');
   const id=p.id||Utilities.getUuid(),revision=p.revision+1,avg=pressioneMedia_(p.readings),values=p.readings.flat();while(values.length<9)values.push('');
   sh.appendRow([id,revision,p.requestId,new Date(),role,p.date,p.time,p.period,...values,p.readings.length,...avg,JSON.stringify(p.notes)]);
+  audit.appendRow([new Date(),'REGISTRA_PRESSIONE_TEST',identity,role,id,'Revisione '+revision]);
   SpreadsheetApp.flush();return {test:true,item:pressionePubblica_({id,revision,...p, id,revision,avg})};
  }finally{lock.releaseLock();}
 }
