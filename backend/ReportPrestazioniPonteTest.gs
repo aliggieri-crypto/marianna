@@ -75,20 +75,23 @@ function datiReportPrestazioniPonteTest_(p){
     function mins(s){const m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(s);return m?+m[1]*60+ +m[2]:null;}
     const a=mins(start),b=mins(end),minutes=a!==null&&b!==null&&b>a?b-a:null;
     const ticket=money(r[10],true),extra=money(r[11],true);
-    let work=null,refunds=ticket,total=null;
+    let work=null,refunds=ticket,total=null,workCents=null,forfaitCents=null;
     if(isPaid){
       total=money(ds[0][2],false);
       // Conserva il totale storico; il compenso include il forfait già contabilizzato.
       work=total!==null&&ticket!==null&&total>=ticket?total-ticket:null;
+      const historicalWork=money(r[12],false);
+      if(historicalWork!==null&&extra!==null&&ticket!==null&&historicalWork+extra+ticket===total){workCents=historicalWork;forfaitCents=extra;}
     }else{
       try{const a=calcolaCompensoPrestazionePonteTest_(r,minutes,rate);
-        work=a.workCents+a.forfaitCents;refunds=a.refundCents;total=a.totalCents;
+        work=a.workCents+a.forfaitCents;refunds=a.refundCents;total=a.totalCents;workCents=a.workCents;forfaitCents=a.forfaitCents;
       }catch(e){work=null;total=null;}
     }
     result.push({date:day,start:start,end:end,minutes:minutes,
       activity:(String(r[8]||'')+(String(r[9]||'')?' · '+String(r[9]):'')).slice(0,250),state:state,
       payment:isPaid?'Saldato':anomalous?'Da verificare':'Non saldato',
-      work:work,refunds:refunds,total:total,paid:!!isPaid});
+      work:work,refunds:refunds,total:total,paid:!!isPaid,workCents:workCents,forfaitCents:forfaitCents,
+      accompaniment:String(r[8]||'').trim()==='Accompagnamento'});
   });
   result.sort(function(a,b){return a.date.localeCompare(b.date)||a.start.localeCompare(b.start);});
   if(result.length>500)throw new Error('Troppe prestazioni: riduci il periodo.');
@@ -129,6 +132,37 @@ function blobReportPrestazioniPonteTest_(report){
   const filename='Prestazioni_'+(report.person==='sara'?'Sara':'Sonia')+'_'+report.from+'_'+report.to+'_TEST.pdf';
   return HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(filename);
 }
+
+/** Testo derivato dalla stessa selezione del PDF, senza note o dati di altre assistenti. */
+function testoReportPrestazioniPonteTest_(report){
+ const euro=c=>Number.isSafeInteger(c)&&c>=0?(c/100).toFixed(2).replace('.',',')+' €':'n.d.';
+ const date=s=>String(s).split('-').reverse().join('/');
+ const hours=m=>m===null?'n.d.':Math.floor(m/60)+' h '+(m%60)+' min';
+ const labels={all:'Tutte',approved:'Approvate',pending:'In attesa o da verificare',paid:'Saldate',unpaid:'Non saldate',rejected:'Rifiutate'};
+ const lines=['AMBIENTE DI PROVA – DATI FITTIZI','Ciao '+report.name+',','Riepilogo prestazioni dal '+date(report.from)+' al '+date(report.to)+'.','Selezione: '+labels[report.filter],''];
+ const sum={work:0,forfait:0,refund:0,unknown:0,paid:0,due:0,service:0,accomp:0,unquantified:0,pending:0};
+ report.rows.forEach(r=>{
+  const valid=Number.isSafeInteger(r.workCents)&&Number.isSafeInteger(r.forfaitCents)&&Number.isSafeInteger(r.refunds)&&r.workCents+r.forfaitCents+r.refunds===r.total;
+  const eligible=r.paid||r.state==='Approvato'&&r.payment==='Non saldato'&&r.total!==null;
+  if(eligible){
+   if(r.minutes!==null)sum[r.accompaniment?'accomp':'service']+=r.minutes;
+   if(valid){sum.work+=r.workCents;sum.forfait+=r.forfaitCents;sum.refund+=r.refunds;}else sum.unknown+=r.total;
+   if(r.paid)sum.paid+=r.total;else sum.due+=r.total;
+  }else if(r.state==='Approvato')sum.unquantified++;
+  else if(['In attesa','Da verificare'].includes(r.state))sum.pending++;
+  const detail=valid?(r.accompaniment?'Forfait '+euro(r.forfaitCents)+(r.workCents?' + compenso storico '+euro(r.workCents):''):'Compenso ore '+euro(r.workCents))+(r.accompaniment||r.refunds?' + rimborso '+euro(r.refunds):''):'Dettaglio economico da verificare';
+  lines.push(date(r.date)+' '+r.start+'–'+r.end+' | '+r.activity+' | '+(r.accompaniment?'Durata informativa ':'Durata ')+hours(r.minutes)+' | '+detail+' | Totale '+euro(r.total)+' | '+r.state+', '+r.payment+(r.paid?'':r.state==='Approvato'&&r.payment==='Non saldato'?' (stima)':' (non liquidabile al momento)'));
+ });
+ if(!report.rows.length)lines.push('Nessuna prestazione nel periodo selezionato.');
+ lines.push('','Riepilogo economico (solo saldate e approvate da saldare)','Ore retribuite: '+hours(sum.service),'Durata informativa accompagnamenti: '+hours(sum.accomp),'Compensi orari: '+euro(sum.work),'Forfait: '+euro(sum.forfait),'Rimborsi: '+euro(sum.refund));
+ if(sum.unknown)lines.push('Importi senza dettaglio riconciliato: '+euro(sum.unknown));
+ lines.push('Totale: '+euro(sum.paid+sum.due),'Già saldato: '+euro(sum.paid),'Da saldare (stima): '+euro(sum.due));
+ if(sum.unquantified)lines.push('Prestazioni approvate da verificare: '+sum.unquantified);
+ if(sum.pending)lines.push('Prestazioni in attesa o da verificare escluse dal totale: '+sum.pending);
+ lines.push('','Grazie!','Report di prova, non è una ricevuta di pagamento.');
+ return {subject:'Riepilogo prestazioni TEST – '+report.name+' – '+date(report.from)+' - '+date(report.to),body:lines.join('\n')};
+}
+
 function generaReportPrestazioniPonteTest_(p){
   const report=datiReportPrestazioniPonteTest_(p),blob=blobReportPrestazioniPonteTest_(report);
   const bytes=blob.getBytes();
@@ -136,7 +170,7 @@ function generaReportPrestazioniPonteTest_(p){
     throw new Error('Conversione PDF non riuscita.');
   if(bytes.length>8000000)throw new Error('PDF troppo grande: riduci il periodo.');
   return {test:true,person:report.person,filename:blob.getName(),count:report.rows.length,
-    mimeType:'application/pdf',base64:Utilities.base64Encode(bytes)};
+    mimeType:'application/pdf',base64:Utilities.base64Encode(bytes),message:testoReportPrestazioniPonteTest_(report)};
 }
 /** Verifica generazione separata per entrambe le assistenti, senza salvare o spedire documenti. */
 function diagnosticaReportPrestazioniTest(){
