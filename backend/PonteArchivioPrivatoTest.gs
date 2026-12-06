@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest']
 });
 
 function doGet(){
@@ -22,14 +22,15 @@ function doPost(e){
     const req=JSON.parse(String(e&&e.postData&&e.postData.contents||''));
     const p=verificaFirmaPonte_(req);
     let response;
-    if(req.action==='riepilogoSpese')response=leggiSpesePonte_(p);
+    if(req.action==='adminOperazioneArchivioTest')response=eseguiArchivioAdminMultiTest_(p,req.email);
+    else if(req.action==='riepilogoSpese')response=leggiSpesePonte_(p);
     else if(req.action==='turniDaVerificare')response=leggiTurniPonte_(p);
     else if(req.action==='decidiTurnoTest')response=decidiTurnoPonteTest_(p,req.email);
     else if(req.action==='anteprimaPagamentoTest')response=anteprimaPagamentoPonteTest_(p);
     else if(req.action==='storicoPagamentiTest'||req.action==='adminStoricoPagamentiTest')response=storicoPagamentiPonteTest_(p);
     else if(req.action==='adminMonteOreTest'||req.action==='monteOreTest')response=leggiMonteOrePonteTest_(p);
     else if(req.action==='adminPressioneLeggiTest'||req.action==='pressioneLeggiTest')response=pressioneLeggiPonteTest_(p);
-    else if(req.action==='adminPressioneSalvaTest'||req.action==='pressioneSalvaTest')response=pressioneSalvaPonteTest_(p,req.action.startsWith('admin')?'admin':'marianna');
+    else if(req.action==='adminPressioneSalvaTest'||req.action==='pressioneSalvaTest')response=pressioneSalvaPonteTest_(p,req.action.startsWith('admin')?'admin':'marianna',req.email);
     else if(req.action==='adminPressionePdfTest'||req.action==='pressionePdfTest')response=pressionePdfPonteTest_(p);
     else if(req.action==='adminImpostaMonteOreTest')response=impostaMonteOrePonteTest_(p,req.email);
     else if(req.action==='confermaPagamentoTest')response=confermaPagamentoCentralePonteTest_(p,req.email,'marianna');
@@ -72,9 +73,9 @@ function verificaFirmaPonte_(req){
   const props=PropertiesService.getScriptProperties();
   const secret=String(props.getProperty('BRIDGE_SECRET')||'');
   const adminAction=String(req.action||'').startsWith('admin');
-  const expectedEmail=String(props.getProperty(adminAction?'ADMIN_EMAIL':'PORTAL_USER_EMAIL')||'').trim().toLowerCase();
+  const expectedEmail=String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();
   const email=String(req.email||'').trim().toLowerCase();
-  if(secret.length<64||!expectedEmail||email!==expectedEmail)
+  if(secret.length<64||!(adminAction?adminEmailConsentitaMulti_(props,email):expectedEmail&&email===expectedEmail))
     throw new Error('Configurazione o identità non valida.');
   if(req.version!==1||PONTE_PRIVATO_TEST.actions.indexOf(req.action)<0)
     throw new Error('Azione non consentita.');
@@ -101,6 +102,7 @@ function verificaFirmaPonte_(req){
   const key='bridge_read_'+nonce;
   if(cache.get(key))throw new Error('Richiesta ripetuta.');
   cache.put(key,'1',180);
+  req.email=email;
   return payload;
 }
 function confrontoHexPonte_(a,b){
@@ -566,4 +568,12 @@ function diagnosticaMonteOreTest(){
   }catch(e){result.richiestaFirmataLocale=erroreSicuro(e);}
   console.log(JSON.stringify(result,null,2));
   return result;
+}
+
+function adminEmailValidaMulti_(email){return typeof email==='string'&&email.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(email);}
+function adminEmailConsentitaMulti_(props,email){
+ const owner=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
+ const additional=String(props.getProperty('ADMIN_EXTRA_EMAILS')||'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean);
+ if(!adminEmailValidaMulti_(owner)||additional.length>20||additional.some(s=>!adminEmailValidaMulti_(s)))throw Error('Configurazione amministratori non valida.');
+ return adminEmailValidaMulti_(email)&&(email===owner||additional.includes(email));
 }
