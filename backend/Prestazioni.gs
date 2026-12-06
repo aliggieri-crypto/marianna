@@ -148,6 +148,15 @@ function doPost(event) {
     const start = String(p.ingresso || '').trim();
     const end = String(p.uscita || '').trim();
     const activity = String(p.attivita || '').trim();
+    const accomp=activity==='Accompagnamento';
+    const mezzo=String(p.mezzo||'').trim();
+    const rawRefund=String(p.rimborso===undefined?'':p.rimborso).trim().replace(',','.');
+    if(accomp?(!['Treno','Autobus','Automobile'].includes(mezzo)||
+       !/^\d{1,4}(?:\.\d{1,2})?$/.test(rawRefund)||Number(rawRefund)>1000):
+       (!!mezzo||rawRefund!=='')){
+      return pageResult_(false,'Controlla il mezzo di trasporto e il rimborso; inserisci 0 se non ci sono spese.');
+    }
+    const refund=accomp?Math.round(Number(rawRefund)*100):0;
     const note = String(p.note || '').trim().slice(0, 160);
     const code = String(p.codice || '');
 
@@ -185,6 +194,7 @@ function doPost(event) {
       const head = sheet.getRange(1, 1, 1, 22).getDisplayValues()[0];
       if (head[0] !== 'ID prestazione' ||
           head[2] !== 'Data servizio' ||
+          head[9] !== 'Mezzo' || head[10] !== 'Costo biglietti (€)' || head[11] !== 'Forfait (€)' ||
           head[14] !== 'Stato verifica') {
         return pageResult_(false, 'La struttura dell’archivio non è corretta.');
       }
@@ -200,7 +210,7 @@ function doPost(event) {
         const oldStart = timeValue_(row[5]);
         const oldEnd = timeValue_(row[6]);
         if (oldPerson !== person || oldDate !== date) continue;
-        if (!isValidClock_(oldStart) || !isValidClock_(oldEnd)) continue;
+        if (!isValidClock_(oldStart) || !isValidClock_(oldEnd) || minutes_(oldStart)>=minutes_(oldEnd)) return pageResult_(false,'Esiste una prestazione con orari da verificare. Nessuna nuova registrazione.','duplicate');
         if (minutes_(start) < minutes_(oldEnd) &&
             minutes_(end) > minutes_(oldStart)) {
           // Il controllo avviene sotto lock sul server: la prestazione
@@ -211,6 +221,19 @@ function doPost(event) {
         }
       }
 
+      let forfait=0;
+      if(accomp){
+        const ps=book.getSheetByName('Persone');
+        if(!ps||ps.getRange(1,6).getDisplayValue()!=='Forfait accompagnamento (€)')
+          return pageResult_(false,'Configurazione forfait non disponibile.');
+        const pn=ps.getLastRow(),pr=pn>1?ps.getRange(2,1,pn-1,6).getValues():[];
+        const matching=pr.filter(r=>String(r[0]||'').trim().toLowerCase()===person.toLowerCase());
+        const raw=matching.length===1?String(matching[0][5]||'').trim().replace(',','.'):'';
+        forfait=Math.round(Number(raw)*100);
+        if(matching.length!==1||String(matching[0][4]||'').trim().toLowerCase()!=='sì'||
+           !Number.isSafeInteger(forfait)||forfait<=0||forfait>100000)
+          return pageResult_(false,'Forfait non configurato. Chiedi all’amministratore.');
+      }
       const now = new Date();
       const uid = Utilities.getUuid();
       const hours = Math.round(((minutes_(end) - minutes_(start)) / 60) * 100) / 100;
@@ -226,6 +249,9 @@ function doPost(event) {
       fields[6] = end;
       fields[7] = hours;
       fields[8] = activity;
+      fields[9] = mezzo;
+      fields[10] = refund/100;
+      fields[11] = forfait/100;
       fields[14] = 'In attesa';
       fields[16] = 'Modulo pubblico';
       fields[19] = safeSheetText_(note);
