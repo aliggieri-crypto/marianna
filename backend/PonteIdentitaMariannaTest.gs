@@ -237,18 +237,18 @@ function opzioniRegistrazionePrestazioneMariannaTest(){
     throw new Error('Elenco assistenti non valido.');
   return result;
 }
-function registraPrestazioneMariannaTest(id,person,date,start,end,activity,ticketCents,withForfait,notes){
+function registraPrestazioneMariannaTest(id,person,date,start,end,activity,ticketCents,withForfait,notes,mezzo){
   verificaIdentitaPonte_();
   const data={id:String(id||''),person:String(person||''),date:String(date||''),
     start:String(start||''),end:String(end||''),activity:String(activity||''),
-    ticketCents:ticketCents,withForfait:withForfait,notes:String(notes||'').trim()};
+    ticketCents:ticketCents,withForfait:withForfait,notes:String(notes||'').trim(),mezzo:String(mezzo||'')};
   const clock=/^([01]\d|2[0-3]):[0-5]\d$/;
   if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(data.id)||
      !['sara','sonia'].includes(data.person)||!/^\d{4}-\d{2}-\d{2}$/.test(data.date)||
      !clock.test(data.start)||!clock.test(data.end)||data.start>=data.end||
      !['Pulizie','Assistenza','Accompagnamento','Altro'].includes(data.activity)||
      !Number.isSafeInteger(data.ticketCents)||data.ticketCents<0||data.ticketCents>100000||
-     typeof data.withForfait!=='boolean'||(data.withForfait&&data.activity!=='Accompagnamento')||
+     typeof data.withForfait!=='boolean'||(data.activity==='Accompagnamento'?(!data.withForfait||!['Treno','Autobus','Automobile'].includes(data.mezzo)):(data.withForfait||!!data.mezzo||data.ticketCents!==0))||
      data.notes.length>160)
     throw new Error('Controlla assistente, data, orari, attività e rimborsi.');
   const result=chiamaSpeseMariannaPonteTest_('registraPrestazioneTest',data);
