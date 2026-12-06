@@ -317,7 +317,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <p id="homeIncomeNote"></p><p id="homePrior" class="simple-warning" hidden></p><p class="simple-small">È una previsione, non il saldo del conto. I lavori non ancora approvati e le spese non segnate non sono inclusi.</p><button type="button" data-simple-go="budget">Vedi il riepilogo</button></article>
 <h2>Sara e Sonia</h2>
 <div class="simple-grid">
-<article class="simple-card"><span class="simple-icon" aria-hidden="true">✓</span><h3>Ore da approvare</h3><strong class="simple-number" id="homePending">—</strong><p id="homePendingHelp">Controlla le ore di Sara e Sonia.</p><button type="button" class="simple-primary" data-simple-go="review">Controlla le ore</button></article>
+<article class="simple-card"><span class="simple-icon" aria-hidden="true">✓</span><h3>Da controllare</h3><strong class="simple-number" id="homePending">—</strong><p id="homePendingHelp">Controlla le ore di Sara e Sonia.</p><button type="button" class="simple-primary" data-simple-go="review">Controlla le ore</button></article>
 <article class="simple-card"><span class="simple-icon" aria-hidden="true">€</span><h3>Soldi da pagare</h3><strong class="simple-number" id="homeDue">—</strong><p id="homeDueHelp">Vedi chi devi ancora pagare.</p><button type="button" class="simple-primary" data-simple-go="review">Controlla i pagamenti</button></article>
 </div>
 <div id="homePeople" hidden></div>
@@ -879,7 +879,7 @@ function refresh(embedded){
          }).withFailureHandler(function(e){
            restore();
            $('#status').textContent='Esito non confermato: '+(e.message||e)+
-             ' Controlla lo storico prima di riprovare.';
+             ' Premi Aggiorna e chiedi aiuto prima di riprovare.';
          }).confermaPagamentoMariannaPonteTest(paymentRequest.id,data.person,
            data.from,data.to,data.items.map(function(x){return x.id;}),
            data.totalCents,source.value);
@@ -1513,7 +1513,7 @@ function simpleLoad(){
 function simpleRenderHome(r){
  simpleText('simpleToday',new Date(r.today+'T12:00:00Z').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Rome'}));
  simpleText('simpleHomeStatus','Dati aggiornati.');simpleText('homePending',r.pendingCount);
- simpleText('homePendingHelp',r.pendingCount===0?'Non ci sono lavori da approvare fino a oggi.':'Controlla '+r.pendingCount+(r.pendingCount===1?' lavoro.':' lavori.')+' Approva solo quelli giusti.');
+ simpleText('homePendingHelp',r.pendingCount===0?'Non ci sono ore da approvare fino a oggi.':r.pendingCount+(r.pendingCount===1?' registrazione da controllare.':' registrazioni da controllare.')+' Approva solo se i dati sono giusti.');
  simpleText('homeDue',r.complete?eur(r.due):r.due>0?'Almeno '+eur(r.due):'Da controllare');
  simpleText('homeDueHelp',!r.complete?'Ci sono dati da controllare. Chiedi aiuto.':r.due===0?'Non hai lavori approvati da pagare fino a oggi.':'Tieni da parte questi soldi per Sara e Sonia.');
  const m=r.month,a=r.available;simpleText('homeReserve',r.complete?eur(r.due):'Da controllare');
@@ -1569,7 +1569,7 @@ async function simpleDecision(p,decision,card){
  const accepted=await chiediConfermaPagamento(decision==='Approvato'?'Vuoi approvare il lavoro di '+p.person+' del '+displayDate(p.date)+' da '+eur(p.compensation.totalCents)+'?':'Vuoi rifiutare il lavoro di '+p.person+' del '+displayDate(p.date)+'?');
  if(!accepted||tab!=='review'||seq!==simpleSeq){restore();return;}
  simpleText('simpleReviewStatus','Salvo la tua scelta…');
- google.script.run.withSuccessHandler(r=>{restore();if(tab!=='review'||seq!==simpleSeq)return;if(!r||r.status!==decision){simpleText('simpleReviewStatus','Non riesco a confermare il risultato. Premi Aggiorna.');return;}simpleFeedback_(decision==='Approvato'?'Hai approvato le ore di '+p.person+'.':'Non hai approvato le ore di '+p.person+'.');simpleLoad();}).withFailureHandler(()=>{restore();if(tab==='review'&&seq===simpleSeq)simpleText('simpleReviewStatus','Non riesco a salvare. Premi Aggiorna prima di riprovare.');}).decidiTurnoMariannaPonteTest(p.id,p.status,decision);
+ google.script.run.withSuccessHandler(r=>{restore();if(tab!=='review'||seq!==simpleSeq)return;if(!r||r.status!==decision){simpleText('simpleReviewStatus','Non riesco a confermare il risultato. Premi Aggiorna.');return;}simpleFeedback_(decision==='Approvato'?'Hai approvato le ore di '+p.person+'. Puoi registrare il pagamento qui sotto.':'Non hai approvato le ore di '+p.person+'.');$('#person').value='all';simpleLoad();}).withFailureHandler(()=>{restore();if(tab==='review'&&seq===simpleSeq)simpleText('simpleReviewStatus','Non riesco a salvare. Premi Aggiorna prima di riprovare.');}).decidiTurnoMariannaPonteTest(p.id,p.status,decision);
 }
 changeTab('home',{focus:false});
 
