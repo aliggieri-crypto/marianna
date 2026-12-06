@@ -129,6 +129,14 @@ body[data-preview=phone] .filters{display:grid;grid-template-columns:1fr}
 #manualShiftStatus{margin:12px 0 0;font-size:15px;min-height:22px}
 #manualShiftForfaitLabel input{min-height:0;width:auto}
 body[data-preview=phone] #manualShiftSection .expense-grid{grid-template-columns:1fr}
+body.shift-conflict-open{overflow:hidden}
+.shift-conflict-page{position:fixed;inset:0;z-index:1200;overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--cream)}
+.shift-conflict-content{width:min(100%,620px);text-align:center;padding:32px 26px;background:var(--paper);border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow)}
+.shift-conflict-symbol{display:inline-grid;place-items:center;width:68px;height:68px;margin-bottom:12px;background:var(--oro-soft);color:var(--roma-dark);border-radius:50%;font-size:38px;font-weight:800}
+.shift-conflict-content h2{font-size:clamp(24px,4vw,32px);line-height:1.2;color:var(--roma-dark);margin:8px 0 18px}
+.shift-conflict-content p{font-size:clamp(17px,2.4vw,21px);line-height:1.55;margin:0 0 20px}
+.shift-conflict-content button{width:100%;min-height:56px;padding:13px 20px;background:var(--roma);color:white;border:1px solid var(--roma);font-size:19px}
+@media(max-height:500px){.shift-conflict-page{align-items:flex-start}}
 </style>
 </head>
 <body data-preview="auto">
@@ -222,6 +230,14 @@ body[data-preview=phone] #manualShiftSection .expense-grid{grid-template-columns
   <div id="budgetResult" role="status" aria-live="polite">Caricamento del budget…</div>
  </section>
 </main>
+<section id="shiftConflictPage" class="shift-conflict-page" role="dialog" aria-modal="true" aria-labelledby="shiftConflictTitle" aria-describedby="shiftConflictMessage" hidden>
+ <div class="shift-conflict-content">
+  <span class="shift-conflict-symbol" aria-hidden="true">!</span>
+  <h2 id="shiftConflictTitle">Prestazione non registrata</h2>
+  <p id="shiftConflictMessage"></p>
+  <button type="button" id="shiftConflictBack">Torna alla registrazione</button>
+ </div>
+</section>
 <script>
 
 'use strict';
@@ -716,6 +732,37 @@ function manualShiftLoad(){
   }).withFailureHandler(failed).opzioniRegistrazionePrestazioneMariannaTest();
  }catch(e){failed(e);}
 }
+let shiftConflictPreviousFocus=null;
+let shiftConflictInert=[];
+function showShiftConflictPage(message){
+ const page=$('#shiftConflictPage');
+ if(!page.hidden)return;
+ shiftConflictPreviousFocus=document.activeElement;
+ $('#shiftConflictMessage').textContent=message;
+ page.hidden=false;
+ shiftConflictInert=Array.from(document.querySelectorAll('body > header, #appSidebar, #appMain, #menuBackdrop')).map(el=>({el,was:el.inert}));
+ shiftConflictInert.forEach(x=>{x.el.inert=true;});
+ document.body.classList.add('shift-conflict-open');
+ $('#shiftConflictBack').focus();
+}
+function closeShiftConflictPage(){
+ const page=$('#shiftConflictPage');
+ if(page.hidden)return;
+ page.hidden=true;
+ shiftConflictInert.forEach(x=>{x.el.inert=x.was;});
+ shiftConflictInert=[];
+ document.body.classList.remove('shift-conflict-open');
+ if(tab!=='turni')changeTab('turni');
+ const target=$('#manualShiftStart');
+ if(target&&typeof target.focus==='function')target.focus();
+ else if(shiftConflictPreviousFocus&&typeof shiftConflictPreviousFocus.focus==='function')shiftConflictPreviousFocus.focus();
+ shiftConflictPreviousFocus=null;
+}
+$('#shiftConflictBack').addEventListener('click',closeShiftConflictPage);
+$('#shiftConflictPage').addEventListener('keydown',function(e){
+ if(e.key==='Escape'){e.preventDefault();closeShiftConflictPage();}
+ else if(e.key==='Tab'){e.preventDefault();$('#shiftConflictBack').focus();}
+});
 function manualShiftSave(event){
  event.preventDefault();
  if(manualShiftSaving||!manualShiftLoaded)return;
@@ -752,7 +799,8 @@ function manualShiftSave(event){
    if(!r||r.test!==true){failed('Risposta non valida');return;}
    if(r.conflict===true){
     manualShiftPending=null;release();
-    manualShiftStatus(r.message||'Prestazione sovrapposta. Nessuna registrazione.');return;
+    manualShiftStatus('');
+    showShiftConflictPage(r.message||'Esiste già una prestazione in questo intervallo. Nessuna nuova registrazione.');return;
    }
    if(r.id!==id||typeof r.duplicate!=='boolean'){failed('Esito non valido');return;}
    manualShiftPending=null;form.reset();$('#manualShiftDate').value=manualShiftDay();
