@@ -724,7 +724,8 @@ function mailReportRecapitoPersonale_(person){
  const email=String(PropertiesService.getScriptProperties().getProperty('REPORT_'+person.toUpperCase()+'_EMAIL')||'').trim();
  return {email:mailReportEmailValida_(email)?email:''};
 }
-function inviaReportPersonaleTest(token,recipient,filename,base64,ticket){
+function inviaReportPersonaleTest(token,recipient,filename,base64,ticket,confirmed){
+ if(confirmed!==true)throw Error('Conferma esplicita necessaria.');
  const person=identitaLinkPersonale_(token).toLowerCase();
  const verify=()=>{if(identitaLinkPersonale_(token).toLowerCase()!==person||mailReportRecapitoPersonale_(person).email!==recipient)throw Error('Accesso non autorizzato o recapito modificato.');};verify();
  return mailReportInvia_('personale:'+person,recipient,filename,base64,ticket,verify);
