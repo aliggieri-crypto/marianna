@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="it"><head><base target="_top"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>Marianna · area personale</title>
+<style>
+:root{font:16px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#322a2b;background:#fcfaf5;--red:#8e1f2f;--dark:#54121e;--gold:#f0bc42;--line:#eadfd8}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0}header{background:linear-gradient(112deg,#631422,#8e1f2f);border-bottom:4px solid var(--gold);color:white;padding:20px max(16px,calc((100vw - 760px)/2))}header strong{font-size:23px}header p{margin:3px 0 0}main{max-width:760px;margin:auto;padding:16px 12px 48px}.card{background:white;border:1px solid var(--line);border-radius:18px;padding:18px;margin:12px 0;box-shadow:0 6px 24px #50181f0a}h1{font-size:26px;margin:0 0 10px;color:var(--dark)}h2{font-size:20px;color:var(--dark);margin:0 0 10px}h3{font-size:17px;margin:0 0 6px}p{margin:8px 0 14px}.muted{color:#675358;font-size:14px}.test{background:#fff1c8;padding:10px 14px;border-radius:12px;color:#604619}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}label{display:flex;flex-direction:column;gap:6px;font-weight:650;font-size:15px}input,select,textarea,button{font:inherit}input,select,textarea{width:100%;min-height:48px;padding:10px;border:1px solid #d5c7c2;border-radius:10px;background:white;color:#322a2b}textarea{min-height:70px}button{border:1px solid var(--red);border-radius:12px;background:white;color:var(--red);font-weight:700;min-height:48px;padding:10px 14px;cursor:pointer}button.primary,button[aria-pressed=true]{background:var(--red);color:white}button:disabled{opacity:.55;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #d79c23;outline-offset:2px}.nav{display:flex;gap:8px;flex-wrap:wrap}.nav button{flex:1;min-width:120px}.wide{width:100%;margin-top:12px}.money{border:1px solid var(--line);background:#fffaf0;border-radius:12px;padding:12px}.money strong{display:block;color:var(--dark);font-size:23px;overflow-wrap:anywhere}.status{white-space:pre-wrap;color:var(--dark);font-weight:600}.entry{border-top:1px solid var(--line);padding:12px 0}.entry p{margin:4px 0}.entry .total{font-weight:750;color:var(--dark)}.warn{color:#8e1f2f}.full{grid-column:1/-1}.badge{display:inline-block;background:#fff1c8;border-radius:8px;padding:3px 8px;font-size:14px}.badge.paid{background:#e5f2e7;color:#235438}@media(max-width:420px){.grid.form{grid-template-columns:1fr}.card{padding:14px}.money strong{font-size:20px}}
+</style></head>
+<body><header><strong>Marianna</strong><p>Area personale delle assistenti</p></header><main>
+<p class="test">Ambiente di prova · non inserire dati reali.</p>
+<section class="card" id="gate" aria-live="polite"><h1 id="gateTitle">Apertura area personale…</h1><p id="gateMessage">Verifica del collegamento riservato.</p></section>
+<div id="app" hidden>
+<section class="card"><h1 id="greeting"></h1><p>Registra e consulta le tue prestazioni. Non occorre alcun login.</p><nav class="nav" aria-label="Funzioni personali"><button type="button" id="navRegister" aria-pressed="true">Registra prestazione</button><button type="button" id="navSummary" aria-pressed="false">Il mio riepilogo</button></nav></section>
+<section class="card" id="registerPanel"><h2>Nuova prestazione</h2>
+<form id="workForm"><fieldset id="workFields" style="border:0;padding:0;margin:0;min-width:0"><div class="grid form">
+<label>Data<input id="date" name="data" type="date" required></label>
+<label>Attività<select name="attivita" id="activity" required><option value="">Seleziona</option><option>Pulizie</option><option>Assistenza</option><option>Accompagnamento</option><option>Altro</option></select></label>
+<label><span id="startLabel">Ingresso</span><input name="ingresso" type="time" required></label>
+<label><span id="endLabel">Uscita</span><input name="uscita" type="time" required></label>
+<p id="timeHelp" class="muted full" hidden>Gli orari dell'accompagnamento servono solo per la verifica, non per il compenso.</p>
+<label id="transportLabel" hidden>Mezzo di trasporto<select name="mezzo" id="transport" disabled><option value="">Seleziona</option><option>Treno</option><option>Autobus</option><option>Automobile</option></select></label>
+<label id="refundLabel" hidden><span id="refundText">Rimborso (€)</span><input name="rimborso" id="refund" inputmode="decimal" maxlength="10" placeholder="Anche 0" disabled></label>
+<label class="full">Note facoltative<textarea name="note" maxlength="160" placeholder="Eventuali osservazioni"></textarea></label>
+</div><button class="primary wide" type="submit">Invia prestazione</button></fieldset></form>
+<p class="muted">Ogni prestazione resta in attesa di approvazione.</p><p id="workStatus" class="status" role="status" aria-live="polite"></p></section>
+<section class="card" id="summaryPanel" hidden><h2>Il mio riepilogo</h2>
+<div class="grid"><label>Dal<input id="from" type="date"></label><label>Al<input id="to" type="date"></label></div>
+<button type="button" class="primary wide" id="refresh">Aggiorna riepilogo</button><p id="summaryStatus" class="status" role="status" aria-live="polite"></p>
+<div id="summaryData" hidden>
+<p class="muted">Importi relativi alle prestazioni svolte nel periodo selezionato.</p>
+<div class="grid"><div class="money">Già saldato<strong id="paid"></strong></div><div class="money">Approvato da saldare<strong id="due"></strong></div><div class="money">In attesa<strong id="pending"></strong></div><div class="money">Prestazioni<strong id="count"></strong></div></div>
+<p id="anomalies" class="warn"></p>
+<button type="button" class="wide" id="pdf">Scarica il mio report PDF</button><p id="pdfStatus" class="status" role="status"></p><h2>Le mie prestazioni</h2>
+<label>Visualizza<select id="filter"><option value="all">Tutte</option><option value="pending">In attesa o da verificare</option><option value="approved">Approvate</option><option value="paid">Saldate</option><option value="due">Approvate da saldare</option><option value="rejected">Rifiutate</option></select></label><div id="rows"></div>
+<h2 style="margin-top:24px">I miei pagamenti</h2><p class="muted">Storico per data di pagamento, che può differire dalla data della prestazione.</p><div class="money">Ricevuti nel periodo<strong id="paymentTotal"></strong></div><div id="payments"></div></div></section>
+</div></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let token='',person='',summary=null,sequence=0,registerBusy=false,pdfBusy=false;
+const euro=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(v/100):'Non disponibile';
+const dateIt=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().join('/'):String(v||'');
+const duration=m=>Number.isSafeInteger(m)?Math.floor(m/60)+' h '+(m%60)+' min':'Non disponibile';
+const errText=e=>String(e&&e.message?e.message:e||'Servizio non disponibile.');
+function setGate(title,message){$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;}
+function secureFailure(e){const msg=errText(e);if(/collegamento non valido|accesso revocato|accesso non autorizzato/i.test(msg)){token='';summary=null;$('rows').replaceChildren();$('payments').replaceChildren();$('summaryData').hidden=true;setGate('Collegamento non valido','Chiedi all’amministratore un nuovo collegamento personale.');return true;}return false;}
+function today(){const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');}
+function init(location){
+ const hash=String(location&&location.hash||'').replace(/^#/,'');
+ const match=/^accesso=([a-f0-9]{64})$/.exec(hash);
+ if(!match){setGate('Serve il tuo collegamento personale','Apri il collegamento riservato che ti ha inviato l’amministratore. Non occorre effettuare il login.');return;}
+ token=match[1];
+ google.script.run.withSuccessHandler(r=>{
+  if(!r||r.test!==true||!['Sara','Sonia'].includes(r.person)){setGate('Accesso non disponibile','Contatta l’amministratore.');return;}
+  person=r.person;$('greeting').textContent='Ciao '+person+'!';$('gate').hidden=true;$('app').hidden=false;
+ }).withFailureHandler(e=>{if(!secureFailure(e))setGate('Accesso non disponibile','Riapri il collegamento e riprova.');}).verificaLinkPersonaleTest(token);
+}
+function showPanel(which){
+ const isRegister=which==='register';$('registerPanel').hidden=!isRegister;$('summaryPanel').hidden=isRegister;
+ $('navRegister').setAttribute('aria-pressed',String(isRegister));$('navSummary').setAttribute('aria-pressed',String(!isRegister));
+ if(!isRegister)refresh();
+}
+function updateTransport(){
+ const a=$('activity').value==='Accompagnamento',t=$('transport');
+ $('startLabel').textContent=a?'Inizio accompagnamento':'Ingresso';$('endLabel').textContent=a?'Fine accompagnamento':'Uscita';
+ $('timeHelp').hidden=!a;$('transportLabel').hidden=!a;t.disabled=!a;t.required=a;if(!a)t.value='';
+ const show=a&&['Treno','Autobus','Automobile'].includes(t.value);
+ $('refundLabel').hidden=!show;$('refund').disabled=!show;$('refund').required=show;
+ $('refundText').textContent=t.value==='Automobile'?'Rimborso benzina (€)':'Rimborso biglietti (€)';if(!show)$('refund').value='';
+}
+$('activity').addEventListener('change',updateTransport);$('transport').addEventListener('change',()=>{$('refund').value='';updateTransport();});
+$('workForm').addEventListener('submit',e=>{
+ e.preventDefault();if(!token||registerBusy)return;
+ const d=new FormData(e.target),p={data:String(d.get('data')||''),ingresso:String(d.get('ingresso')||''),uscita:String(d.get('uscita')||''),attivita:String(d.get('attivita')||''),mezzo:String(d.get('mezzo')||''),rimborso:String(d.get('rimborso')||''),note:String(d.get('note')||'')};
+ if(!p.ingresso||!p.uscita||p.ingresso>=p.uscita){$('workStatus').textContent='L’orario finale deve essere successivo a quello iniziale.';return;}
+ if(p.attivita==='Accompagnamento'&&(!/^[0-9]{1,4}(?:[.,][0-9]{1,2})?$/.test(p.rimborso.trim())||Number(p.rimborso.replace(',','.'))>1000)){ $('workStatus').textContent='Inserisci un rimborso valido, anche 0.';return;}
+ if(!confirm('Confermi la registrazione del '+dateIt(p.data)+' dalle '+p.ingresso+' alle '+p.uscita+'?'))return;
+ registerBusy=true;$('workFields').disabled=true;$('workStatus').textContent='Invio in corso…';
+ const release=()=>{registerBusy=false;$('workFields').disabled=false;};
+ google.script.run.withSuccessHandler(r=>{release();if(!r||r.test!==true){$('workStatus').textContent='Esito non verificato. Controlla il riepilogo prima di riprovare.';return;}
+ $('workStatus').textContent=r.message;if(r.ok){e.target.reset();$('date').value=today();updateTransport();summary=null;}else if(r.conflict){$('workStatus').focus();}else if(/accesso|collegamento/i.test(r.message))secureFailure(r.message);
+ }).withFailureHandler(e=>{release();if(!secureFailure(e))$('workStatus').textContent='Invio non confermato. Controlla il riepilogo prima di riprovare.';}).registraPersonaleTest(token,p);
+});
+function elem(tag,value,cls){const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;return node;}
+function renderRows(){
+ const target=$('rows');target.replaceChildren();if(!summary)return;
+ const f=$('filter').value;
+ const rows=summary.rows.filter(r=>f==='all'||f==='paid'&&r.paid||f==='pending'&&['In attesa','Da verificare'].includes(r.state)||f==='approved'&&r.state==='Approvato'||f==='due'&&r.state==='Approvato'&&r.payment==='Non saldato'||f==='rejected'&&r.state==='Rifiutato').slice().reverse();
+ if(!rows.length){target.append(elem('p','Nessuna prestazione in questa selezione.','muted'));return;}
+ rows.forEach(r=>{
+ const item=elem('article','','entry');item.append(elem('h3',dateIt(r.date)+' · '+r.start+'–'+r.end),elem('p',r.activity),elem('p',(r.accompaniment?'Durata informativa: ':'Durata: ')+duration(r.minutes),'muted'),elem('span',r.state+' · '+r.payment,'badge'+(r.paid?' paid':'')));
+ if(Number.isSafeInteger(r.workCents)&&Number.isSafeInteger(r.forfaitCents)&&Number.isSafeInteger(r.refunds)&&r.workCents+r.forfaitCents+r.refunds===r.total)item.append(elem('p',(r.accompaniment?'Forfait '+euro(r.forfaitCents)+(r.workCents?' · Compenso storico '+euro(r.workCents):''):'Compenso ore '+euro(r.workCents))+(r.accompaniment||r.refunds?' · Rimborso '+euro(r.refunds):''),'muted'));
+ item.append(elem('p',(r.paid?'Saldato: ':r.state==='Approvato'&&r.payment==='Non saldato'?'Da saldare (stima): ':'Importo indicativo, non liquidabile ora: ')+euro(r.total),'total'));target.append(item);
+ });
+}
+function renderSummary(r){
+ summary=r;$('paid').textContent=euro(r.totals.paid);$('due').textContent=euro(r.totals.approvedDue);$('pending').textContent=String(r.rows.filter(x=>['In attesa','Da verificare'].includes(x.state)).length);$('count').textContent=String(r.rows.length);
+ $('anomalies').textContent=r.totals.unquantified?'Prestazioni approvate con importo o pagamento da verificare: '+r.totals.unquantified:'';
+ $('paymentTotal').textContent=euro(r.paymentTotal);$('payments').replaceChildren();
+ if(!r.payments.length)$('payments').append(elem('p','Nessun pagamento nel periodo.','muted'));
+ r.payments.forEach(p=>{const a=elem('article','','entry');a.append(elem('h3',dateIt(p.date)+' · '+euro(p.cents)),elem('p','Periodo prestazioni: '+dateIt(p.from)+' – '+dateIt(p.to),'muted'),elem('p','Fonte: '+p.source));$('payments').append(a);});
+ renderRows();$('summaryData').hidden=false;
+}
+function invalidate(){sequence++;summary=null;$('summaryData').hidden=true;$('refresh').disabled=false;$('summaryStatus').textContent='Premi Aggiorna riepilogo.';}
+function refresh(){
+ if(!token)return;const from=$('from').value,to=$('to').value;invalidate();const seq=sequence;
+ if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){$('summaryStatus').textContent='Seleziona un periodo valido, di massimo un anno.';return;}
+ $('refresh').disabled=true;$('summaryStatus').textContent='Caricamento…';
+ google.script.run.withSuccessHandler(r=>{if(seq!==sequence)return;$('refresh').disabled=false;
+ if(!r||r.test!==true||r.person!==person.toLowerCase()||r.from!==from||r.to!==to||!Array.isArray(r.rows)||!Array.isArray(r.payments)||!r.totals){$('summaryStatus').textContent='Risposta non valida.';return;}
+ renderSummary(r);$('summaryStatus').textContent='Riepilogo aggiornato.';
+ }).withFailureHandler(e=>{if(seq!==sequence)return;$('refresh').disabled=false;if(!secureFailure(e))$('summaryStatus').textContent='Riepilogo non disponibile. Riprova.';}).riepilogoPersonaleTest(token,from,to);
+}
+$('pdf').addEventListener('click',()=>{
+ if(!token||!summary||pdfBusy)return;const from=summary.from,to=summary.to,seq=sequence;
+ pdfBusy=true;$('pdf').disabled=true;$('pdfStatus').textContent='Preparazione del PDF…';
+ const release=()=>{pdfBusy=false;$('pdf').disabled=false;};
+ google.script.run.withSuccessHandler(r=>{release();if(seq!==sequence)return;try{
+ const expected='Prestazioni_'+person+'_'+from+'_'+to+'_TEST.pdf';
+ if(!r||r.test!==true||r.person!==person.toLowerCase()||r.filename!==expected||r.mimeType!=='application/pdf'||typeof r.base64!=='string'||!r.base64.startsWith('JVBERi0')||r.base64.length>10666668)throw Error('PDF non valido');
+ const raw=atob(r.base64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+ const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));const a=document.createElement('a');a.href=url;a.download=r.filename;a.target='_blank';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);$('pdfStatus').textContent='Download richiesto.';
+ }catch(e){$('pdfStatus').textContent='PDF non disponibile. Riprova.';}}).withFailureHandler(e=>{release();if(seq!==sequence)return;if(!secureFailure(e))$('pdfStatus').textContent='PDF non disponibile. Riprova.';}).pdfPersonaleTest(token,from,to);
+});
+$('navRegister').addEventListener('click',()=>showPanel('register'));$('navSummary').addEventListener('click',()=>showPanel('summary'));$('refresh').addEventListener('click',refresh);$('from').addEventListener('change',invalidate);$('to').addEventListener('change',invalidate);$('filter').addEventListener('change',renderRows);
+const now=today(),ym=now.slice(0,7),y=+ym.slice(0,4),m=+ym.slice(5,7);$('date').value=now;$('from').value=ym+'-01';$('to').value=ym+'-'+String(new Date(Date.UTC(y,m,0)).getUTCDate()).padStart(2,'0');updateTransport();
+try{google.script.url.getLocation(init);}catch(e){setGate('Accesso non disponibile','Apri il collegamento direttamente nel browser.');}
+</script></body></html>
