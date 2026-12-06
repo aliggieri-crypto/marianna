@@ -93,7 +93,7 @@ function pdfPersonaleTest(token,from,to){
  const person=identitaLinkPersonale_(token).toLowerCase(),period=periodoPersonale_(from,to);
  const r=generaReportPrestazioniPonteTest_({person:person,from:period.from,to:period.to,filter:'all'});
  if(r.person!==person||identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');
- return {test:true,person:r.person,filename:r.filename,base64:r.base64,mimeType:r.mimeType};
+ return mailReportAutorizza_({test:true,person:r.person,filename:r.filename,base64:r.base64,mimeType:r.mimeType,message:r.message,recipient:mailReportRecapitoPersonale_(person)},'personale:'+person);
 }
 function registraPersonaleTest(token,p){return registraPersonaleInterno_(token,p);}
 function pageResult_(ok,message,kind){return {test:true,ok:ok,message:message,conflict:kind==='duplicate'};}
@@ -679,3 +679,53 @@ function monteOreReportHtml_(report){
 }
 
 function monteOrePersonaleTest(token,from,to){const person=identitaLinkPersonale_(token).toLowerCase();const r=leggiMonteOrePonteTest_({person,from,to});if(identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');return r;}
+
+/** Condivisione PDF TEST. Autorizzazione firmata sul file esatto, mai salvato su Drive. */
+function mailReportEmailValida_(s){return typeof s==='string'&&s.length<=254&&/^[A-Za-z0-9.!#$%&'*+/=?^_~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(s);}
+function mailReportHex_(b){return b.map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');}
+function mailReportDigest_(s){return mailReportHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,s,Utilities.Charset.UTF_8));}
+function mailReportSecret_(){
+ const props=PropertiesService.getScriptProperties(),lock=LockService.getScriptLock();lock.waitLock(10000);
+ try{let s=props.getProperty('REPORT_MAIL_SIGNING_TEST');if(!s){s=Utilities.getUuid()+Utilities.getUuid();props.setProperty('REPORT_MAIL_SIGNING_TEST',s);}return s;}finally{lock.releaseLock();}
+}
+function mailReportEqual_(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
+function mailReportPdfValido_(r){return r&&r.test===true&&r.mimeType==='application/pdf'&&typeof r.filename==='string'&&/^(Prestazioni_(Sara|Sonia)|Pressione_Marianna)_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)&&typeof r.base64==='string'&&r.base64.length<=10666668&&r.base64.startsWith('JVBERi0');}
+function mailReportFirma_(data,key){return mailReportHex_(Utilities.computeHmacSha256Signature(JSON.stringify(data),key));}
+function mailReportAutorizza_(report,scope){
+ if(!mailReportPdfValido_(report))throw Error('PDF non valido.');
+ const data={scope,filename:report.filename,digest:mailReportDigest_(report.base64),expires:Date.now()+30*60000,nonce:Utilities.getUuid()};
+ return Object.assign({},report,{mailTicket:{data,signature:mailReportFirma_(data,mailReportSecret_())}});
+}
+function mailReportInvia_(scope,recipient,filename,base64,ticket,verify){
+ if(!mailReportEmailValida_(recipient)||!mailReportPdfValido_({test:true,mimeType:'application/pdf',filename,base64})||!ticket||!ticket.data)throw Error('Dati invio non validi.');
+ const t=ticket.data;
+ if(Object.keys(t).sort().join(',')!=='digest,expires,filename,nonce,scope'||t.scope!==scope||t.filename!==filename||!Number.isSafeInteger(t.expires)||Date.now()>t.expires||t.expires>Date.now()+30*60000||!/^[a-f0-9-]{36}$/i.test(t.nonce)||!mailReportEqual_(t.digest,mailReportDigest_(base64))||!mailReportEqual_(ticket.signature,mailReportFirma_(t,mailReportSecret_())))throw Error('Autorizzazione PDF scaduta o non valida. Prepara nuovamente il report.');
+ const bytes=Utilities.base64Decode(base64);
+ if(bytes.length>8000000||bytes.length<5||String.fromCharCode.apply(null,bytes.slice(0,5))!=='%PDF-')throw Error('Allegato non valido.');
+ const lock=LockService.getScriptLock();lock.waitLock(15000);
+ try{
+  verify();const props=PropertiesService.getScriptProperties(),day=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd'),stored=JSON.parse(props.getProperty('REPORT_MAIL_STATE_TEST')||'{}');
+  // Un ticket puo essere spedito una sola volta, anche con due schede aperte.
+  const entries=stored.day===day&&Array.isArray(stored.entries)?stored.entries:[];
+  if(entries.some(x=>x.nonce===t.nonce))throw Error('Invio già richiesto. Verifica la posta prima di preparare un altro PDF.');
+  if(entries.filter(x=>x.scope===scope).length>=5||entries.length>=20)throw Error('Limite giornaliero TEST raggiunto.');
+  if(MailApp.getRemainingDailyQuota()<1)throw Error('Quota email esaurita.');
+  const subject='[TEST] Documento riservato – '+(filename.startsWith('Pressione_')?'diario pressione':'report prestazioni');
+  const body='Documento di prova con dati fittizi, in allegato. Non è un documento sanitario o contabile definitivo. Non inoltrare senza autorizzazione.';
+  entries.push({scope,nonce:t.nonce});props.setProperty('REPORT_MAIL_STATE_TEST',JSON.stringify({day,entries}));
+  MailApp.sendEmail({to:recipient,subject,body,attachments:[Utilities.newBlob(bytes,'application/pdf',filename)],name:'Marianna – ambiente TEST'});
+  return {test:true,sent:true};
+ }finally{lock.releaseLock();}
+}
+
+function mailReportRecapitoPersonale_(person){
+ if(!['sara','sonia'].includes(person))throw Error('Accesso non autorizzato.');
+ const email=String(PropertiesService.getScriptProperties().getProperty('REPORT_'+person.toUpperCase()+'_EMAIL')||'').trim();
+ return {email:mailReportEmailValida_(email)?email:''};
+}
+function inviaReportPersonaleTest(token,recipient,filename,base64,ticket){
+ const person=identitaLinkPersonale_(token).toLowerCase();
+ const verify=()=>{if(identitaLinkPersonale_(token).toLowerCase()!==person||mailReportRecapitoPersonale_(person).email!==recipient)throw Error('Accesso non autorizzato o recapito modificato.');};verify();
+ return mailReportInvia_('personale:'+person,recipient,filename,base64,ticket,verify);
+}
+function verificaAutorizzazioneEmailPersonaleTest(){verificaEditorPersonale_();return {test:true,mailAvailable:MailApp.getRemainingDailyQuota()>0};}
