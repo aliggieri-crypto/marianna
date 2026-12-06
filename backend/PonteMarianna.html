@@ -167,6 +167,28 @@ body.shift-conflict-open{overflow:hidden}
 .monte-week{border:1px solid #eadfd8;border-radius:10px;padding:10px;margin:8px 0}
 .monte-week h4{margin:0 0 6px}
 .monte-status{min-height:1.4em;font-size:14px;color:#54121e}
+
+.press-card{background:white;border:1px solid #e8dcd5;border-radius:14px;padding:16px;margin:12px 0;color:#322a2b}
+.press-card h3{margin:0 0 12px;color:#54121e}
+.press-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(100px,1fr));gap:10px;margin:10px 0}
+.press-grid label,.press-notes{display:flex;flex-direction:column;gap:5px;font-weight:650;font-size:14px}
+.press-grid input,.press-grid select,.press-notes textarea{box-sizing:border-box;width:100%;min-height:44px;border:1px solid #d5c7c2;border-radius:10px;padding:8px;font:inherit;background:#fff;color:#322a2b}
+.press-grid input:focus-visible,.press-grid select:focus-visible,.press-notes textarea:focus-visible,.press-card button:focus-visible{outline:3px solid #d79c23;outline-offset:2px}
+.press-note{font-size:14px;line-height:1.45;color:#675358}
+.press-reading{border:1px solid #eadfd8;border-radius:10px;padding:10px;margin:8px 0}
+.press-metric{background:#fffaf0;border:1px solid #eadfd8;border-radius:10px;padding:10px;overflow-wrap:anywhere}
+.press-metric strong{display:block;color:#54121e;font-size:22px;margin-top:3px}
+.press-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.press-actions button,.press-actions a{min-height:44px;box-sizing:border-box}
+.press-chart{width:100%;height:auto;display:block;margin:8px 0;background:#fff}
+.press-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px}
+.press-status{min-height:1.4em;font-size:14px;color:#54121e}
+.press-history details{margin:10px 0;border:1px solid #eadfd8;border-radius:10px;padding:10px}
+.press-history summary{cursor:pointer;min-height:44px;font-weight:700;color:#54121e}
+.press-table{border-collapse:collapse;width:100%;font-size:14px}
+.press-table th,.press-table td{border-bottom:1px solid #eadfd8;text-align:left;padding:6px;overflow-wrap:anywhere}
+.press-scroll{overflow:auto}
+.press-private{color:#8e1f2f;font-weight:650;font-size:14px}
 </style>
 </head>
 <body data-preview="auto">
@@ -190,6 +212,7 @@ body.shift-conflict-open{overflow:hidden}
   <button type="button" id="tabBudget" aria-pressed="true"><span aria-hidden="true">◉</span> Il mio budget</button>
   <button type="button" id="tabSpese" aria-pressed="false"><span aria-hidden="true">≡</span> Spese</button>
   <button type="button" id="tabTurni" aria-pressed="false"><span aria-hidden="true">◷</span> Prestazioni</button>
+  <button type="button" id="tabPress" aria-pressed="false"><span aria-hidden="true">♡</span> Pressione arteriosa</button>
   <button type="button" id="tabMonte" aria-pressed="false"><span aria-hidden="true">◷</span> Monte ore</button>
   <button type="button" id="tabPagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
  </nav>
@@ -295,6 +318,17 @@ body.shift-conflict-open{overflow:hidden}
 <button type="button" class="primary" id="monteRefresh">Aggiorna monte ore</button>
 <p id="monteStatus" class="monte-status" role="status" aria-live="polite"></p><div id="monteResult"></div></div>
 </section>
+<section id="pressPanel" class="card" hidden aria-labelledby="pressTitle">
+<h2 id="pressTitle">Pressione arteriosa</h2><p class="press-private">Ambiente di prova – solo dati fittizi. Diario sanitario riservato.</p>
+<div class="press-card"><h3 id="pressFormTitle">Nuova sessione di misurazione</h3><p class="press-note">Compila almeno una rilevazione completa. Le altre due sono facoltative. Le medie si calcolano sulle sole rilevazioni inserite.</p>
+<form id="pressForm"><div class="press-grid"><label>Data<input id="pressDate" type="date" required></label><label>Ora<input id="pressTime" type="time" required></label><label>Periodo del giorno<select id="pressPeriod"><option value="Mattina">Mattina</option><option value="Metà giornata">Metà giornata</option><option value="Pomeriggio">Pomeriggio</option><option value="Sera">Sera</option><option value="Notte">Notte</option></select></label></div>
+<div class="press-reading"><strong>1ª rilevazione </strong><div class="press-grid"><label>Massima (mmHg)<input id="pressR00" type="number" inputmode="numeric" min="1" max="999" step="1" required></label><label>Minima (mmHg)<input id="pressR01" type="number" inputmode="numeric" min="1" max="999" step="1" required></label><label>Pulsazioni (bpm)<input id="pressR02" type="number" inputmode="numeric" min="1" max="999" step="1" required></label></div></div><div class="press-reading"><strong>2ª rilevazione (facoltativa)</strong><div class="press-grid"><label>Massima (mmHg)<input id="pressR10" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Minima (mmHg)<input id="pressR11" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Pulsazioni (bpm)<input id="pressR12" type="number" inputmode="numeric" min="1" max="999" step="1" ></label></div></div><div class="press-reading"><strong>3ª rilevazione (facoltativa)</strong><div class="press-grid"><label>Massima (mmHg)<input id="pressR20" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Minima (mmHg)<input id="pressR21" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Pulsazioni (bpm)<input id="pressR22" type="number" inputmode="numeric" min="1" max="999" step="1" ></label></div></div>
+<div id="pressPreview" aria-live="polite"></div><label class="press-notes">Note facoltative<textarea id="pressNotes" maxlength="500" rows="3" placeholder="Osservazioni da riportare nel diario"></textarea></label>
+<div class="press-actions"><button type="submit" class="primary" id="pressSave">Registra sessione</button><button type="button" id="pressCancel" hidden>Annulla correzione</button></div><p id="pressSaveStatus" class="press-status" role="status" aria-live="polite"></p></form></div>
+<div class="press-card"><h3>Grafici e storico</h3><div class="press-grid"><label>Periodo<select id="pressPreset"><option value="day">Oggi</option><option value="7">Ultimi 7 giorni</option><option value="30" selected>Ultimi 30 giorni</option><option value="month">Mese corrente</option><option value="year">Anno corrente</option><option value="custom">Personalizzato</option></select></label><label>Dal<input id="pressFrom" type="date"></label><label>Al<input id="pressTo" type="date"></label><label>Fascia oraria<select id="pressFilter"><option value="all">Tutte</option><option value="Mattina">Mattina</option><option value="Metà giornata">Metà giornata</option><option value="Pomeriggio">Pomeriggio</option><option value="Sera">Sera</option><option value="Notte">Notte</option></select></label><label>Grafico<select id="pressMode"><option value="session">Medie per sessione</option><option value="daily">Medie giornaliere</option></select></label></div>
+<div class="press-actions"><button type="button" class="primary" id="pressRefresh">Aggiorna storico</button><button type="button" id="pressPdf" disabled>Genera PDF</button></div><p id="pressStatus" class="press-status" role="status" aria-live="polite"></p>
+<div id="pressSummary"></div><div id="pressCharts"></div><div id="pressDaily"></div><div id="pressHistory" class="press-history"></div>
+<div id="pressShare" hidden><h3>Report PDF riservato</h3><p class="press-note">Scarica il documento e allegalo soltanto a un destinatario autorizzato. Nessun dato sanitario viene inserito nell'indirizzo di condivisione.</p><div class="press-actions"><button type="button" id="pressDownload">Scarica PDF</button><button type="button" id="pressNativeShare">Condividi PDF</button><button type="button" id="pressWhatsApp">WhatsApp</button><button type="button" id="pressEmail">Email</button><button type="button" id="pressCopy">Copia riepilogo</button></div><p id="pressShareStatus" class="press-status" role="status" aria-live="polite"></p></div></div></section>
 </main>
 <section id="shiftConflictPage" class="shift-conflict-page" role="dialog" aria-modal="true" aria-labelledby="shiftConflictTitle" aria-describedby="shiftConflictMessage" hidden>
  <div class="shift-conflict-content">
@@ -520,7 +554,7 @@ function renderBudgetPersonale(data){
  output.append(footer);
 }
 function changeTab(next){
- if(!['budget','spese','turni','pagamenti','monte'].includes(next))return;
+ if(!['budget','spese','turni','pagamenti','monte','pressione'].includes(next))return;
  tab=next;
  paymentRequest=null;
  if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
@@ -529,7 +563,7 @@ function changeTab(next){
  $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
  $('#tabPagamenti').setAttribute('aria-pressed',String(tab==='pagamenti'));
  $('#tabMonte').setAttribute('aria-pressed',String(tab==='monte'));
- $('#archiveDataPanel').hidden=tab==='monte';$('#montePanel').hidden=tab!=='monte';
+ $('#archiveDataPanel').hidden=tab==='monte'||tab==='pressione';$('#montePanel').hidden=tab!=='monte';$('#pressPanel').hidden=tab!=='pressione';$('#tabPress').setAttribute('aria-pressed',String(tab==='pressione'));
  $('#personLabel').hidden=tab!=='pagamenti';
  aggiornaFiltriPagamentiMarianna();
  $('#expenseFormSection').hidden=tab!=='spese';
@@ -538,8 +572,8 @@ function changeTab(next){
  if(tab==='turni')manualShiftLoad();
  $('#budgetPanel').hidden=tab!=='budget';
  $('#heading').textContent=tab==='budget'?'Il mio budget mensile':
-  tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':tab==='monte'?'Monte ore assistenti':'Pagamenti delle assistenti';
- if(tab==='monte'){requestSequence++;$('#refresh').disabled=false;monteLoad();}else refresh();
+  tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':tab==='monte'?'Monte ore assistenti':tab==='pressione'?'Pressione arteriosa':'Pagamenti delle assistenti';
+ if(tab==='pressione'){requestSequence++;$('#refresh').disabled=false;pressLoad();}else{if(typeof pressData!=='undefined'&&pressData)pressInvalidate();if(tab==='monte'){requestSequence++;$('#refresh').disabled=false;monteLoad();}else refresh();}
 }
 
 function descrizioneCompensoScheda(p){
@@ -916,7 +950,7 @@ $('#devicePreview').addEventListener('change',function(){
 $('#tabBudget').addEventListener('click',()=>changeTab('budget'));
 $('#tabSpese').addEventListener('click',()=>changeTab('spese'));
 $('#tabTurni').addEventListener('click',()=>changeTab('turni'));
-$('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));$('#tabMonte').addEventListener('click',()=>changeTab('monte'));
+$('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));$('#tabMonte').addEventListener('click',()=>changeTab('monte'));$('#tabPress').addEventListener('click',()=>changeTab('pressione'));
 $('#person').addEventListener('change',()=>{if(tab==='pagamenti')refresh();});
 ['paymentMode','paymentFilter'].forEach(id=>$('#'+id).addEventListener('change',()=>{if(tab==='pagamenti')refresh();}));
 $('#refresh').addEventListener('click',refresh);
@@ -1250,5 +1284,104 @@ function monteInit(){
 
 monteInit();
 
+
+var pressData=null,pressFile=null,pressSeq=0,pressPdfSeq=0,pressEditing=null,pressRequest=null,pressBusy=false;
+function pressEl(id){return document.getElementById(id);}
+function pressNode(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;return e;}
+function pressFmtDate(d){return d.split('-').reverse().join('/');}
+function pressNow(){
+ const f=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}),p=f.formatToParts(new Date()),get=k=>p.find(x=>x.type===k).value;
+ return {date:[get('year'),get('month'),get('day')].join('-'),time:get('hour')+':'+get('minute')};
+}
+function pressUuid(){if(typeof crypto.randomUUID==='function')return crypto.randomUUID();const a=crypto.getRandomValues(new Uint8Array(16));a[6]=(a[6]&15)|64;a[8]=(a[8]&63)|128;const h=Array.from(a,x=>x.toString(16).padStart(2,'0')).join('');return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);}
+function pressShift(d,n){return new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);}
+function pressPresetApply(){
+ const p=pressEl('pressPreset').value,t=pressNow().date;
+ if(p==='custom')return;
+ let from=t;if(p==='7'||p==='30')from=pressShift(t,1-Number(p));else if(p==='month')from=t.slice(0,7)+'-01';else if(p==='year')from=t.slice(0,4)+'-01-01';
+ pressEl('pressFrom').value=from;pressEl('pressTo').value=t;
+}
+function pressReadForm(){
+ const readings=[];
+ for(let i=0;i<3;i++){const raw=[0,1,2].map(j=>pressEl('pressR'+i+j).value.trim());if(raw.every(v=>v===''))continue;if(raw.some(v=>!v||!Number.isInteger(Number(v))||Number(v)<1||Number(v)>999))throw Error('Completa tutti e tre i valori di ogni rilevazione inserita.');readings.push(raw.map(Number));}
+ if(!readings.length)throw Error('Inserisci almeno una rilevazione.');
+ return readings;
+}
+function pressAvg(a){return [0,1,2].map(i=>Math.round(a.reduce((s,v)=>s+v[i],0)/a.length));}
+function pressTriplet(a){return a?a[0]+'/'+a[1]+' mmHg · '+a[2]+' bpm':'—';}
+function pressMetrics(target,values){const grid=pressNode('div',undefined,'press-grid');values.forEach(([label,value])=>{const box=pressNode('div',undefined,'press-metric');box.append(pressNode('span',label),pressNode('strong',value));grid.append(box);});target.append(grid);}
+function pressPreview(){const t=pressEl('pressPreview');t.replaceChildren();try{const a=pressReadForm(),avg=pressAvg(a);pressMetrics(t,[['Massima media',avg[0]+' mmHg'],['Minima media',avg[1]+' mmHg'],['Pulsazioni medie',avg[2]+' bpm']]);t.append(pressNode('p','Media di '+a.length+' rilevazioni.','press-note'));}catch(e){t.append(pressNode('p','Media disponibile quando è compilata almeno una rilevazione completa.','press-note'));}}
+function pressResetForm(){
+ const now=pressNow();pressEditing=null;pressRequest=null;pressEl('pressForm').reset();pressEl('pressDate').value=now.date;pressEl('pressTime').value=now.time;pressEl('pressDate').max=now.date;
+ const h=Number(now.time.slice(0,2));pressEl('pressPeriod').value=h<6?'Notte':h<11?'Mattina':h<14?'Metà giornata':h<19?'Pomeriggio':h<24?'Sera':'Notte';
+ pressEl('pressFormTitle').textContent='Nuova sessione di misurazione';pressEl('pressSave').textContent='Registra sessione';pressEl('pressCancel').hidden=true;pressPreview();
+}
+function pressClearPdf(){pressPdfSeq++;pressFile=null;pressEl('pressShare').hidden=true;pressEl('pressShareStatus').textContent='';pressEl('pressPdf').disabled=!pressData||!pressData.rows.length;}
+function pressInvalidate(){pressSeq++;pressData=null;pressClearPdf();['pressSummary','pressCharts','pressDaily','pressHistory'].forEach(id=>pressEl(id).replaceChildren());pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Aggiorna lo storico per il periodo selezionato.';}
+function pressFilterArgs(){const from=pressEl('pressFrom').value,to=pressEl('pressTo').value,period=pressEl('pressFilter').value;if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Seleziona un periodo valido, al massimo 367 giorni.');return {from,to,period};}
+function pressLoad(){
+ pressInvalidate();let p;try{p=pressFilterArgs();}catch(e){pressEl('pressStatus').textContent=e.message;return;}
+ const seq=pressSeq;pressEl('pressRefresh').disabled=true;pressEl('pressStatus').textContent='Caricamento…';
+ const service=google.script.run.withSuccessHandler(d=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;
+ try{if(!d||d.test!==true||d.from!==p.from||d.to!==p.to||d.period!==p.period||!Array.isArray(d.rows)||!Array.isArray(d.daily))throw Error('Risposta non valida.');pressData=d;pressRender();pressEl('pressPdf').disabled=!d.rows.length;pressEl('pressStatus').textContent=d.rows.length?'Storico aggiornato.':'Nessuna sessione nel periodo selezionato.';}catch(e){pressInvalidate();pressEl('pressStatus').textContent='Dati non disponibili. Riprova.';}
+ }).withFailureHandler(()=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Diario non disponibile. Riprova.';});
+ service.pressioneLeggiMariannaTest(p.from,p.to,p.period);
+}
+function pressSave(e){
+ e.preventDefault();if(pressBusy)return;let p;
+ try{p={id:pressEditing?pressEditing.id:'',revision:pressEditing?pressEditing.revision:0,date:pressEl('pressDate').value,time:pressEl('pressTime').value,period:pressEl('pressPeriod').value,readings:pressReadForm(),notes:pressEl('pressNotes').value.trim()};
+ if(!p.date||!p.time||p.date>pressNow().date)throw Error('Seleziona data e ora valide.');const key=JSON.stringify(p);if(!pressRequest||pressRequest.key!==key)pressRequest={key,id:pressUuid()};p.requestId=pressRequest.id;
+ }catch(e){pressEl('pressSaveStatus').textContent=e.message;return;}
+ pressBusy=true;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=true);pressEl('pressSaveStatus').textContent='Registrazione…';
+ const finish=()=>{pressBusy=false;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=false);};
+ const service=google.script.run.withSuccessHandler(r=>{finish();if(!r||r.test!==true||!r.item||r.item.revision!==p.revision+1){pressEl('pressSaveStatus').textContent='Esito non confermato. Aggiorna lo storico prima di riprovare.';return;}pressResetForm();pressEl('pressSaveStatus').textContent=p.id?'Correzione registrata; originale conservato.':'Sessione registrata.';pressLoad();}).withFailureHandler(()=>{finish();pressEl('pressSaveStatus').textContent='Registrazione non confermata. Puoi riprovare senza cambiare i campi; per una correzione verifica prima lo storico.';});
+ service.pressioneSalvaMariannaTest(p);
+}
+function pressEdit(r){
+ if(pressBusy)return;pressEditing={id:r.id,revision:r.revision};pressRequest=null;pressEl('pressDate').value=r.date;pressEl('pressTime').value=r.time;pressEl('pressPeriod').value=r.period;pressEl('pressNotes').value=r.notes||'';
+ for(let i=0;i<3;i++)for(let j=0;j<3;j++)pressEl('pressR'+i+j).value=r.readings[i]?r.readings[i][j]:'';
+ pressEl('pressFormTitle').textContent='Correggi sessione – '+pressFmtDate(r.date)+' '+r.time;pressEl('pressSave').textContent='Salva correzione';pressEl('pressCancel').hidden=false;pressEl('pressSaveStatus').textContent='La rilevazione originale resterà nell’archivio delle revisioni.';pressPreview();pressEl('pressFormTitle').scrollIntoView({block:'start'});pressEl('pressDate').focus();
+}
+function pressTable(headers,rows){const wrap=pressNode('div',undefined,'press-scroll'),t=pressNode('table',undefined,'press-table'),head=pressNode('thead'),hr=pressNode('tr');headers.forEach(v=>hr.append(pressNode('th',v)));head.append(hr);t.append(head);const body=pressNode('tbody');rows.forEach(row=>{const tr=pressNode('tr');row.forEach(v=>tr.append(pressNode('td',v)));body.append(tr);});t.append(body);wrap.append(t);return wrap;}
+function pressChart(points,indices,title,unit){
+ const box=pressNode('div'),ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),colors=['#a82b36','#3272bd','#39845c'],names=['Massima','Minima','Pulsazioni'];box.append(pressNode('h3',title));svg.setAttribute('viewBox','0 0 620 245');svg.setAttribute('class','press-chart');svg.setAttribute('role','img');svg.setAttribute('aria-label',title+' in '+unit+'; dati esatti nello storico');
+ function el(tag,attrs,text){const n=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,String(v)));if(text!==undefined)n.textContent=text;svg.append(n);return n;}
+ const values=points.flatMap(p=>indices.map(i=>p.avg[i])),lo=Math.max(0,Math.floor((Math.min(...values)-10)/10)*10),hi=Math.max(lo+20,Math.ceil((Math.max(...values)+10)/10)*10);
+ const x=i=>points.length===1?325:50+i*550/(points.length-1),y=v=>190-(v-lo)*162/(hi-lo);
+ for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,yy=y(v);el('line',{x1:50,x2:600,y1:yy,y2:yy,stroke:'#e8e2de'});el('text',{x:43,y:yy+4,'text-anchor':'end',fill:'#675358','font-size':11},Math.round(v));}
+ el('text',{x:8,y:15,fill:'#675358','font-size':11},unit);
+ const labels=new Set(Array.from({length:Math.min(5,points.length)},(_,i)=>Math.round(i*(points.length-1)/Math.max(1,Math.min(5,points.length)-1))));
+ labels.forEach(i=>{el('text',{x:x(i),y:209,'text-anchor':i===0?'start':i===points.length-1?'end':'middle',fill:'#675358','font-size':10},points[i].label);});
+ indices.forEach(i=>{el('polyline',{points:points.map((p,j)=>x(j)+','+y(p.avg[i])).join(' '),fill:'none',stroke:colors[i],'stroke-width':2.5});if(points.length<=100)points.forEach((p,j)=>{const dot=el('circle',{cx:x(j),cy:y(p.avg[i]),r:3.5,fill:colors[i]});const tip=document.createElementNS(ns,'title');tip.textContent=p.label+' · '+names[i]+': '+p.avg[i]+' '+unit+' · '+p.count+' rilevazioni';dot.append(tip);});});
+ box.append(svg);const legend=pressNode('div',undefined,'press-legend');indices.forEach(i=>{const s=pressNode('span','● '+names[i]);s.style.color=colors[i];legend.append(s);});box.append(legend);return box;
+}
+function pressRenderCharts(){const target=pressEl('pressCharts');target.replaceChildren();if(!pressData||!pressData.rows.length)return;const daily=pressEl('pressMode').value==='daily',points=daily?pressData.daily.map(r=>({label:pressFmtDate(r.date),avg:r.avg,count:r.count})):pressData.rows.map(r=>({label:pressFmtDate(r.date)+' '+r.time,avg:r.avg,count:r.count}));target.append(pressChart(points,[0,1],'Andamento pressione – '+(daily?'medie giornaliere':'medie delle sessioni'),'mmHg'),pressChart(points,[2],'Andamento pulsazioni','bpm'),pressNode('p','Punti ordinati per data e ora, con spaziatura uniforme. Consulta lo storico per date, valori e numero di rilevazioni.','press-note'));}
+function pressRender(){
+ const d=pressData,t=pressEl('pressSummary'),daily=pressEl('pressDaily'),history=pressEl('pressHistory');t.replaceChildren();daily.replaceChildren();history.replaceChildren();
+ if(!d.rows.length)return;
+ pressMetrics(t,[['Sessioni',d.rows.length],['Rilevazioni',d.count],['Media complessiva',pressTriplet(d.avg)]]);
+ t.append(pressNode('p','Minimi osservati: '+pressTriplet(d.min)+' | Massimi osservati: '+pressTriplet(d.max),'press-note'));
+ pressRenderCharts();
+ daily.append(pressNode('h3','Medie giornaliere'),pressTable(['Data','N.','Massima','Minima','Pulsazioni'],d.daily.slice().reverse().map(r=>[pressFmtDate(r.date),r.count,...r.avg])));
+ history.append(pressNode('h3','Sessioni registrate'));
+ d.rows.slice().reverse().forEach(r=>{const e=pressNode('details');e.append(pressNode('summary',pressFmtDate(r.date)+' · '+r.time+' · '+r.period+' · '+pressTriplet(r.avg)+' ('+r.count+' rilev.)'),pressTable(['Rilevazione','Massima','Minima','Pulsazioni'],r.readings.map((a,i)=>[i+1,...a])),pressNode('p',r.notes?'Note: '+r.notes:'Nessuna nota.','press-note'));if(r.revision>1)e.append(pressNode('p','Revisione '+r.revision+'; originale conservato.','press-note'));const b=pressNode('button','Correggi sessione');b.type='button';b.addEventListener('click',()=>pressEdit(r));e.append(b);history.append(e);});
+}
+function pressGenerate(){
+ if(!pressData||!pressData.rows.length)return;pressClearPdf();const seq=pressPdfSeq,p=pressFilterArgs(),mode=pressEl('pressMode').value;pressEl('pressPdf').disabled=true;pressEl('pressStatus').textContent='Generazione PDF…';
+ const service=google.script.run.withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;try{if(!r||r.test!==true||r.mimeType!=='application/pdf'||!/^Pressione_Marianna_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)||typeof r.base64!=='string')throw Error('Report non valido.');const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));pressFile=new File([bytes],r.filename,{type:'application/pdf'});pressEl('pressShare').hidden=false;pressEl('pressStatus').textContent='PDF pronto.';pressEl('pressNativeShare').hidden=!(navigator.share&&navigator.canShare&&navigator.canShare({files:[pressFile]}));}catch(e){pressEl('pressStatus').textContent='PDF non disponibile.';}}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;pressEl('pressStatus').textContent='PDF non disponibile. Riprova con un periodo più breve.';});
+ service.pressionePdfMariannaTest(p.from,p.to,p.period,mode);
+}
+function pressDownload(){if(!pressFile)return;const url=URL.createObjectURL(pressFile),a=document.createElement('a');a.href=url;a.download=pressFile.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+function pressInit(){
+ pressResetForm();pressPresetApply();pressEl('pressForm').addEventListener('input',pressPreview);pressEl('pressForm').addEventListener('submit',pressSave);pressEl('pressCancel').addEventListener('click',()=>{pressResetForm();pressEl('pressSaveStatus').textContent='Correzione annullata.';});
+ pressEl('pressRefresh').addEventListener('click',pressLoad);pressEl('pressPreset').addEventListener('change',()=>{pressPresetApply();pressLoad();});['pressFrom','pressTo'].forEach(id=>pressEl(id).addEventListener('change',()=>{pressEl('pressPreset').value='custom';pressInvalidate();}));pressEl('pressFilter').addEventListener('change',pressLoad);pressEl('pressMode').addEventListener('change',()=>{pressClearPdf();pressRenderCharts();});
+ pressEl('pressPdf').addEventListener('click',pressGenerate);pressEl('pressDownload').addEventListener('click',pressDownload);
+ pressEl('pressNativeShare').addEventListener('click',async()=>{if(!pressFile)return;try{await navigator.share({files:[pressFile],title:'Diario della pressione – documento riservato'});}catch(e){pressEl('pressShareStatus').textContent='Condivisione non completata. Puoi scaricare e allegare il PDF.';}});
+ pressEl('pressWhatsApp').addEventListener('click',()=>{if(!pressFile)return;window.open('https://wa.me/?text='+encodeURIComponent('Ti invio un documento riservato in allegato.'),'_blank','noopener,noreferrer');pressEl('pressShareStatus').textContent='Allega manualmente il PDF scaricato.';});
+ pressEl('pressEmail').addEventListener('click',()=>{if(!pressFile)return;window.open('mailto:?subject='+encodeURIComponent('Documento riservato')+'&body='+encodeURIComponent('Ti invio il documento in allegato.'),'_blank','noopener,noreferrer');pressEl('pressShareStatus').textContent='Allega manualmente il PDF scaricato.';});
+ pressEl('pressCopy').addEventListener('click',async()=>{if(!pressData||!pressFile)return;const d=pressData,s='Diario pressione – TEST, dati fittizi\n'+pressFmtDate(d.from)+' – '+pressFmtDate(d.to)+'\nSessioni: '+d.rows.length+' · rilevazioni: '+d.count+'\nMedia: '+pressTriplet(d.avg)+'\nMinimi: '+pressTriplet(d.min)+'\nMassimi: '+pressTriplet(d.max)+'\n'+d.daily.map(r=>pressFmtDate(r.date)+': '+pressTriplet(r.avg)+' ('+r.count+' rilevazioni)').join('\n');try{await navigator.clipboard.writeText(s);pressEl('pressShareStatus').textContent='Riepilogo copiato. Incollalo solo in un messaggio a un destinatario autorizzato.';}catch(e){pressEl('pressShareStatus').textContent='Copia non disponibile. Scarica il PDF.';}});
+}
+
+pressInit();
 </script>
 </body></html>
