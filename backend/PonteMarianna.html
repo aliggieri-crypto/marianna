@@ -251,6 +251,7 @@ body[data-preview="phone"] .app-header-left{gap:8px;min-width:0}
 body[data-preview="phone"] .app-header h1{overflow-wrap:anywhere}
 body[data-preview="phone"] .report-card .actions button,body[data-preview="phone"] .report-card #reportActions>*{min-width:0;max-width:100%;white-space:normal}
 
+.audit-actor{color:#675358;font-size:13px;margin:6px 0;overflow-wrap:anywhere}.audit-entry{border:1px solid #e8dcd5;border-radius:12px;padding:12px;margin:10px 0;background:#fff;overflow-wrap:anywhere}.audit-entry p{margin:6px 0}.audit-entry small{color:#675358}
 </style>
 </head>
 <body data-preview="auto">
@@ -276,6 +277,7 @@ body[data-preview="phone"] .report-card .actions button,body[data-preview="phone
   <button type="button" id="tabTurni" aria-pressed="false"><span aria-hidden="true">◷</span> Prestazioni</button>
   <button type="button" id="tabPress" aria-pressed="false"><span aria-hidden="true">♡</span> Pressione arteriosa</button>
   <button type="button" id="tabMonte" aria-pressed="false"><span aria-hidden="true">◷</span> Monte ore</button>
+  <button type="button" id="tabAudit" aria-pressed="false"><span aria-hidden="true">≡</span> Registro operazioni</button>
   <button type="button" id="tabPagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
  </nav>
  <p class="sidebar-caption">Solo archivio di prova · ruolo Marianna</p>
@@ -391,6 +393,7 @@ body[data-preview="phone"] .report-card .actions button,body[data-preview="phone
 <div class="press-actions"><button type="button" class="primary" id="pressRefresh">Aggiorna storico</button><button type="button" id="pressPdf" disabled>Genera PDF</button></div><p id="pressStatus" class="press-status" role="status" aria-live="polite"></p>
 <div id="pressSummary"></div><div id="pressCharts"></div><div id="pressDaily"></div><div id="pressHistory" class="press-history"></div>
 <div id="pressShare" hidden><h3>Report PDF riservato</h3><p class="press-note">Scarica il documento e allegalo soltanto a un destinatario autorizzato. Nessun dato sanitario viene inserito nell'indirizzo di condivisione.</p><div class="press-actions"><button type="button" id="pressDownload">Scarica PDF</button><button type="button" id="pressWhatsApp">Condividi su WhatsApp</button><label class="press-notes">Destinatario email<select id="pressMailContact"><option value="">Inserisci il destinatario manualmente</option></select></label><button type="button" id="pressEmail" disabled>Invia per email</button><button type="button" id="pressCopy">Copia riepilogo</button></div><p id="pressShareStatus" class="press-status" role="status" aria-live="polite"></p></div></div></section>
+<section id="auditPanel" class="card" hidden aria-labelledby="auditTitle"><div class="card"><h2 id="auditTitle">Registro operazioni</h2><p>Autore e momento delle operazioni registrate nell'archivio di prova. Le informazioni storiche mancanti non vengono inventate.</p><div class="monte-fields"><label>Dal<input id="auditFrom" type="date"></label><label>Al<input id="auditTo" type="date"></label></div><button type="button" class="primary" id="auditRefresh">Aggiorna registro</button><p id="auditStatus" role="status"></p><div id="auditResults"></div></div></section>
 </main>
 <section id="shiftConflictPage" class="shift-conflict-page" role="dialog" aria-modal="true" aria-labelledby="shiftConflictTitle" aria-describedby="shiftConflictMessage" hidden>
  <div class="shift-conflict-content">
@@ -616,7 +619,7 @@ function renderBudgetPersonale(data){
  output.append(footer);
 }
 function changeTab(next){
- if(!['budget','spese','turni','pagamenti','monte','pressione'].includes(next))return;
+ if(!['budget','spese','turni','pagamenti','monte','pressione','audit'].includes(next))return;
  tab=next;
  paymentRequest=null;
  if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
@@ -625,7 +628,7 @@ function changeTab(next){
  $('#tabTurni').setAttribute('aria-pressed',String(tab==='turni'));
  $('#tabPagamenti').setAttribute('aria-pressed',String(tab==='pagamenti'));
  $('#tabMonte').setAttribute('aria-pressed',String(tab==='monte'));
- $('#archiveDataPanel').hidden=tab==='monte'||tab==='pressione';$('#montePanel').hidden=tab!=='monte';$('#pressPanel').hidden=tab!=='pressione';$('#tabPress').setAttribute('aria-pressed',String(tab==='pressione'));
+ $('#archiveDataPanel').hidden=tab==='monte'||tab==='pressione'||tab==='audit';$('#auditPanel').hidden=tab!=='audit';$('#tabAudit').setAttribute('aria-pressed',String(tab==='audit'));$('#montePanel').hidden=tab!=='monte';$('#pressPanel').hidden=tab!=='pressione';$('#tabPress').setAttribute('aria-pressed',String(tab==='pressione'));
  $('#personLabel').hidden=tab!=='pagamenti';
  aggiornaFiltriPagamentiMarianna();
  $('#expenseFormSection').hidden=tab!=='spese';
@@ -634,8 +637,8 @@ function changeTab(next){
  if(tab==='turni')manualShiftLoad();
  $('#budgetPanel').hidden=tab!=='budget';
  $('#heading').textContent=tab==='budget'?'Il mio budget mensile':
-  tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':tab==='monte'?'Monte ore assistenti':tab==='pressione'?'Pressione arteriosa':'Pagamenti delle assistenti';
- if(tab==='pressione'){requestSequence++;$('#refresh').disabled=false;pressLoad();}else{if(typeof pressData!=='undefined'&&pressData)pressInvalidate();if(tab==='monte'){requestSequence++;$('#refresh').disabled=false;monteLoad();}else refresh();}
+  tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':tab==='monte'?'Monte ore assistenti':tab==='pressione'?'Pressione arteriosa':tab==='audit'?'Registro operazioni':'Pagamenti delle assistenti';
+ if(tab==='audit'){requestSequence++;$('#refresh').disabled=false;if(typeof pressData!=='undefined'&&pressData)pressInvalidate();auditLoad();}else if(tab==='pressione'){requestSequence++;$('#refresh').disabled=false;pressLoad();}else{if(typeof pressData!=='undefined'&&pressData)pressInvalidate();if(tab==='monte'){requestSequence++;$('#refresh').disabled=false;monteLoad();}else refresh();}
 }
 
 function descrizioneCompensoScheda(p){
@@ -753,7 +756,7 @@ function disegnaStoricoMarianna(data){
   righeStoricoPagamenti(entries).forEach(s=>box.append(create('div',s)));
   entries.forEach(e=>{
    const line=create('div',displayDate(e.date)+' · '+e.source+' · '+eur(e.cents)+' · periodo servizi '+displayDate(e.from)+' / '+displayDate(e.to),'line');
-   if(e.breakdownValid)e.items.forEach(p=>line.append(create('div',displayDate(p.date)+' · '+p.activity+(p.mezzo?' in '+p.mezzo.toLowerCase():'')+' · '+eur(p.cents),'page-subtitle')));
+   auditActorUi_(line,'Saldato da',e.actor);if(e.breakdownValid)e.items.forEach(p=>line.append(create('div',displayDate(p.date)+' · '+p.activity+(p.mezzo?' in '+p.mezzo.toLowerCase():'')+' · '+eur(p.cents),'page-subtitle')));
    else line.append(create('div','Dettaglio prestazioni non disponibile o da riconciliare.','page-subtitle'));
    box.append(line);
   });
@@ -948,6 +951,7 @@ function refresh(){
     if(breakdown.total){const total=document.createElement('strong');total.className='shift-cost-total';total.textContent=breakdown.total;cost.append(total);}
     row.append(cost);
     if(r.note){const note=document.createElement('div');note.className='page-subtitle';note.textContent='Note: '+r.note;row.append(note);}
+    auditTraceUi_(row,r);
     if(['In attesa','Da verificare'].includes(r.status)&&
        (!r.paid||r.paid==='Non saldato')){
       const actions=document.createElement('div');actions.className='decision';
@@ -1012,7 +1016,7 @@ $('#devicePreview').addEventListener('change',function(){
 $('#tabBudget').addEventListener('click',()=>changeTab('budget'));
 $('#tabSpese').addEventListener('click',()=>changeTab('spese'));
 $('#tabTurni').addEventListener('click',()=>changeTab('turni'));
-$('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));$('#tabMonte').addEventListener('click',()=>changeTab('monte'));$('#tabPress').addEventListener('click',()=>changeTab('pressione'));
+$('#tabPagamenti').addEventListener('click',()=>changeTab('pagamenti'));$('#tabMonte').addEventListener('click',()=>changeTab('monte'));$('#tabPress').addEventListener('click',()=>changeTab('pressione'));$('#tabAudit').addEventListener('click',()=>changeTab('audit'));
 $('#person').addEventListener('change',()=>{if(tab==='pagamenti')refresh();});
 ['paymentMode','paymentFilter'].forEach(id=>$('#'+id).addEventListener('change',()=>{if(tab==='pagamenti')refresh();}));
 $('#refresh').addEventListener('click',refresh);
@@ -1476,6 +1480,22 @@ function mailConfirmOpen_(button,filename,recipient,isValid,send,status,subject,
  });
  status('Controlla i dati e premi Conferma e invia.');to.focus();
 }
+
+
+function auditActorUi_(target,label,actor){const el=document.createElement('div');el.className='audit-actor';el.textContent=label+': '+(actor&&actor.name||'Non disponibile')+(actor&&actor.at?' · '+actor.at:'');target.append(el);}
+function auditTraceUi_(target,r){const trace=r.trace||{};auditActorUi_(target,'Registrato da',trace.registration);if(r.status&&r.status!=='In attesa')auditActorUi_(target,r.status==='Approvato'?'Approvato da':r.status==='Rifiutato'?'Rifiutato da':'Verifica impostata da',trace.decision);if(r.paid==='Saldato')auditActorUi_(target,'Saldato da',trace.payment);}
+let auditSeq=0;
+function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#auditStatus'),out=$('#auditResults'),btn=$('#auditRefresh');
+ const now=new Date(),date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+ if(!from.value)from.value=date.slice(0,7)+'-01';if(!to.value)to.value=date;
+ const seq=++auditSeq;out.replaceChildren();status.textContent='Caricamento…';btn.disabled=true;
+ google.script.run.withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida.';return;}
+ const labels={REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo Poste'};
+ r.entries.forEach(e=>{const card=document.createElement('article');card.className='audit-entry';const title=document.createElement('strong');title.textContent=labels[e.operation]||String(e.operation||'').replace(/_TEST$/,'').replace(/_/g,' ').toLowerCase();card.append(title);auditActorUi_(card,'Autore',{name:e.name,at:e.at});const detail=document.createElement('p');detail.textContent=e.detail||'';card.append(detail);const id=document.createElement('small');id.textContent=e.id?'Riferimento: '+e.id:'';card.append(id);out.append(card);});
+ status.textContent=r.total===0?'Nessuna operazione nel periodo.':'Mostrate '+r.entries.length+' di '+r.total+' operazioni. '+(r.total>r.entries.length?'Riduci il periodo per vedere le altre.':'');
+ }).withFailureHandler(()=>{if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditMariannaTest(from.value,to.value);
+}
+$('#auditRefresh').addEventListener('click',auditLoad);
 
 </script>
 </body></html>
