@@ -374,3 +374,35 @@ function chiamaMonteOreMariannaPonteTest_(data){
 }
 
 function monteOreMariannaTest(person,from,to){return chiamaMonteOreMariannaPonteTest_({person,from,to});}
+
+function chiamaPressioneMariannaPonteTest_(action,data){
+  const email=verificaIdentitaPonte_();
+  if(!['pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest'].includes(action))throw Error('Operazione non consentita.');
+  const props=PropertiesService.getScriptProperties();
+  const url=String(props.getProperty('BRIDGE_URL')||'').trim();
+  const key=String(props.getProperty('BRIDGE_SECRET')||'');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
+     key.length<64)throw new Error('Servizio privato non configurato.');
+  const timestamp=Date.now(),nonce=Utilities.getUuid();
+  const signed=String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+  const signature=Utilities.computeHmacSha256Signature(signed,key).map(function(x){
+    return ('0'+(x&255).toString(16)).slice(-2);
+  }).join('');
+  const response=UrlFetchApp.fetch(url,{
+    method:'post',contentType:'application/json',muteHttpExceptions:true,
+    payload:JSON.stringify({version:1,email:email,action:action,data:data,
+      timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
+  });
+  if(response.getResponseCode()!==200)
+    throw new Error('Diario pressione non disponibile. Riprova.');
+  let obj;
+  try{obj=JSON.parse(response.getContentText());}
+  catch(e){throw new Error('Diario pressione non disponibile. Riprova.');}
+  if(!obj||obj.ok!==true||obj.test!==true||!obj.data)
+    throw new Error('Diario pressione non disponibile. Riprova.');
+  return obj.data;
+}
+
+function pressioneLeggiMariannaTest(from,to,period){return chiamaPressioneMariannaPonteTest_('pressioneLeggiTest',{from,to,period});}
+function pressioneSalvaMariannaTest(p){return chiamaPressioneMariannaPonteTest_('pressioneSalvaTest',p);}
+function pressionePdfMariannaTest(from,to,period,mode){return chiamaPressioneMariannaPonteTest_('pressionePdfTest',{from,to,period,mode});}
