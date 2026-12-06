@@ -397,7 +397,7 @@ $('staffPdfEmail').addEventListener('click',()=>{
  const d=staffPdfData,recipient=d.recipient.email,seq=sequence,ticket=d.mailTicket,access=token;
  mailConfirmOpen_($('staffPdfEmail'),d.filename,recipient,()=>staffPdfValid()&&sequence===seq&&staffPdfData===d&&d.mailTicket===ticket&&token===access,()=>{
  $('staffPdfEmail').disabled=true;staffPdfStatus('Invio email in corso…');
- google.script.run.withSuccessHandler(r=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;staffPdfStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(e=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;if(!secureFailure(e))staffPdfStatus('Invio non confermato. Controlla la posta e chiedi all’amministratore prima di riprovare.');}).inviaReportPersonaleTest(access,recipient,d.filename,d.base64,ticket);
+ google.script.run.withSuccessHandler(r=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;staffPdfStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(e=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;if(!secureFailure(e))staffPdfStatus('Invio non confermato. Controlla la posta e chiedi all’amministratore prima di riprovare.');}).inviaReportPersonaleTest(access,recipient,d.filename,d.base64,ticket,true);
  },staffPdfStatus);
 });
 
