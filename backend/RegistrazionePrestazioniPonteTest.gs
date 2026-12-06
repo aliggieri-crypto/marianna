@@ -72,9 +72,9 @@ function registraPrestazioneMariannaPonteTest_(p,email){
 function registraPrestazioneManualePonteTest_(p,email,role){
   if(!['amministratore','marianna'].includes(role))throw new Error('Ruolo non autorizzato.');
   const source=role==='amministratore'?'Admin manuale TEST':'Marianna manuale TEST';
-  const expected=String(PropertiesService.getScriptProperties().getProperty(
-    role==='amministratore'?'ADMIN_EMAIL':'PORTAL_USER_EMAIL')||'').trim().toLowerCase();
-  if(!expected||String(email||'').trim().toLowerCase()!==expected)throw new Error('Accesso non autorizzato.');
+  const props=PropertiesService.getScriptProperties(),identity=String(email||'').trim().toLowerCase();
+  const expected=String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();
+  if(!(role==='amministratore'?adminEmailConsentitaMulti_(props,identity):expected&&identity===expected))throw new Error('Accesso non autorizzato.');
   const v=validaRegistrazionePrestazioneAdminPonteTest_(p);
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
@@ -168,8 +168,7 @@ function calcolaCompensoPrestazionePonteTest_(row,minutes,rate){
 
 /** Configurazione riservata al solo amministratore, applicata ai nuovi accompagnamenti. */
 function impostaForfaitAccompagnamentoPonteTest_(p,email){
-  const expected=String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
-  if(!expected||String(email||'').trim().toLowerCase()!==expected)throw new Error('Accesso non autorizzato.');
+  if(!adminEmailConsentitaMulti_(PropertiesService.getScriptProperties(),String(email||'').trim().toLowerCase()))throw new Error('Accesso non autorizzato.');
   if(!p||Object.keys(p).sort().join(',')!=='cents,person'||!['sara','sonia'].includes(p.person)||
     !Number.isSafeInteger(p.cents)||p.cents<=0||p.cents>100000)throw new Error('Forfait non valido.');
   const lock=LockService.getScriptLock();
