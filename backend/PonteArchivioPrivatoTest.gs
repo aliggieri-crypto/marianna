@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest']
 });
 
 function doGet(){
@@ -44,6 +44,8 @@ function doPost(e){
       response=opzioniRegistrazionePrestazioneAdminPonteTest_();
     else if(req.action==='registraPrestazioneTest')
       response=registraPrestazioneMariannaPonteTest_(p,req.email);
+    else if(req.action==='adminImpostaForfaitTest')
+      response=impostaForfaitAccompagnamentoPonteTest_(p,req.email);
     else throw new Error('Operazione non disponibile.');
     return rispostaPonte_({ok:true,data:response,test:true});
   }catch(err){
@@ -317,7 +319,6 @@ function anteprimaPagamentoPonteTest_(p){
   if(pRows.length!==1||String(pRows[0][4]||'').toLowerCase()!=='sì')
     throw new Error('Persona non configurata o non attiva.');
   const rate=denaroPonte_(pRows[0][3]);
-  if(rate<=0)throw new Error('Tariffa oraria non valida.');
   const referenced=new Set(details.getLastRow()>1?
     details.getRange(2,2,details.getLastRow()-1,1).getValues()
       .map(function(r){return String(r[0]||'').trim();}):[]);
@@ -359,16 +360,16 @@ function anteprimaPagamentoPonteTest_(p){
       excluded.push({id:id,date:date,reason:'Orari non validi'});
       return;
     }
-    let extra=0;
-    try{extra=denaroPonte_(r[10])+denaroPonte_(r[11]);}
-    catch(e){excluded.push({id:id,date:date,reason:'Rimborsi non validi'});return;}
-    const amount=Math.round((b-a)*rate/60)+extra;
+    let calculation;
+    try{calculation=calcolaCompensoPrestazionePonteTest_(r,b-a,rate);}
+    catch(e){excluded.push({id:id,date:date,reason:'Compenso da verificare: '+String(e.message||e)});return;}
+    const amount=calculation.totalCents;
     if(amount<=0||amount>100000000){
       excluded.push({id:id,date:date,reason:'Importo non valido'});
       return;
     }
     items.push({id:id,date:date,start:start,end:end,
-      minutes:b-a,cents:amount});
+      minutes:b-a,cents:amount,activity:String(r[8]),mezzo:String(r[9]||''),workCents:calculation.workCents,forfaitCents:calculation.forfaitCents,refundCents:calculation.refundCents});
     cents+=amount;minutes+=b-a;
   });
   const ids=items.map(function(x){return x.id;});
