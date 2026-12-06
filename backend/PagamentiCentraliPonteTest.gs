@@ -131,7 +131,7 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
       person:person,from:period.from,to:period.to
     });
     if(preview.excluded.some(function(x){
-      return x.reason==='Stato pagamento da verificare';}))
+      return x.reason==='Stato pagamento da verificare'||x.reason.indexOf('Compenso da verificare:')===0;}))
       throw new Error('Stato contabile anomalo: richiede verifica.');
     if(preview.items.length!==p.ids.length||
        preview.items.some(function(item){return p.ids.indexOf(item.id)<0;})||
@@ -183,7 +183,8 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
       const rate=preview.rateCents;
       if(startTime===null||endTime===null||endTime<=startTime)
         throw new Error('Orario incongruente: riconciliazione necessaria.');
-      const workCents=Math.round((endTime-startTime)*rate/60);
+      const workCents=item.workCents;
+      if(!Number.isSafeInteger(workCents)||workCents<0)throw new Error('Compenso orario non valido.');
       prest.getRange(row,13,1,2).setValues([[workCents/100,payCents/100]]);
       prest.getRange(row,21,1,2).setValues([[requestId,'Saldato']]);
     });
