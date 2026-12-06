@@ -519,3 +519,46 @@ function storicoPagamentiPonteTest_(p){
  if(entries.length>500)throw Error('Troppi pagamenti: riduci il periodo.');
  return {test:true,person:p.person,source:p.source,from:period.from,to:period.to,entries,totalCents:entries.reduce((a,x)=>a+x.cents,0)};
 }
+
+
+/** Diagnostica manuale dall'editor del ponte TEST. Non modifica il foglio e non stampa credenziali. */
+function diagnosticaMonteOreTest(){
+  const props=PropertiesService.getScriptProperties();
+  const email=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
+  const caller=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
+  if(!email||caller!==email)throw new Error('Eseguire la diagnostica dall’editor come amministratore.');
+  const result={versioneDiagnostica:'MONTE-1',letturaPresente:typeof leggiMonteOrePonteTest_==='function',
+    scritturaPresente:typeof impostaMonteOrePonteTest_==='function',
+    azioneLetturaPresente:PONTE_PRIVATO_TEST.actions.includes('adminMonteOreTest'),
+    azioneScritturaPresente:PONTE_PRIVATO_TEST.actions.includes('adminImpostaMonteOreTest')};
+  function erroreSicuro(e){
+    return String(e&&e.message||e||'Errore sconosciuto')
+      .replace(/https?:\/\/[^\s]+/gi,'[URL]')
+      .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,'[email]')
+      .replace(/[A-Za-z0-9_-]{30,}/g,'[omesso]').slice(0,350);
+  }
+  try{
+    const book=archivioPonte_();
+    result.archivioTest='OK';
+    result.schedaMonteOrePresente=!!book.getSheetByName('Monte ore assistenti');
+  }catch(e){result.archivioTest=erroreSicuro(e);}
+  const data={person:'all',from:'2026-10-01',to:'2026-12-30'};
+  if(result.letturaPresente){
+    try{
+      const r=leggiMonteOrePonteTest_(data);
+      result.letturaDiretta=r&&r.test===true&&Array.isArray(r.people)&&r.people.length===2?'OK':'Risposta inattesa';
+    }catch(e){result.letturaDiretta=erroreSicuro(e);}
+  }
+  try{
+    const secret=String(props.getProperty('BRIDGE_SECRET')||'');
+    if(secret.length<64)throw new Error('Configurazione firma non valida');
+    const action='adminMonteOreTest',timestamp=Date.now(),nonce=Utilities.getUuid();
+    const signed=String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+    const signature=Utilities.computeHmacSha256Signature(signed,secret).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
+    const req={version:1,email,action,data,timestamp,nonce,signature};
+    const r=JSON.parse(doPost({postData:{contents:JSON.stringify(req)}}).getContent());
+    result.richiestaFirmataLocale=r.ok===true&&r.test===true?'OK':'Rifiutata (vedere eventuale errore precedente nel log)';
+  }catch(e){result.richiestaFirmataLocale=erroreSicuro(e);}
+  console.log(JSON.stringify(result,null,2));
+  return result;
+}
