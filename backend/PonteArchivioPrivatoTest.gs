@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest']
 });
 
 function doGet(){
@@ -26,6 +26,7 @@ function doPost(e){
     else if(req.action==='turniDaVerificare')response=leggiTurniPonte_(p);
     else if(req.action==='decidiTurnoTest')response=decidiTurnoPonteTest_(p,req.email);
     else if(req.action==='anteprimaPagamentoTest')response=anteprimaPagamentoPonteTest_(p);
+    else if(req.action==='storicoPagamentiTest'||req.action==='adminStoricoPagamentiTest')response=storicoPagamentiPonteTest_(p);
     else if(req.action==='confermaPagamentoTest')response=confermaPagamentoCentralePonteTest_(p,req.email,'marianna');
     else if(req.action==='adminConfermaPagamentoTest')response=confermaPagamentoCentralePonteTest_(p,req.email,'amministratore');
     else if(req.action==='adminAggiornaStatoTest')response=aggiornaStatoAdminCentralePonteTest_(p,req.email);
@@ -465,4 +466,54 @@ function dettaglioSchedaPrestazione_(row,start,end,rate){
   out.breakdownValid=true;
  }catch(e){}
  return out;
+}
+
+
+/** Storico di sola lettura: periodo riferito alla data effettiva del pagamento. */
+function storicoPagamentiPonteTest_(p){
+ if(!p||Object.keys(p).sort().join(',')!=='from,person,source,to'||!['all','sara','sonia'].includes(p.person)||!['all','Poste','Contanti','unknown'].includes(p.source))throw Error('Filtri non validi.');
+ const period=controlloDatePonte_(p),book=archivioPonte_();
+ function read(name,headers){
+  const sh=book.getSheetByName(name);if(!sh)throw Error('Scheda assente: '+name);
+  const h=sh.getRange(1,1,1,headers.length).getDisplayValues()[0];
+  if(headers.some((v,i)=>v!==null&&h[i]!==v))throw Error('Schema non valido: '+name);
+  return sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,headers.length).getValues():[];
+ }
+ const pay=read('Pagamenti',['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al','Ore saldate','Totale liquidato (€)',null,null,'Note','Fonte pagamento']);
+ const detail=read('Dettaglio saldi',['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione']);
+ const shifts=read('Prestazioni',['ID prestazione',null,'Data servizio','ID persona',null,'Ora inizio','Ora fine',null,'Attività','Mezzo','Costo biglietti (€)','Forfait (€)','Compenso ore (€)','Totale (€)',null,null,null,null,null,null,'ID saldo','Stato pagamento']);
+ const byId=new Map(),byPay=new Map(),usage=new Map();
+ shifts.forEach(r=>{const id=String(r[0]);byId.set(id,byId.has(id)?null:r);});
+ detail.forEach(r=>{const id=String(r[0]),sid=String(r[1]);if(!byPay.has(id))byPay.set(id,[]);byPay.get(id).push(r);usage.set(sid,(usage.get(sid)||0)+1);});
+ const seen=new Set(),entries=[];
+ pay.forEach(r=>{
+  if(String(r[9]).trim()!=='CONFERMATO_TEST')return;
+  const id=String(r[0]||'').trim(),date=dataPonte_(r[1]),person=String(r[2]||'').trim().toLowerCase();
+  if(!['sara','sonia'].includes(person)||p.person!=='all'&&p.person!==person||date<period.from||date>period.to)return;
+  if(!id||seen.has(id))throw Error('Identificativo pagamento duplicato o mancante.');seen.add(id);
+  const source=['Poste','Contanti'].includes(String(r[10]).trim())?String(r[10]).trim():'Non specificato';
+  if(p.source!=='all'&&(p.source==='unknown'?source!=='Non specificato':source!==p.source))return;
+  if(r[6]===''||r[6]==null)throw Error('Importo storico mancante.');
+  const cents=denaroPonte_(r[6]);
+  const ds=byPay.get(id)||[],items=[];
+  let breakdownValid=ds.length>0;
+  try{
+   ds.forEach(d=>{
+    const sid=String(d[1]),s=byId.get(sid);
+    if(!s||usage.get(sid)!==1||String(s[20])!==id||String(s[21])!=='Saldato'||String(s[3]).trim().toLowerCase()!==person||s[12]===''||s[13]==='')throw Error('Dettaglio storico incompleto.');
+    const w=denaroPonte_(s[12]),f=denaroPonte_(s[11]),refund=denaroPonte_(s[10]),total=denaroPonte_(d[2]);
+    if(w+f+refund!==total||denaroPonte_(s[13])!==total)throw Error('Dettaglio storico incoerente.');
+    const time=v=>v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'').trim();
+    const mins=v=>{const m=/^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(v);return m?+m[1]*60+ +m[2]:null;};
+    const start=time(s[5]),end=time(s[6]),a=mins(start),b=mins(end);
+    if(a===null||b===null||b<=a)throw Error('Orari storici incompleti.');
+    items.push({id:sid,date:dataPonte_(s[2]),activity:String(s[8]),mezzo:String(s[9]||''),start,end,minutes:b-a,workCents:w,forfaitCents:f,refundCents:refund,cents:total});
+   });
+   if(items.reduce((a,x)=>a+x.cents,0)!==cents)throw Error('Totale storico non riconciliato.');
+  }catch(e){breakdownValid=false;}
+  entries.push({id,date,person,name:person==='sara'?'Sara':'Sonia',source,from:dataPonte_(r[3]),to:dataPonte_(r[4]),cents,breakdownValid,items:breakdownValid?items:[]});
+ });
+ entries.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+ if(entries.length>500)throw Error('Troppi pagamenti: riduci il periodo.');
+ return {test:true,person:p.person,source:p.source,from:period.from,to:period.to,entries,totalCents:entries.reduce((a,x)=>a+x.cents,0)};
 }
