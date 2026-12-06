@@ -175,6 +175,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 
   
 .report-card{margin:16px 0}.report-card h2{margin-top:0}#reportActions[hidden]{display:none!important}.report-card .actions button{min-width:145px}
+.shift-cost{margin:12px 0;padding:12px 14px;border:1px solid #e8dfd9;background:#fcfaf5;border-radius:12px;line-height:1.55;font-size:15px;color:#322a2b}
+.shift-cost-total{display:block;border-top:1px solid #e8dfd9;margin-top:8px;padding-top:8px;font-size:18px;color:#54121e}
 </style>
 </head>
 <body>
@@ -427,6 +429,32 @@ function node(tag,cls,value){
  if(value!==undefined)e.textContent=escapeSafe(value);return e;
 }
 function setStatus(message,error=false){$('#status').textContent=message;$('#status').classList.toggle('error',error)}
+
+function descrizioneCompensoScheda(p){
+ const d=p.compensation;
+ const accomp=p.activity==='Accompagnamento';
+ const validMoney=v=>Number.isSafeInteger(v)&&v>=0;
+ const lines=[];
+ if(d&&Number.isSafeInteger(d.durationMinutes)&&d.durationMinutes>0){
+  const m=d.durationMinutes;
+  lines.push((accomp?'Durata informativa: ':'Durata retribuita: ')+Math.floor(m/60)+' h '+(m%60)+' min');
+ }
+ if(!d||d.breakdownValid!==true||![d.workCents,d.forfaitCents,d.refundCents,d.totalCents].every(validMoney)||d.workCents+d.forfaitCents+d.refundCents!==d.totalCents){
+  return {valid:false,lines:lines.concat('Compenso da verificare: dettaglio non disponibile.'),total:null};
+ }
+ if(accomp){
+  lines.push('Forfait: '+eur(d.forfaitCents));
+  lines.push((d.mezzo==='Automobile'?'Rimborso benzina: ':d.mezzo==='Autobus'||d.mezzo==='Treno'?'Rimborso biglietti: ':'Rimborso trasporto: ')+eur(d.refundCents));
+  if(d.workCents>0)lines.push('Compenso orario storico: '+eur(d.workCents));
+ }else{
+  if(validMoney(d.rateCents))lines.push('Tariffa oraria: '+eur(d.rateCents)+'/ora');
+  lines.push('Compenso ore: '+eur(d.workCents));
+  if(d.refundCents>0)lines.push('Rimborso: '+eur(d.refundCents));
+  if(d.forfaitCents>0)lines.push('Forfait storico: '+eur(d.forfaitCents));
+ }
+ return {valid:true,lines:lines,total:(d.paid?'Totale saldato: ':p.status==='Approvato'?'Totale approvato (non saldato): ':p.status==='Rifiutato'?'Importo della prestazione rifiutata: ':'Totale da approvare: ')+eur(d.totalCents)};
+}
+
 function render(){
  const filter=$('#filter').value,list=$('#items');list.replaceChildren();
  const filtered=rows.filter(x=>filter==='all'||x.status===filter);
@@ -436,14 +464,18 @@ function render(){
  const top=node('div','top'),name=node('div','person',p.person);
  const pill=node('span','pill '+(statuses[p.status]||''),p.status);
  top.append(name,pill);
- const details=node('div','meta',p.date+' · '+p.start+'–'+p.end+' · '+p.hours+' ore · '+p.activity);
+ const details=node('div','meta',p.date+' · '+p.start+'–'+p.end+' · '+p.activity+(p.compensation&&p.compensation.mezzo?' in '+p.compensation.mezzo.toLowerCase():''));
  card.append(top,details);
+ const breakdown=descrizioneCompensoScheda(p),cost=node('div','shift-cost');
+ breakdown.lines.forEach(s=>cost.append(node('div','',s)));
+ if(breakdown.total)cost.append(node('strong','shift-cost-total',breakdown.total));
+ card.append(cost);
  if(p.note)card.append(node('div','meta','Note: '+p.note));
  if(p.paid==='Saldato')card.append(node('div','meta','Prestazione saldata: modifica bloccata'));
  const buttons=node('div','actions');
  [['Approvato','Approva','approve'],['Da verificare','Da verificare','verify'],['Rifiutato','Rifiuta','reject']].forEach(([value,label,cls])=>{
   const b=node('button',cls,label);b.type='button';
-  b.disabled=busy||p.status===value||p.paid==='Saldato';
+  b.disabled=busy||p.status===value||p.paid==='Saldato'||(value==='Approvato'&&!breakdown.valid);
   b.onclick=()=>changeState(p,value);buttons.append(b);
  });
  card.append(buttons);list.append(card);
@@ -458,7 +490,9 @@ function load(){
 }
 function changeState(p,next){
  if(busy)return;
- if(!confirm('Confermi lo stato «'+next+'» per '+p.person+' del '+p.date+'?'))return;
+ const detail=descrizioneCompensoScheda(p);
+ if(next==='Approvato'&&!detail.valid)return;
+ if(!confirm('Confermi lo stato «'+next+'» per '+p.person+' del '+p.date+'?'+(next==='Approvato'?'\n'+detail.total:'')))return;
  setBusy(true);setStatus('Salvataggio in corso…');
  google.script.run.withSuccessHandler(function(){load();})
  .withFailureHandler(function(err){setBusy(false);setStatus('Operazione non riuscita: '+(err.message||err),true)})
