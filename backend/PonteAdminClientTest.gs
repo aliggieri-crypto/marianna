@@ -7,7 +7,7 @@
  */
 function chiamaPonteAdminTest_(action,data){
   const who=checkAdmin_();
-  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest'].includes(action))
+  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest','adminStoricoPagamentiTest'].includes(action))
     throw new Error('Operazione non consentita.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('ADMIN_BRIDGE_URL')||'').trim();
@@ -209,3 +209,5 @@ function impostaForfaitAdminTest(person,cents){
   if(!r||r.test!==true||r.person!==person||r.forfaitCents!==cents)throw new Error('Modifica non confermata.');
   return r;
 }
+
+function storicoPagamentiAdminTest(person,from,to,source){checkAdmin_();return chiamaPonteAdminTest_('adminStoricoPagamentiTest',{person:String(person),from:String(from),to:String(to),source:String(source)});}
