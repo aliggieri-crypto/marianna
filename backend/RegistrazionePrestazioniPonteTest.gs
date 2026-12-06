@@ -4,12 +4,16 @@
  * Lo stato iniziale resta In attesa, il saldo Non saldato.
  */
 function validaRegistrazionePrestazioneAdminPonteTest_(p){
-  if(!p||Object.keys(p).sort().join(',')!=='activity,date,end,id,notes,person,start,ticketCents,withForfait')
+  // I vecchi moduli restano compatibili per i servizi orari, non per gli accompagnamenti.
+  if(!p||!['activity,date,end,id,notes,person,start,ticketCents,withForfait',
+    'activity,date,end,id,mezzo,notes,person,start,ticketCents,withForfait'].includes(Object.keys(p).sort().join(',')))
     throw new Error('Parametri registrazione non validi.');
   const id=String(p.id||''),person=String(p.person||''),date=String(p.date||''),
     start=String(p.start||''),end=String(p.end||''),activity=String(p.activity||''),
     notes=String(p.notes||'').trim();
   const ticket=p.ticketCents,withForfait=p.withForfait;
+  const mezzo=Object.prototype.hasOwnProperty.call(p,'mezzo')?String(p.mezzo||''):'';
+  const accompagnamento=activity==='Accompagnamento';
   const minutes=function(s){const m=/^([01]\d|2[0-3]):([0-5]\d)$/.exec(s);return m?+m[1]*60+ +m[2]:null;};
   const a=minutes(start),b=minutes(end);
   controlloDatePonte_({from:date,to:date});
@@ -17,10 +21,12 @@ function validaRegistrazionePrestazioneAdminPonteTest_(p){
     !['sara','sonia'].includes(person)||+date.slice(0,4)<2020||+date.slice(0,4)>2100||
     a===null||b===null||b<=a||!['Pulizie','Assistenza','Accompagnamento','Altro'].includes(activity)||
     notes.length>160||!Number.isSafeInteger(ticket)||ticket<0||ticket>100000||
-    typeof withForfait!=='boolean'||(withForfait&&activity!=='Accompagnamento'))
-    throw new Error('Controlla assistente, data, orari, attività e rimborsi.');
+    typeof withForfait!=='boolean'||
+    (accompagnamento?(!['Treno','Automobile','Autobus'].includes(mezzo)||!withForfait):
+      (!!mezzo||withForfait||ticket!==0)))
+    throw new Error('Controlla assistente, data, orari, attività e rimborsi. Per l’accompagnamento servono mezzo e forfait configurato.');
   return {id:id,person:person,date:date,start:start,end:end,activity:activity,
-    notes:notes,ticketCents:ticket,withForfait:withForfait,minutes:b-a};
+    notes:notes,mezzo:mezzo,ticketCents:ticket,withForfait:withForfait,minutes:b-a};
 }
 function schedeRegistrazioneAdminPonteTest_(){
   const book=archivioPonte_();
@@ -77,8 +83,10 @@ function registraPrestazioneManualePonteTest_(p,email,role){
     const people=leggiPersoneRegistrazioneAdminPonteTest_(sheets.people);
     const person=people.find(function(x){return x.id===v.person;});
     if(!person)throw new Error('Assistente non attiva.');
-    if(v.withForfait&&person.forfaitCents<=0)throw new Error('Forfait non configurato.');
-    const extra=v.withForfait?person.forfaitCents:0;
+    // Congela il forfait vigente al momento della registrazione.
+    if(v.activity==='Accompagnamento'&&person.forfaitCents<=0)
+      return {test:true,conflict:true,message:'Forfait di accompagnamento non configurato per questa assistente. Nessuna registrazione.'};
+    const extra=v.activity==='Accompagnamento'?person.forfaitCents:0;
     const n=sh.getLastRow(),rows=n>1?sh.getRange(2,1,n-1,22).getValues():[];
     const clock=function(x){
       if(x instanceof Date)return Utilities.formatDate(x,'Europe/Rome','HH:mm');
@@ -98,7 +106,8 @@ function registraPrestazioneManualePonteTest_(p,email,role){
       const r=same[0];
       if(same.length!==1||String(r[16])!==source||
         String(r[3])!==v.person||dataPonte_(r[2])!==v.date||clock(r[5])!==v.start||clock(r[6])!==v.end||
-        String(r[8])!==v.activity||denaroPonte_(r[10])!==v.ticketCents||denaroPonte_(r[11])!==extra||
+        String(r[8])!==v.activity||String(r[9]||'')!==v.mezzo||denaroPonte_(r[10])!==v.ticketCents||
+        (v.activity==='Accompagnamento'?denaroPonte_(r[11])<=0:denaroPonte_(r[11])!==0)||
         ![v.notes,safe].includes(String(r[19]||''))||previousAudit.length>1||
         previousAudit.some(function(a){return String(a[2]).trim().toLowerCase()!==expected||String(a[3])!==role;}))
         throw new Error('Identificativo già utilizzato: verificare archivio.');
@@ -113,7 +122,7 @@ function registraPrestazioneManualePonteTest_(p,email,role){
     });
     if(overlaps)return {test:true,conflict:true,message:'Esiste già una prestazione della stessa assistente in questo intervallo, oppure un orario da verificare. Nessuna nuova registrazione.'};
     const fields=[v.id,new Date(),v.date,v.person,person.name,v.start,v.end,
-      Math.round(v.minutes/60*100)/100,v.activity,'',v.ticketCents/100,extra/100,
+      Math.round(v.minutes/60*100)/100,v.activity,v.mezzo,v.ticketCents/100,extra/100,
       '','','In attesa','',source,'','',safe,'','Non saldato'];
     sh.appendRow(fields);
     SpreadsheetApp.flush();
@@ -133,4 +142,26 @@ function diagnosticaRegistrazionePrestazioniAdminTest(){
   catch(e){rejected=true;}
   if(!rejected)throw new Error('Orari errati non rifiutati.');
   console.log('TEST OK: archivio, assistenti e validazione registrazione manuale verificati. Nessun dato modificato.');
+}
+
+/** Calcolo unico delle prestazioni non saldate: importi in centesimi.
+ * Il forfait è compenso, non rimborso; le ore di accompagnamento sono solo informative.
+ * Gli accompagnamenti storici incompleti non vengono liquidati automaticamente.
+ */
+function calcolaCompensoPrestazionePonteTest_(row,minutes,rate){
+  if(!Number.isSafeInteger(minutes)||minutes<=0)throw new Error('Durata non valida.');
+  const activity=String(row[8]||'').trim();
+  const refund=denaroPonte_(row[10]),forfait=denaroPonte_(row[11]);
+  let work=0;
+  if(activity==='Accompagnamento'){
+    if(!['Treno','Automobile','Autobus'].includes(String(row[9]||'').trim())||forfait<=0)
+      throw new Error('Accompagnamento: mezzo o forfait da verificare.');
+  }else{
+    if(!['Pulizie','Assistenza','Altro'].includes(activity)||!Number.isSafeInteger(rate)||rate<=0||forfait!==0)
+      throw new Error('Servizio orario: tariffa o forfait da verificare.');
+    work=Math.round(minutes*rate/60);
+  }
+  const total=work+forfait+refund;
+  if(!Number.isSafeInteger(total)||total<=0||total>100000000)throw new Error('Importo non valido.');
+  return {workCents:work,forfaitCents:forfait,refundCents:refund,totalCents:total};
 }
