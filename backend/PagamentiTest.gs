@@ -106,15 +106,17 @@ function calcolaSaldoTest_(personId, from, to, expectedIds) {
     }
     const begin = clock_(row[5]), end = clock_(row[6]);
     const startMin = minutesSaldoTest_(begin), endMin = minutesSaldoTest_(end);
-    if (!rateConfirmed || startMin === null || endMin === null || endMin <= startMin) {
-      blocked.push({ id: id, date: day, reason: !rateConfirmed ? 'Tariffa non confermata' : 'Orari non validi' }); return;
+    if (startMin === null || endMin === null || endMin <= startMin) {
+      blocked.push({ id: id, date: day, reason: 'Orari non validi' }); return;
     }
     const minutes = endMin - startMin;
-    const workCents = Math.round(minutes * rate / 60);
+    const accompaniment=String(row[8]||'').trim()==='Accompagnamento';
+    const workCents = accompaniment?0:rateConfirmed?Math.round(minutes * rate / 60):null;
     const ticketCents = centsSaldoTest_(row[10], true);
     const forfaitCents = centsSaldoTest_(row[11], true);
-    if (ticketCents === null || forfaitCents === null) {
-      blocked.push({ id: id, date: day, reason: 'Rimborsi non validi' }); return;
+    if (workCents===null||ticketCents===null||forfaitCents===null||
+       (accompaniment?(!['Treno','Automobile','Autobus'].includes(String(row[9]||'').trim())||forfaitCents<=0||row[10]===''||row[10]===null||row[10]===undefined):forfaitCents!==0)) {
+      blocked.push({ id: id, date: day, reason: 'Compenso, mezzo o rimborsi da verificare' }); return;
     }
     const cents = workCents + ticketCents + forfaitCents;
     if (!Number.isSafeInteger(cents) || cents <= 0 || cents > SALDI_TEST.centsLimit) {
@@ -122,7 +124,7 @@ function calcolaSaldoTest_(personId, from, to, expectedIds) {
     }
     items.push({ id: id, row: idx + 2, date: day,
       person: name, start: begin, end: end, minutes: minutes,
-      workCents: workCents, extrasCents: ticketCents + forfaitCents, cents: cents
+      workCents: workCents, extrasCents: ticketCents + forfaitCents, forfaitCents:forfaitCents, refundCents:ticketCents, activity:String(row[8]||''),mezzo:String(row[9]||''), cents: cents
     });
   });
   // Non permettere di confermare il pagamento se ci sono voci da chiarire.
