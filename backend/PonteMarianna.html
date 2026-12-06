@@ -137,6 +137,8 @@ body.shift-conflict-open{overflow:hidden}
 .shift-conflict-content p{font-size:clamp(17px,2.4vw,21px);line-height:1.55;margin:0 0 20px}
 .shift-conflict-content button{width:100%;min-height:56px;padding:13px 20px;background:var(--roma);color:white;border:1px solid var(--roma);font-size:19px}
 @media(max-height:500px){.shift-conflict-page{align-items:flex-start}}
+.shift-cost{margin:12px 0;padding:12px 14px;border:1px solid #e8dfd9;background:#fcfaf5;border-radius:12px;line-height:1.55;font-size:15px;color:#322a2b}
+.shift-cost-total{display:block;border-top:1px solid #e8dfd9;margin-top:8px;padding-top:8px;font-size:18px;color:#54121e}
 </style>
 </head>
 <body data-preview="auto">
@@ -471,6 +473,32 @@ function changeTab(next){
   tab==='spese'?'Spese registrate':tab==='turni'?'Turni di Sara e Sonia':'Pagamenti delle assistenti';
  refresh();
 }
+
+function descrizioneCompensoScheda(p){
+ const d=p.compensation;
+ const accomp=p.activity==='Accompagnamento';
+ const validMoney=v=>Number.isSafeInteger(v)&&v>=0;
+ const lines=[];
+ if(d&&Number.isSafeInteger(d.durationMinutes)&&d.durationMinutes>0){
+  const m=d.durationMinutes;
+  lines.push((accomp?'Durata informativa: ':'Durata retribuita: ')+Math.floor(m/60)+' h '+(m%60)+' min');
+ }
+ if(!d||d.breakdownValid!==true||![d.workCents,d.forfaitCents,d.refundCents,d.totalCents].every(validMoney)||d.workCents+d.forfaitCents+d.refundCents!==d.totalCents){
+  return {valid:false,lines:lines.concat('Compenso da verificare: dettaglio non disponibile.'),total:null};
+ }
+ if(accomp){
+  lines.push('Forfait: '+eur(d.forfaitCents));
+  lines.push((d.mezzo==='Automobile'?'Rimborso benzina: ':d.mezzo==='Autobus'||d.mezzo==='Treno'?'Rimborso biglietti: ':'Rimborso trasporto: ')+eur(d.refundCents));
+  if(d.workCents>0)lines.push('Compenso orario storico: '+eur(d.workCents));
+ }else{
+  if(validMoney(d.rateCents))lines.push('Tariffa oraria: '+eur(d.rateCents)+'/ora');
+  lines.push('Compenso ore: '+eur(d.workCents));
+  if(d.refundCents>0)lines.push('Rimborso: '+eur(d.refundCents));
+  if(d.forfaitCents>0)lines.push('Forfait storico: '+eur(d.forfaitCents));
+ }
+ return {valid:true,lines:lines,total:(d.paid?'Totale saldato: ':p.status==='Approvato'?'Totale approvato (non saldato): ':p.status==='Rifiutato'?'Importo della prestazione rifiutata: ':'Totale da approvare: ')+eur(d.totalCents)};
+}
+
 function refresh(){
  const currentRequest=++requestSequence;
  const requestedTab=tab;
@@ -608,8 +636,13 @@ function refresh(){
     title.textContent=displayDate(r.date)+' · '+r.person+' · '+r.start+'–'+r.end;
     row.append(title);
     const info=document.createElement('span');
-    info.textContent=r.activity+' · '+r.status+(r.paid==='Saldato'?' · Saldato':'');
+    info.textContent=r.activity+(r.compensation&&r.compensation.mezzo?' in '+r.compensation.mezzo.toLowerCase():'')+' · '+r.status+(r.paid==='Saldato'?' · Saldato':'');
     row.append(info);
+    const breakdown=descrizioneCompensoScheda(r),cost=document.createElement('div');cost.className='shift-cost';
+    breakdown.lines.forEach(function(s){const line=document.createElement('div');line.textContent=s;cost.append(line);});
+    if(breakdown.total){const total=document.createElement('strong');total.className='shift-cost-total';total.textContent=breakdown.total;cost.append(total);}
+    row.append(cost);
+    if(r.note){const note=document.createElement('div');note.className='page-subtitle';note.textContent='Note: '+r.note;row.append(note);}
     if(['In attesa','Da verificare'].includes(r.status)&&
        (!r.paid||r.paid==='Non saldato')){
       const actions=document.createElement('div');actions.className='decision';
@@ -617,9 +650,10 @@ function refresh(){
         const b=document.createElement('button');b.type='button';
         if(opt[0]==='Rifiutato')b.className='reject';
         b.textContent=opt[1];
+        b.disabled=opt[0]==='Approvato'&&!breakdown.valid;
         b.addEventListener('click',function(){
           const ok=confirm('Confermi '+opt[1].toLowerCase()+' del turno di '+
-            r.person+' del '+displayDate(r.date)+'?\\nOperazione nell’archivio di prova.');
+            r.person+' del '+displayDate(r.date)+'?'+(opt[0]==='Approvato'?'\n'+breakdown.total:'')+'\nOperazione nell’archivio di prova.');
           if(!ok)return;
           Array.from(actions.querySelectorAll('button')).forEach(function(x){x.disabled=true;});
           $('#status').textContent='Registrazione della decisione in corso…';
@@ -628,7 +662,7 @@ function refresh(){
             refresh();
           }).withFailureHandler(function(e){
             $('#status').textContent='Operazione non riuscita: '+(e.message||e);
-            Array.from(actions.querySelectorAll('button')).forEach(function(x){x.disabled=false;});
+            Array.from(actions.querySelectorAll('button')).forEach(function(x){x.disabled=x.textContent==='Approva'&&!breakdown.valid;});
           }).decidiTurnoMariannaPonteTest(r.id,r.status,opt[0]);
         });
         actions.append(b);
