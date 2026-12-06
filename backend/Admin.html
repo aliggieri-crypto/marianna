@@ -291,6 +291,7 @@ body[data-preview="phone"] .report-card .actions button,body[data-preview="phone
 .admin-avatar[hidden]{display:none!important}.admin-heading{min-width:0}.admin-heading h1{overflow-wrap:anywhere}
 @media(max-width:600px){.admin-avatar{width:38px;height:38px;flex-basis:38px}.admin-heading h1{font-size:15px;line-height:1.2}}
 body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
+.audit-actor{color:#675358;font-size:13px;margin:6px 0;overflow-wrap:anywhere}.audit-entry{border:1px solid #e8dcd5;border-radius:12px;padding:12px;margin:10px 0;background:#fff;overflow-wrap:anywhere}.audit-entry p{margin:6px 0}.audit-entry small{color:#675358}
 </style>
 </head>
 <body>
@@ -321,6 +322,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
     <button type="button" data-tab="liquidita" aria-pressed="false"><span aria-hidden="true">⇄</span> Poste e contanti</button>
     <button type="button" data-tab="pressione" aria-pressed="false"><span aria-hidden="true">♡</span> Pressione arteriosa</button>
     <button type="button" data-tab="monte" aria-pressed="false"><span aria-hidden="true">◷</span> Monte ore assistenti</button>
+    <button type="button" data-tab="audit" aria-pressed="false"><span aria-hidden="true">≡</span> Registro operazioni</button>
     <button type="button" data-tab="pensioni" aria-pressed="false"><span aria-hidden="true">▤</span> Pensioni</button>
   </nav>
   <p class="sidebar-caption">Solo archivio di prova</p>
@@ -553,6 +555,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div class="press-actions"><button type="button" class="primary" id="pressRefresh">Aggiorna storico</button><button type="button" id="pressPdf" disabled>Genera PDF</button></div><p id="pressStatus" class="press-status" role="status" aria-live="polite"></p>
 <div id="pressSummary"></div><div id="pressCharts"></div><div id="pressDaily"></div><div id="pressHistory" class="press-history"></div>
 <div id="pressShare" hidden><h3>Report PDF riservato</h3><p class="press-note">Scarica il documento e allegalo soltanto a un destinatario autorizzato. Nessun dato sanitario viene inserito nell'indirizzo di condivisione.</p><div class="press-actions"><button type="button" id="pressDownload">Scarica PDF</button><button type="button" id="pressWhatsApp">Condividi su WhatsApp</button><label class="press-notes">Destinatario email<select id="pressMailContact"><option value="">Inserisci il destinatario manualmente</option></select></label><button type="button" id="pressEmail" disabled>Invia per email</button><button type="button" id="pressCopy">Copia riepilogo</button></div><p id="pressShareStatus" class="press-status" role="status" aria-live="polite"></p></div></div></section>
+<section id="auditPanel" data-view="audit" hidden aria-labelledby="auditTitle"><div class="card"><h2 id="auditTitle">Registro operazioni</h2><p>Autore e momento delle operazioni registrate nell'archivio di prova. Le informazioni storiche mancanti non vengono inventate.</p><div class="monte-fields"><label>Dal<input id="auditFrom" type="date"></label><label>Al<input id="auditTo" type="date"></label></div><button type="button" class="primary" id="auditRefresh">Aggiorna registro</button><p id="auditStatus" role="status"></p><div id="auditResults"></div></div></section>
 </main>
 <script>
 'use strict';
@@ -616,6 +619,7 @@ function render(){
  if(breakdown.total)cost.append(node('strong','shift-cost-total',breakdown.total));
  card.append(cost);
  if(p.note)card.append(node('div','meta','Note: '+p.note));
+ auditTraceUi_(card,p);
  if(p.paid==='Saldato')card.append(node('div','meta','Prestazione saldata: modifica bloccata'));
  const buttons=node('div','actions');
  [['Approvato','Approva','approve'],['Da verificare','Da verificare','verify'],['Rifiutato','Rifiuta','reject']].forEach(([value,label,cls])=>{
@@ -734,7 +738,7 @@ function disegnaStoricoSaldo(data){
   righeStoricoPagamenti(entries).forEach(s=>box.append(node('div','',s)));
   entries.forEach(e=>{
    const line=node('div','line',e.date+' · '+e.source+' · '+eur(e.cents)+' · periodo servizi '+e.from+' / '+e.to);
-   if(e.breakdownValid)e.items.forEach(p=>line.append(node('div','meta',p.date+' · '+p.activity+(p.mezzo?' in '+p.mezzo.toLowerCase():'')+' · '+eur(p.cents))));
+   auditActorUi_(line,'Saldato da',e.actor);if(e.breakdownValid)e.items.forEach(p=>line.append(node('div','meta',p.date+' · '+p.activity+(p.mezzo?' in '+p.mezzo.toLowerCase():'')+' · '+eur(p.cents))));
    else line.append(node('div','meta','Dettaglio prestazioni non disponibile o da riconciliare.'));
    box.append(line);
   });
@@ -1459,7 +1463,7 @@ function budgetAdminLoad(){
 }
 $('#budgetAdminAggiorna').addEventListener('click',budgetAdminLoad);
 initBudgetAdminPeriod();
-const appViews=['quadro','budget','prestazioni','pagamenti','spese','liquidita','pensioni','monte','pressione'];
+const appViews=['quadro','budget','prestazioni','pagamenti','spese','liquidita','pensioni','monte','pressione','audit'];
 function navigateApp(tab){
  if(appViews.indexOf(tab)===-1)tab='quadro';
  document.querySelectorAll('[data-view]').forEach(function(section){
@@ -1477,6 +1481,7 @@ function navigateApp(tab){
  if(tab==='monte')monteLoad();
  if(tab==='pressione')pressLoad();else if(typeof pressData!=='undefined'&&pressData)pressInvalidate();
  if(tab==='spese')ecoLoad();
+ if(tab==='audit')auditLoad();
  if(mobileNav())setSidebar(false);
  window.scrollTo({top:0,behavior:'auto'});
 }
@@ -2003,5 +2008,21 @@ google.script.run.withSuccessHandler(function(result){
   avatar.onload=()=>{avatar.hidden=false;};avatar.onerror=()=>{avatar.hidden=true;};avatar.alt=name||'Profilo amministratore';avatar.src='data:image/jpeg;base64,'+result.photo;
  }
 }).withFailureHandler(function(){document.getElementById('adminIdentitySidebar').textContent='Identità non verificata. Riapri con l’account autorizzato.';}).identitaAdminTest();
+
+function auditActorUi_(target,label,actor){const el=document.createElement('div');el.className='audit-actor';el.textContent=label+': '+(actor&&actor.name||'Non disponibile')+(actor&&actor.at?' · '+actor.at:'');target.append(el);}
+function auditTraceUi_(target,r){const trace=r.trace||{};auditActorUi_(target,'Registrato da',trace.registration);if(r.status&&r.status!=='In attesa')auditActorUi_(target,r.status==='Approvato'?'Approvato da':r.status==='Rifiutato'?'Rifiutato da':'Verifica impostata da',trace.decision);if(r.paid==='Saldato')auditActorUi_(target,'Saldato da',trace.payment);}
+let auditSeq=0;
+function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#auditStatus'),out=$('#auditResults'),btn=$('#auditRefresh');
+ const now=new Date(),date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+ if(!from.value)from.value=date.slice(0,7)+'-01';if(!to.value)to.value=date;
+ const seq=++auditSeq;out.replaceChildren();status.textContent='Caricamento…';btn.disabled=true;
+ google.script.run.withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida.';return;}
+ const labels={REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo Poste'};
+ r.entries.forEach(e=>{const card=document.createElement('article');card.className='audit-entry';const title=document.createElement('strong');title.textContent=labels[e.operation]||String(e.operation||'').replace(/_TEST$/,'').replace(/_/g,' ').toLowerCase();card.append(title);auditActorUi_(card,'Autore',{name:e.name,at:e.at});const detail=document.createElement('p');detail.textContent=e.detail||'';card.append(detail);const id=document.createElement('small');id.textContent=e.id?'Riferimento: '+e.id:'';card.append(id);out.append(card);});
+ status.textContent=r.total===0?'Nessuna operazione nel periodo.':'Mostrate '+r.entries.length+' di '+r.total+' operazioni. '+(r.total>r.entries.length?'Riduci il periodo per vedere le altre.':'');
+ }).withFailureHandler(()=>{if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditAdminTest(from.value,to.value);
+}
+$('#auditRefresh').addEventListener('click',auditLoad);
+
 </script>
 </body></html>
