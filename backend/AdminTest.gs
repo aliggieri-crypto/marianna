@@ -49,6 +49,7 @@ function getPrestazioniTest() {
   const last = sheet.getLastRow();
   if (last < 2) return { user: who, rows: [], test: true };
   const raw = sheet.getRange(2, 1, last - 1, 22).getValues();
+  const rates=tariffeSchedePrestazioni_(sheet.getParent());
   const result = raw.map(function(row) {
     return {
       id: String(row[0] || ''),
@@ -58,6 +59,7 @@ function getPrestazioniTest() {
       end: clock_(row[6]),
       hours: row[7] === '' ? '' : String(row[7]),
       activity: String(row[8] || ''),
+      compensation:dettaglioSchedaPrestazione_(row,clock_(row[5]),clock_(row[6]),rates.get(String(row[3]||'').trim().toLowerCase())??null),
       status: String(row[14] || 'In attesa'),
       source: String(row[16] || ''),
       note: String(row[19] || ''),
@@ -127,4 +129,58 @@ function isoDateTime_(value) {
     return Utilities.formatDate(value, 'Europe/Rome', 'dd/MM/yyyy HH:mm');
   }
   return String(value || '');
+}
+
+function calcoloSchedaPrestazione_(row,minutes,rate){
+  if(!Number.isSafeInteger(minutes)||minutes<=0)throw new Error('Durata non valida.');
+  const activity=String(row[8]||'').trim();
+  const refund=denaroSchedaPrestazione_(row[10]),forfait=denaroSchedaPrestazione_(row[11]);
+  let work=0;
+  if(activity==='Accompagnamento'){
+    if(!['Treno','Automobile','Autobus'].includes(String(row[9]||'').trim())||forfait<=0||row[10]===''||row[10]===null||row[10]===undefined)
+      throw new Error('Accompagnamento: mezzo o forfait da verificare.');
+  }else{
+    if(!['Pulizie','Assistenza','Altro'].includes(activity)||!Number.isSafeInteger(rate)||rate<=0||forfait!==0)
+      throw new Error('Servizio orario: tariffa o forfait da verificare.');
+    work=Math.round(minutes*rate/60);
+  }
+  const total=work+forfait+refund;
+  if(!Number.isSafeInteger(total)||total<=0||total>100000000)throw new Error('Importo non valido.');
+  return {workCents:work,forfaitCents:forfait,refundCents:refund,totalCents:total};
+}
+
+
+function denaroSchedaPrestazione_(v){const n=centsSaldoTest_(v,true);if(n===null)throw Error('Importo non valido.');return n;}
+
+function tariffeSchedePrestazioni_(book){
+ const sh=book.getSheetByName('Persone');
+ if(!sh)throw Error('Scheda Persone assente.');
+ const h=sh.getRange(1,1,1,4).getDisplayValues()[0];
+ if(h[0]!=='ID persona'||h[3]!=='Tariffa oraria (€)')throw Error('Schema tariffe non valido.');
+ const n=sh.getLastRow(),rs=n>1?sh.getRange(2,1,n-1,4).getValues():[],rates=new Map();
+ rs.forEach(r=>{const key=String(r[0]||'').trim().toLowerCase();if(!key)return;
+ let rate=null;try{if(r[3]!==''&&r[3]!=null)rate=denaroSchedaPrestazione_(r[3]);}catch(e){}
+ rates.set(key,rates.has(key)?null:rate);
+ });
+ return rates;
+}
+function dettaglioSchedaPrestazione_(row,start,end,rate){
+ const time=s=>{const m=/^([01]\d|2[0-3]):([0-5]\d)(?::\d{2})?$/.exec(String(s));return m?+m[1]*60+ +m[2]:null;};
+ const a=time(start),b=time(end),minutes=a!==null&&b!==null&&b>a?b-a:null;
+ const paid=String(row[21]||'').trim()==='Saldato';
+ const out={mezzo:String(row[9]||''),durationMinutes:minutes,rateCents:paid?null:rate,workCents:null,forfaitCents:null,refundCents:null,totalCents:null,breakdownValid:false,paid:paid};
+ try{
+  if(paid){
+   if(row[12]===''||row[12]==null||row[13]===''||row[13]==null)throw Error('Storico incompleto');
+   out.totalCents=denaroSchedaPrestazione_(row[13]);
+   const w=denaroSchedaPrestazione_(row[12]),f=denaroSchedaPrestazione_(row[11]),r=denaroSchedaPrestazione_(row[10]);
+   if(w+f+r!==out.totalCents)throw Error('Storico da verificare');
+   out.workCents=w;out.forfaitCents=f;out.refundCents=r;
+  }else{
+   const v=calcoloSchedaPrestazione_(row,minutes,rate);
+   Object.assign(out,v);
+  }
+  out.breakdownValid=true;
+ }catch(e){}
+ return out;
 }
