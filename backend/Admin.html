@@ -924,13 +924,13 @@ function ecoShow(result){
  const lines=node('div','summary');
  lines.append(node('h3','','Movimenti del periodo'));
  const combined=[
-  ...result.expenses.map(p=>({date:p.date,label:'Spesa · '+p.category+' · '+p.description,cents:-p.cents,source:p.source})),
-  ...result.payments.map(p=>({date:p.date,label:'Compensi assistenti · '+p.person,cents:-p.cents,source:p.source})),
-  ...result.income.map(p=>({date:p.date,label:'Entrata · '+p.kind,cents:p.cents}))
+  ...result.expenses.map(p=>({date:p.date,label:'Spesa · '+p.category+' · '+p.description,cents:-p.cents,source:p.source,actor:p.actor})),
+  ...result.payments.map(p=>({date:p.date,label:'Compensi assistenti · '+p.person,cents:-p.cents,source:p.source,actor:p.actor})),
+  ...result.income.map(p=>({date:p.date,label:'Entrata · '+p.kind,cents:p.cents,actor:p.actor}))
  ].sort((a,b)=>b.date.localeCompare(a.date));
  if(!combined.length)lines.append(node('p','','Nessun movimento nel periodo.'));
  combined.slice(0,30).forEach(function(p){
-  lines.append(node('div','line',p.date+' · '+p.label+' · '+eur(p.cents)+(p.source?' · '+p.source:'')));
+  const line=node('div','line',p.date+' · '+p.label+' · '+eur(p.cents)+(p.source?' · '+p.source:''));auditActorUi_(line,'Registrato da',p.actor);lines.append(line);
  });
  if(combined.length>30)lines.append(node('p','','Altri movimenti non mostrati: '+(combined.length-30)));
  target.append(lines);
@@ -1327,7 +1327,7 @@ function liqRender(d){
  const lines=node('div','summary');lines.append(node('h3','','Trasferimenti registrati nel periodo'));
  if(!d.transfers.length)lines.append(node('p','','Nessun trasferimento registrato.'));
  d.transfers.forEach(function(t){
-  lines.append(node('div','line',t.date+' · '+t.from+' → '+t.to+' · '+eur(t.cents)));
+  const line=node('div','line',t.date+' · '+t.from+' → '+t.to+' · '+eur(t.cents));auditActorUi_(line,'Registrato da',t.actor);lines.append(line);
  });
  output.append(lines);
  $('#liqStato').textContent='Riepilogo aggiornato. Saldi rilevati, non calcolati.';
@@ -1926,7 +1926,7 @@ function pressRender(){
  pressRenderCharts();
  daily.append(pressNode('h3','Medie giornaliere'),pressTable(['Data','N.','Massima','Minima','Pulsazioni'],d.daily.slice().reverse().map(r=>[pressFmtDate(r.date),r.count,...r.avg])));
  history.append(pressNode('h3','Sessioni registrate'));
- d.rows.slice().reverse().forEach(r=>{const e=pressNode('details');e.append(pressNode('summary',pressFmtDate(r.date)+' · '+r.time+' · '+r.period+' · '+pressTriplet(r.avg)+' ('+r.count+' rilev.)'),pressTable(['Rilevazione','Massima','Minima','Pulsazioni'],r.readings.map((a,i)=>[i+1,...a])),pressNode('p',r.notes?'Note: '+r.notes:'Nessuna nota.','press-note'));if(r.revision>1)e.append(pressNode('p','Revisione '+r.revision+'; originale conservato.','press-note'));const b=pressNode('button','Correggi sessione');b.type='button';b.addEventListener('click',()=>pressEdit(r));e.append(b);history.append(e);});
+ d.rows.slice().reverse().forEach(r=>{const e=pressNode('details');e.append(pressNode('summary',pressFmtDate(r.date)+' · '+r.time+' · '+r.period+' · '+pressTriplet(r.avg)+' ('+r.count+' rilev.)'),pressTable(['Rilevazione','Massima','Minima','Pulsazioni'],r.readings.map((a,i)=>[i+1,...a])),pressNode('p',r.notes?'Note: '+r.notes:'Nessuna nota.','press-note'));if(r.revision>1)e.append(pressNode('p','Revisione '+r.revision+'; originale conservato.','press-note'));auditActorUi_(e,r.revision>1?'Corretto da':'Registrato da',r.actor);const b=pressNode('button','Correggi sessione');b.type='button';b.addEventListener('click',()=>pressEdit(r));e.append(b);history.append(e);});
 }
 function pressGenerate(){
  if(!pressData||!pressData.rows.length)return;pressClearPdf();const seq=pressPdfSeq,p=pressFilterArgs(),mode=pressEl('pressMode').value;pressEl('pressPdf').disabled=true;pressEl('pressStatus').textContent='Generazione PDF…';
