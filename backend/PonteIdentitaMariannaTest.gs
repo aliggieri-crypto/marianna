@@ -423,7 +423,8 @@ function mailReportAutorizza_(report,scope){
  const data={scope,filename:report.filename,digest:mailReportDigest_(report.base64),expires:Date.now()+30*60000,nonce:Utilities.getUuid()};
  return Object.assign({},report,{mailTicket:{data,signature:mailReportFirma_(data,mailReportSecret_())}});
 }
-function mailReportInvia_(scope,recipient,filename,base64,ticket,verify){
+function mailReportInvia_(scope,recipient,filename,base64,ticket,verify,draft){
+ if(!draft||typeof draft!=='object'||Object.keys(draft).sort().join(',')!=='body,confirmed,subject'||draft.confirmed!==true||typeof draft.subject!=='string'||!draft.subject.trim()||draft.subject.length>200||/[\x00-\x1f\x7f]/.test(draft.subject)||typeof draft.body!=='string'||draft.body.length>10000||/\x00/.test(draft.body))throw Error('Conferma e contenuto email non validi.');
  if(!mailReportEmailValida_(recipient)||!mailReportPdfValido_({test:true,mimeType:'application/pdf',filename,base64})||!ticket||!ticket.data)throw Error('Dati invio non validi.');
  const t=ticket.data;
  if(Object.keys(t).sort().join(',')!=='digest,expires,filename,nonce,scope'||t.scope!==scope||t.filename!==filename||!Number.isSafeInteger(t.expires)||Date.now()>t.expires||t.expires>Date.now()+30*60000||!/^[a-f0-9-]{36}$/i.test(t.nonce)||!mailReportEqual_(t.digest,mailReportDigest_(base64))||!mailReportEqual_(ticket.signature,mailReportFirma_(t,mailReportSecret_())))throw Error('Autorizzazione PDF scaduta o non valida. Prepara nuovamente il report.');
@@ -438,8 +439,8 @@ function mailReportInvia_(scope,recipient,filename,base64,ticket,verify){
   if(entries.some(x=>x.nonce===t.nonce))throw Error('Invio già richiesto. Verifica la posta prima di preparare un altro PDF.');
   if(todayEntries.filter(x=>x.scope===scope).length>=5||todayEntries.length>=20)throw Error('Limite giornaliero TEST raggiunto.');
   if(MailApp.getRemainingDailyQuota()<1)throw Error('Quota email esaurita.');
-  const subject='[TEST] Documento riservato – '+(filename.startsWith('Pressione_')?'diario pressione':'report prestazioni');
-  const body='Documento di prova con dati fittizi, in allegato. Non è un documento sanitario o contabile definitivo. Non inoltrare senza autorizzazione.';
+  const subject='[TEST] '+draft.subject.trim().replace(/^\[TEST\]\s*/i,'');
+  const body=draft.body+'\n\nDocumento di prova con dati fittizi. Non è un documento sanitario o contabile definitivo. Non inoltrare senza autorizzazione.';
   entries.push({scope,nonce:t.nonce,day,expires:t.expires});props.setProperty('REPORT_MAIL_STATE_TEST',JSON.stringify({day,entries}));
   MailApp.sendEmail({to:recipient,subject,body,attachments:[Utilities.newBlob(bytes,'application/pdf',filename)],name:'Marianna – ambiente TEST'});
   return {test:true,sent:true};
@@ -453,16 +454,12 @@ function mailReportContattiSanitari_(){
  return list.map(r=>({name:r.name,email:r.email}));
 }
 
-function inviaReportMariannaTest(kind,person,recipient,filename,base64,ticket){
+function inviaReportMariannaTest(kind,person,recipient,filename,base64,ticket,draft){
  const who=verificaIdentitaPonte_();
- if(kind==='prestazioni'&&['sara','sonia'].includes(person)){
-  const verify=()=>{if(verificaIdentitaPonte_()!==who||recapitiReportMariannaTest_(person).email!==recipient)throw Error('Destinatario non autorizzato o modificato.');};verify();
-  return mailReportInvia_('prestazioni:'+person+':'+who,recipient,filename,base64,ticket,verify);
- }
- if(kind==='pressione'&&person===''){
-  const verify=()=>{if(verificaIdentitaPonte_()!==who||!mailReportContattiSanitari_().some(r=>r.email===recipient))throw Error('Destinatario non presente nella rubrica privata.');};verify();
-  return mailReportInvia_('pressione:'+who,recipient,filename,base64,ticket,verify);
- }
+ if(!mailReportEmailValida_(recipient))throw Error('Inserisci un solo indirizzo email valido.');
+ const verify=()=>{if(verificaIdentitaPonte_()!==who)throw Error('Accesso non autorizzato.');};verify();
+ if(kind==='prestazioni'&&['sara','sonia'].includes(person))return mailReportInvia_('prestazioni:'+person+':'+who,recipient,filename,base64,ticket,verify,draft);
+ if(kind==='pressione'&&person==='')return mailReportInvia_('pressione:'+who,recipient,filename,base64,ticket,verify,draft);
  throw Error('Invio non consentito.');
 }
 function verificaAutorizzazioneEmailMariannaTest(){verificaIdentitaPonte_();return {test:true,mailAvailable:MailApp.getRemainingDailyQuota()>0};}
