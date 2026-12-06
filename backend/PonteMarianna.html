@@ -931,7 +931,7 @@ function refresh(){
    $('#list').append(heading);
    data.entries.forEach(function(r){
     addLine(displayDate(r.date)+' · '+r.category+' · '+r.description+' · '+
-      eur(r.cents)+' · '+r.source);
+      eur(r.cents)+' · '+r.source+' · '+(r.kind==='payment'?'Saldato da: ':'Registrato da: ')+(r.actor&&r.actor.name||'Non disponibile')+(r.actor&&r.actor.at?' · '+r.actor.at:''));
    });
   }else{
    if(!data||!Array.isArray(data.entries)||!Number.isSafeInteger(data.count)){
@@ -1409,7 +1409,7 @@ function pressRender(){
  pressRenderCharts();
  daily.append(pressNode('h3','Medie giornaliere'),pressTable(['Data','N.','Massima','Minima','Pulsazioni'],d.daily.slice().reverse().map(r=>[pressFmtDate(r.date),r.count,...r.avg])));
  history.append(pressNode('h3','Sessioni registrate'));
- d.rows.slice().reverse().forEach(r=>{const e=pressNode('details');e.append(pressNode('summary',pressFmtDate(r.date)+' · '+r.time+' · '+r.period+' · '+pressTriplet(r.avg)+' ('+r.count+' rilev.)'),pressTable(['Rilevazione','Massima','Minima','Pulsazioni'],r.readings.map((a,i)=>[i+1,...a])),pressNode('p',r.notes?'Note: '+r.notes:'Nessuna nota.','press-note'));if(r.revision>1)e.append(pressNode('p','Revisione '+r.revision+'; originale conservato.','press-note'));const b=pressNode('button','Correggi sessione');b.type='button';b.addEventListener('click',()=>pressEdit(r));e.append(b);history.append(e);});
+ d.rows.slice().reverse().forEach(r=>{const e=pressNode('details');e.append(pressNode('summary',pressFmtDate(r.date)+' · '+r.time+' · '+r.period+' · '+pressTriplet(r.avg)+' ('+r.count+' rilev.)'),pressTable(['Rilevazione','Massima','Minima','Pulsazioni'],r.readings.map((a,i)=>[i+1,...a])),pressNode('p',r.notes?'Note: '+r.notes:'Nessuna nota.','press-note'));if(r.revision>1)e.append(pressNode('p','Revisione '+r.revision+'; originale conservato.','press-note'));auditActorUi_(e,r.revision>1?'Corretto da':'Registrato da',r.actor);const b=pressNode('button','Correggi sessione');b.type='button';b.addEventListener('click',()=>pressEdit(r));e.append(b);history.append(e);});
 }
 function pressGenerate(){
  if(!pressData||!pressData.rows.length)return;pressClearPdf();const seq=pressPdfSeq,p=pressFilterArgs(),mode=pressEl('pressMode').value;pressEl('pressPdf').disabled=true;pressEl('pressStatus').textContent='Generazione PDF…';
