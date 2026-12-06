@@ -896,17 +896,16 @@ function refresh(){
      if(excluded.length){addLine('Ci sono '+excluded.length+' lavori da controllare con Alessandro o Valentina.');excluded.forEach(r=>addLine(displayDate(r.date)+' · '+r.reason));}
      if(data.canConfirm&&data.items.length>0&&data.totalCents>0&&!data.excluded.some(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato')){
        const box=document.createElement('div');box.className='payment-confirm';
-       const label=document.createElement('label');
-       label.textContent='Come hai pagato '+data.name+'?';
-       const source=document.createElement('select');source.id='paySource';
-       source.setAttribute('aria-label','Fonte del pagamento');
-       [['','Seleziona'],['Poste','Poste'],['Contanti','Contanti']].forEach(function(opt){
-         source.add(new Option(opt[1],opt[0]));
-       });
-       label.append(source);box.append(label);
+       const label=document.createElement('p');
+       label.textContent='Come hai pagato '+data.name+'?';label.id='simpleSourceLabel';
+       const source={value:''},choices=document.createElement('div');choices.className='simple-payment-sources';choices.setAttribute('role','group');choices.setAttribute('aria-labelledby',label.id);
+       const sourceButtons=['Poste','Contanti'].map(value=>{
+         const b=simpleButton(value==='Poste'?'Con Poste':'In contanti',()=>{source.value=value;sourceButtons.forEach((x,i)=>x.setAttribute('aria-pressed',String(['Poste','Contanti'][i]===value)));button.disabled=false;});
+         b.setAttribute('aria-pressed','false');choices.append(b);return b;
+       });box.append(label,choices);
        const button=document.createElement('button');button.type='button';
        button.textContent='Ho pagato '+data.name;
-       button.className='pay-button';
+       button.className='pay-button';button.disabled=true;
        box.append(button);
        const notice=document.createElement('p');
        notice.className='simple-note';notice.textContent='Premi il pulsante solo dopo aver dato i soldi a '+data.name+'. Questa pagina non fa bonifici.';
@@ -919,22 +918,24 @@ function refresh(){
            data.items.map(x=>x.id).join(','),source.value].join('|');
          if(paymentRequest&&paymentRequest.key!==currentKey)paymentRequest=null;
          const message='Hai già dato '+eur(data.totalCents)+' a '+data.name+' con '+source.value+'? Se sì, salva il pagamento di prova.';
-         if(!await chiediConfermaPagamento(message))return;
-         if(currentRequest!==requestSequence||tab!=='pagamenti'||$('#person').value!==data.person||$('#start').value!==data.from||$('#end').value!==data.to)return;
+         button.disabled=true;sourceButtons.forEach(b=>b.disabled=true);
+         const restore=()=>{button.disabled=false;sourceButtons.forEach(b=>b.disabled=false);};
+         if(!await chiediConfermaPagamento(message)){restore();return;}
+         if(currentRequest!==requestSequence||tab!=='pagamenti'||$('#person').value!==data.person||$('#start').value!==data.from||$('#end').value!==data.to){restore();return;}
          if(!paymentRequest){
            if(!window.crypto||typeof window.crypto.randomUUID!=='function'){
              $('#status').textContent='Identificativo sicuro non disponibile. Impossibile confermare.';
-             return;
+             restore();return;
            }
            paymentRequest={key:currentKey,id:'mpay-'+window.crypto.randomUUID()};
          }
-         button.disabled=true;source.disabled=true;
+         button.disabled=true;sourceButtons.forEach(b=>b.disabled=true);
          $('#status').textContent='Registrazione del pagamento fittizio in corso…';
          google.script.run.withSuccessHandler(function(result){
            paymentRequest=null;$('#status').textContent='Pagamento registrato: '+eur(result.totalCents)+'.';simpleFeedback_('Hai registrato il pagamento di '+eur(result.totalCents)+' a '+data.name+'.');
            refresh();
          }).withFailureHandler(function(e){
-           button.disabled=false;source.disabled=false;
+           restore();
            $('#status').textContent='Esito non confermato: '+(e.message||e)+
              ' Controlla lo storico prima di riprovare.';
          }).confermaPagamentoMariannaPonteTest(paymentRequest.id,data.person,
@@ -1196,8 +1197,7 @@ async function manualShiftSave(event){
    }
    if(r.id!==id||typeof r.duplicate!=='boolean'){failed('Esito non valido');return;}
    manualShiftPending=null;form.reset();$('#manualShiftDate').value=manualShiftDay();if(tab==='newwork')simpleFeedback_('Hai salvato il lavoro. Ora puoi andare in Approva i lavori.');
-   release();manualShiftStatus((r.duplicate?'Prestazione già registrata: nessun duplicato creato.':'Prestazione registrata. In attesa di approvazione.')+
-     (date<$('#start').value||date>$('#end').value?' La data è fuori dal periodo di consultazione: modifica il periodo per visualizzarla.':''));
+   release();manualShiftStatus(r.duplicate?'Il lavoro era già salvato. Non è stato aggiunto due volte.':'Hai salvato il lavoro. Ora è da approvare.');
    if(tab==='home'||tab==='review')simpleLoad();
   }).withFailureHandler(failed).registraPrestazioneMariannaTest(id,person,date,start,end,activity,payload.ticketCents,payload.withForfait,notes,mezzo);
  }catch(e){failed(e);}
