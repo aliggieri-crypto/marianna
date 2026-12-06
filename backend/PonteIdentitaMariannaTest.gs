@@ -258,3 +258,33 @@ function registraPrestazioneMariannaTest(id,person,date,start,end,activity,ticke
     throw new Error('Registrazione non verificata. Controlla l’elenco prima di riprovare.');
   return result;
 }
+
+function chiamaStoricoMariannaPonteTest_(data){
+  const email=verificaIdentitaPonte_();
+  const action='storicoPagamentiTest';
+  const props=PropertiesService.getScriptProperties();
+  const url=String(props.getProperty('BRIDGE_URL')||'').trim();
+  const key=String(props.getProperty('BRIDGE_SECRET')||'');
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
+     key.length<64)throw new Error('Servizio privato non configurato.');
+  const timestamp=Date.now(),nonce=Utilities.getUuid();
+  const signed=String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+  const signature=Utilities.computeHmacSha256Signature(signed,key).map(function(x){
+    return ('0'+(x&255).toString(16)).slice(-2);
+  }).join('');
+  const response=UrlFetchApp.fetch(url,{
+    method:'post',contentType:'application/json',muteHttpExceptions:true,
+    payload:JSON.stringify({version:1,email:email,action:action,data:data,
+      timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
+  });
+  if(response.getResponseCode()!==200)
+    throw new Error('Storico pagamenti non disponibile. Riprova.');
+  let obj;
+  try{obj=JSON.parse(response.getContentText());}
+  catch(e){throw new Error('Storico pagamenti non disponibile. Riprova.');}
+  if(!obj||obj.ok!==true||obj.test!==true||!obj.data)
+    throw new Error('Storico pagamenti non disponibile. Riprova.');
+  return obj.data;
+}
+
+function storicoPagamentiMariannaTest(person,from,to,source){return chiamaStoricoMariannaPonteTest_({person:String(person),from:String(from),to:String(to),source:String(source)});}
