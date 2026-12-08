@@ -24,7 +24,7 @@ const CONTABILE_PONTE_TEST = Object.freeze({
 /** Eseguire manualmente dall'editor sul progetto proprietario di TEST.
  * Prepara soltanto la colonna K nel foglio Pagamenti. Idempotente.
  */
-function configuraPagamentiCentraliPonteTest(){
+function configuraPagamentiCentraliPonteTest_(){
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(15000))throw new Error('Configurazione occupata.');
   try{
