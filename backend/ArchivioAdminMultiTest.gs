@@ -969,34 +969,7 @@ function direzioneLiquiditaConsentita_(src,dst){
     'Contanti>Poste','Contanti>Postepay'].includes(src+'>'+dst);
 }
 
-function registraTrasferimentoTest(id,date,from,to,amount,note){
-  const who=checkAdmin_();
-  validaIdEconomico_(id);validaGiornoEconomico_(date);
-  const src=String(from||''),dst=String(to||'');
-  if(!direzioneLiquiditaConsentita_(src,dst))
-    throw new Error('Direzione del trasferimento non consentita.');
-  const cents=parseImportoEconomico_(amount,false);
-  const text=testoEconomico_(note,400,false);
-  const lock=LockService.getScriptLock();
-  if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
-  try{
-    const book=ensureLiquiditaTest_(),sh=book.getSheetByName(LIQ_TEST.transfer);
-    const old=cercaIdEconomico_(sh,id);
-    if(old){
-      if(isoDate_(old[1])!==date||String(old[2])!==src||String(old[3])!==dst||
-        centesimiLettura_(old[4])!==cents||String(old[6]||'')!==text)
-        throw new Error('ID già utilizzato per dati differenti.');
-      return {id:id,duplicate:true};
-    }
-    const now=new Date();
-    sh.appendRow([id,date,src,dst,cents/100,who,text]);
-    book.getSheetByName(LIQ_TEST.audit).appendRow([
-      now,'TRASFERIMENTO_LIQUIDITA_TEST',who,'amministratore',id,
-      src+' → '+dst+' · '+(cents/100).toFixed(2)+' euro'
-    ]);
-    return {id:id,duplicate:false};
-  }finally{lock.releaseLock();}
-}
+function registraTrasferimentoTest(id,date,from,to,amount,note){return scriviTrasferimentoPonteTest_(id,date,from,to,amount,note,checkAdmin_(),'amministratore');}
 
 function registraSaldoContantiTest(id,date,amount,note){
   return registraSaldoLiquidita_(LIQ_TEST.cash,'RILEVA_CONTANTI_TEST',id,date,amount,note);
@@ -1399,7 +1372,7 @@ function descrizioneMovimentoEsternoTest_(r){return r.channel+' · '+(r.directio
 function scriviMovimentoEsternoPonteTest_(id,date,direction,account,person,channel,reason,amount,notes,who,role){
   const props=PropertiesService.getScriptProperties();
   if(role==='amministratore'){if(!adminEmailConsentitaMulti_(props,who))throw Error('Accesso non autorizzato.');}
-  else if(role==='marianna'){if(!who||who!==String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase()||direction!=='Entrata'||!['Postepay','Contanti'].includes(account))throw Error('Accesso non autorizzato.');}
+  else if(role==='marianna'){if(!who||who!==String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase()||!['Postepay','Contanti'].includes(account)||(direction==='Uscita'&&(account!=='Postepay'||channel!=='Bonifico')))throw Error('Accesso non autorizzato.');}
   else throw Error('Accesso non autorizzato.');
   if(!/^eco-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(String(id||'')))throw Error('ID non valido.');
   controlloDatePonte_({from:date,to:date});
@@ -1435,4 +1408,41 @@ function registraEntrataEsternaMariannaPonteTest_(p,email){
   const channel=String(p.channel||'');
   const account=channel==='Contanti'?'Contanti':'Postepay';
   return scriviMovimentoEsternoPonteTest_(String(p.id||''),String(p.date||''),'Entrata',account,String(p.person||''),channel,String(p.reason||''),String(p.amount||''),String(p.notes||''),email,'marianna');
+}
+
+function scriviTrasferimentoPonteTest_(id,date,src,dst,amount,note,who,role){
+ const props=PropertiesService.getScriptProperties(),direction=src+'>'+dst;
+ const allowed=['Poste>Postepay','Postepay>Contanti','Poste>Contanti','Contanti>Poste','Contanti>Postepay'];
+ if(role==='amministratore'){if(!adminEmailConsentitaMulti_(props,who))throw Error('Accesso non autorizzato.');}
+ else if(role==='marianna'){if(!who||who!==String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase()||!allowed.slice(0,3).includes(direction))throw Error('Accesso non autorizzato.');}
+ else throw Error('Accesso non autorizzato.');
+ if(!allowed.includes(direction)||!/^eco-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(id))throw Error('Trasferimento non valido.');
+ controlloDatePonte_({from:date,to:date});
+ if(date>Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd'))throw Error('Data futura.');
+ const money=String(amount||'').trim(),n=String(note||'').trim();
+ if(!/^\d{1,8}(?:[.,]\d{1,2})?$/.test(money)||n.length>400||/^[=+@-]|[\u0000-\u001f]/.test(n))throw Error('Dati non validi.');
+ const cents=denaroPonte_(money);if(cents<=0||cents>100000000)throw Error('Importo non valido.');
+ const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+ try{
+  const book=archivioPonte_(),sh=book.getSheetByName('Trasferimenti liquidità');
+  if(!sh)throw Error('Configurazione mancante.');
+  const headers=['ID trasferimento','Data trasferimento','Da','A','Importo (€)','Registrato da','Note'];
+  if(sh.getRange(1,1,1,7).getDisplayValues()[0].some((v,i)=>v!==headers[i]))throw Error('Struttura non conforme.');
+  const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,7).getValues():[];
+  const previous=rows.filter(r=>String(r[0])===id);
+  if(previous.length>1)throw Error('ID duplicato.');
+  const same=r=>dataPonte_(r[1])===date&&String(r[2])===src&&String(r[3])===dst&&denaroPonte_(r[4])===cents&&String(r[6]||'')===n;
+  if(previous.length){if(!same(previous[0])||String(previous[0][5])!==who)throw Error('ID già utilizzato.');return {id,duplicate:true,test:true};}
+  if(rows.some(same))throw Error('Trasferimento identico già registrato: controlla lo storico.');
+  sh.appendRow([id,date,src,dst,cents/100,who,n]);
+  book.getSheetByName('Audit').appendRow([new Date(),'TRASFERIMENTO_LIQUIDITA_TEST',who,role,id,src+' → '+dst+' · '+(cents/100).toFixed(2)+' euro · '+date]);
+  return {id,duplicate:false,test:true};
+ }finally{lock.releaseLock();}
+}
+function registraSpostamentoMariannaPonteTest_(p,email){
+ if(!p||Object.keys(p).sort().join(',')!=='amount,date,id,kind,notes,person,reason')throw Error('Parametri non validi.');
+ const map={ricarica:['Poste','Postepay'],prelievo:['Postepay','Contanti'],prelievo_libretto:['Poste','Contanti']};
+ if(p.kind==='bonifico')return scriviMovimentoEsternoPonteTest_(p.id,p.date,'Uscita','Postepay',p.person,'Bonifico',p.reason,p.amount,p.notes,email,'marianna');
+ if(!Object.prototype.hasOwnProperty.call(map,p.kind))throw Error('Operazione non valida.');
+ return scriviTrasferimentoPonteTest_(p.id,p.date,...map[p.kind],p.amount,p.notes,email,'marianna');
 }
