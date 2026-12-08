@@ -1145,29 +1145,39 @@ function riconciliaLiquiditaTest(from,to) {
   const expenseRaw=leggiTabEconomica_(book,'Spese',9);
   const incomeRaw=leggiTabEconomica_(book,'Entrate ricevute',8);
   const paidRaw=leggiTabEconomica_(book,'Pagamenti',11);
+  // Stesso criterio delle disponibilità calcolate: ordine del registro
+  // per osservazioni in giornata, fine giornata per osservazioni retrodatate.
+  const audit=new Map();
+  auditRigheTest_(book,'Audit',6).forEach((r,i)=>{
+    const key=String(r[1])+'|'+String(r[4]);
+    const day=isoDate_(r[0]);
+    audit.set(key,audit.has(key)||!validDateSaldoTest_(day)?null:{index:i,day});
+  });
+  const stamp=(event,id)=>audit.get(event+'|'+id)||null;
+  const snapshotEvents={Poste:'RILEVA_SALDO_POSTE_TEST',Postepay:'RILEVA_SALDO_POSTEPAY_TEST',Contanti:'RILEVA_CONTANTI_TEST'};
   const snapshots=function(rows,kind){
-    return rows.map(function(r){
-      return {id:String(r[0]),date:isoDate_(r[1]),cents:centesimiLettura_(r[2]),kind:kind};
+    return rows.map(function(r,i){
+      return {id:String(r[0]),date:isoDate_(r[1]),cents:centesimiLettura_(r[2]),kind:kind,row:i,stamp:stamp(snapshotEvents[kind],String(r[0]))};
     }).filter(function(r){return r.date<=to;})
-    .sort(function(a,b){return a.date.localeCompare(b.date)||a.id.localeCompare(b.id);});
+    .sort(function(a,b){return a.date.localeCompare(b.date)||a.row-b.row;});
   };
   const ps=snapshots(posteRaw,'Poste'),cs=snapshots(cashRaw,'Contanti'),ks=snapshots(cardRaw,'Postepay');
   const latest=function(a){return a.length?a[a.length-1]:null;};
   const entries=[];
   const peoplePayments=paidRaw.map(function(r){
-    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[6]),
+    return {stamp:stamp('CONFERMA_PAGAMENTO_TEST',String(r[0])),date:isoDate_(r[1]),cents:centesimiLettura_(r[6]),
       status:String(r[9]||''),source:String(r[10]||'Non specificato')};
   });
   const expenses=expenseRaw.map(function(r){
-    return {date:isoDate_(r[2]),cents:centesimiLettura_(r[5]),source:String(r[8]||'Non specificato')};
+    return {stamp:stamp('REGISTRA_SPESA_TEST',String(r[0])),date:isoDate_(r[2]),cents:centesimiLettura_(r[5]),source:String(r[8]||'Non specificato')};
   });
   const transfers=transferRaw.map(function(r){
-    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[4]),src:String(r[2]),dst:String(r[3])};
+    return {stamp:stamp('TRASFERIMENTO_LIQUIDITA_TEST',String(r[0])),date:isoDate_(r[1]),cents:centesimiLettura_(r[4]),src:String(r[2]),dst:String(r[3])};
   });
   const income=incomeRaw.map(function(r){
-    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[3]),destination:String(r[7]||'Non specificato')};
+    return {stamp:stamp('REGISTRA_ENTRATA_TEST',String(r[0])),date:isoDate_(r[1]),cents:centesimiLettura_(r[3]),destination:String(r[7]||'Non specificato')};
   });
-  const external=leggiMovimentiEsterniTest_(book);
+  const external=leggiMovimentiEsterniTest_(book).map(x=>({...x,stamp:stamp('MOVIMENTO_ESTERNO_TEST',x.id)}));
   // Si può riconciliare in maniera attendibile solo in assenza di movimenti
   // non attribuiti e con due rilevazioni distinte per ciascuna fonte.
   [['Poste',ps],['Postepay',ks],['Contanti',cs]].forEach(function(pair){
@@ -1177,7 +1187,7 @@ function riconciliaLiquiditaTest(from,to) {
     const observed=arr.filter(function(r){return r.date>=from&&r.date<=to;});
     const b=latest(observed);
     const previous=b?arr.filter(function(r){
-      return r.date<b.date||(r.date===b.date&&r.id<b.id);
+      return r.date<b.date||(r.date===b.date&&r.row<b.row);
     }):[];
     const a=latest(previous);
     if(!a||!b) {
@@ -1190,9 +1200,27 @@ function riconciliaLiquiditaTest(from,to) {
       entries.push({source:type,status:'insufficient',reason:'Le due ultime rilevazioni sono dello stesso giorno: ordine dei movimenti non noto.',start:a,end:b});
       return;
     }
-    // Consideriamo i movimenti con data strettamente successiva al primo saldo
-    // e fino al secondo. Un saldo è un'osservazione a fine giornata.
-    const within=function(x){return x.date>a.date&&x.date<=b.date;};
+    // Le osservazioni in giornata includono le operazioni già registrate.
+    // L'ordine ignoto ai due estremi rende il confronto parziale, non certo.
+    const ambiguous=new Set();
+    function relevant(x){
+      const sources=[x.source,x.src,x.dst,x.destination,x.account].filter(v=>v!==undefined);
+      return sources.includes(type)||sources.some(v=>!LIQ_TEST.accounts.includes(v));
+    }
+    function afterObservation(x,s){
+      if(s.stamp&&s.stamp.day>s.date)return false; // saldo storico di fine giornata
+      if(!s.stamp||s.stamp.day!==s.date||!x.stamp||x.stamp.day!==x.date){
+        if(relevant(x))ambiguous.add(x);
+        return null;
+      }
+      return x.stamp.index>s.stamp.index;
+    }
+    const within=function(x){
+      if(x.date<a.date||x.date>b.date)return false;
+      if(x.date===a.date)return afterObservation(x,a)===true;
+      if(x.date===b.date)return afterObservation(x,b)===false;
+      return true;
+    };
     const unknownExpenses=expenses.filter(function(x){
       return within(x)&&x.source==='Non specificato';
     });
@@ -1232,13 +1260,14 @@ function riconciliaLiquiditaTest(from,to) {
     const ext=external.filter(x=>within(x)&&x.account===type);
     const externalInCents=ext.filter(x=>x.direction==='Entrata').reduce((s,x)=>s+x.cents,0);
     const externalOutCents=ext.filter(x=>x.direction==='Uscita').reduce((s,x)=>s+x.cents,0);
+    if(ambiguous.size)blockers.push('Movimenti nella data di una rilevazione con ordine non certo: '+ambiguous.size);
     const expected=a.cents+incomeAttributed+inTransfer-outTransfer-out-paidPersonnel+externalInCents-externalOutCents;
     const diff=b.cents-expected;
     entries.push({source:type,status:blockers.length?'partial':diff===0?'matched':'difference',
       start:a,end:b,expectedCents:expected,differenceCents:diff,
       knownExpenseCents:out,knownPersonnelCents:paidPersonnel,knownIncomeCents:incomeAttributed,
       transferInCents:inTransfer,transferOutCents:outTransfer,externalInCents,externalOutCents,
-      blockers:blockers,reason:blockers.length?'Confronto parziale: mancano attribuzioni.':(diff===0?'Rilevazioni coerenti con i movimenti registrati.':'Differenza da verificare.')});
+      blockers:blockers,reason:blockers.length?'Confronto parziale: controlla attribuzioni, ordine delle registrazioni e movimenti incompleti.':(diff===0?'Rilevazioni coerenti con i movimenti registrati.':'Differenza da verificare.')});
   });
   // Non sommare snapshots presi in giorni diversi. Non retrodatare il saldo.
   const latestPoste=latest(ps),latestCash=latest(cs),latestPostepay=latest(ks);
@@ -1246,7 +1275,7 @@ function riconciliaLiquiditaTest(from,to) {
     latestPoste:latestPoste,latestPostepay:latestPostepay,latestCash:latestCash,
     totalObservedCents:latestPoste&&latestPostepay&&latestCash&&latestPoste.date===latestPostepay.date&&latestPoste.date===latestCash.date
       ?latestPoste.cents+latestPostepay.cents+latestCash.cents:null,
-    note:'La riconciliazione considera spese, compensi confermati e trasferimenti attribuiti a libretto, Postepay o contanti tra due rilevazioni. Entrate senza destinazione, fonti non specificate e pagamenti incompleti rendono il confronto parziale. Le differenze non modificano mai i saldi.'
+    note:'La riconciliazione considera spese, compensi confermati e trasferimenti attribuiti a libretto, Postepay o contanti tra due rilevazioni. Per rilevazioni in giornata usa l’ordine delle registrazioni; quelle retrodatate sono a fine giornata. Ordine non certo, entrate senza destinazione, fonti non specificate e pagamenti incompleti rendono il confronto parziale. Le differenze non modificano mai i saldi.'
   };
 }
 
