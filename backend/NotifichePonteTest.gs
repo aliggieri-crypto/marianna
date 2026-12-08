@@ -15,7 +15,7 @@ function notifOwnerEditorTest_(){
  if(!owner||active!==owner||effective!==owner)throw Error('Eseguire dall’editor del proprietario.');
  return archivioPonte_();
 }
-function configuraNotificheTest(){
+function configuraNotificheTest_(){
  const book=notifOwnerEditorTest_();notifAdminRecipientsTest_();
  const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Archivio occupato.');
  try{
@@ -28,8 +28,8 @@ function configuraNotificheTest(){
   if(!notifRowsTest_(book,NOTIF_TEST.config,2).some(r=>r[0]==='attive_dal'))conf.appendRow(['attive_dal',new Date()]);
   // Autorizzazione MailApp esplicita, senza invio di prova.
   MailApp.getRemainingDailyQuota();
-  const triggers=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='inviaNotificheProgrammateTest');
-  if(!triggers.length)ScriptApp.newTrigger('inviaNotificheProgrammateTest').timeBased().everyMinutes(1).create();
+  const triggers=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='inviaNotificheProgrammateTest_');
+  if(!triggers.length)ScriptApp.newTrigger('inviaNotificheProgrammateTest_').timeBased().everyMinutes(1).create();
   else triggers.slice(1).forEach(t=>ScriptApp.deleteTrigger(t));
   console.log('Notifiche configurate. Nessun invio storico.');
   return {test:true,ok:true};
@@ -65,7 +65,7 @@ function notifMariannaActionTest_(p,who){
  throw Error('Azione non valida.');
 }
 function notifMailAllowedTest_(e,prefs,who){return e.actor!==who&&prefs.mode!=='off'&&prefs.actors.includes(e.actorRole)&&prefs.categories.includes(e.category);}
-function inviaNotificheProgrammateTest(){
+function inviaNotificheProgrammateTest_(){
  // Trigger installabile del proprietario; non accessibile dal portale web.
  const props=PropertiesService.getScriptProperties(),owner=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
  if(String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==owner)throw Error('Esecuzione non autorizzata.');
