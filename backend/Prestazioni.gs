@@ -318,7 +318,7 @@ function denaroPonte_(v){
 }
 
 function storicoPagamentiPonteTest_(p){
- if(!p||Object.keys(p).sort().join(',')!=='from,person,source,to'||!['all','sara','sonia'].includes(p.person)||!['all','Poste','Contanti','unknown'].includes(p.source))throw Error('Filtri non validi.');
+ if(!p||Object.keys(p).sort().join(',')!=='from,person,source,to'||!['all','sara','sonia'].includes(p.person)||!['all','Poste','Postepay','Contanti','unknown'].includes(p.source))throw Error('Filtri non validi.');
  const period=controlloDatePonte_(p),book=archivioPonte_();
  function read(name,headers){
   const sh=book.getSheetByName(name);if(!sh)throw Error('Scheda assente: '+name);
@@ -338,7 +338,7 @@ function storicoPagamentiPonteTest_(p){
   const id=String(r[0]||'').trim(),date=dataPonte_(r[1]),person=String(r[2]||'').trim().toLowerCase();
   if(!['sara','sonia'].includes(person)||p.person!=='all'&&p.person!==person||date<period.from||date>period.to)return;
   if(!id||seen.has(id))throw Error('Identificativo pagamento duplicato o mancante.');seen.add(id);
-  const source=['Poste','Contanti'].includes(String(r[10]).trim())?String(r[10]).trim():'Non specificato';
+  const source=['Poste','Postepay','Contanti'].includes(String(r[10]).trim())?String(r[10]).trim():'Non specificato';
   if(p.source!=='all'&&(p.source==='unknown'?source!=='Non specificato':source!==p.source))return;
   if(r[6]===''||r[6]==null)throw Error('Importo storico mancante.');
   const cents=denaroPonte_(r[6]);
