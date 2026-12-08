@@ -731,3 +731,6 @@ function inviaReportPersonaleTest(token,recipient,filename,base64,ticket,confirm
  return mailReportInvia_('personale:'+person,recipient,filename,base64,ticket,verify);
 }
 function verificaAutorizzazioneEmailPersonaleTest(){verificaEditorPersonale_();return {test:true,mailAvailable:MailApp.getRemainingDailyQuota()>0};}
+
+function notifichePersonaleTest(token){const person=identitaLinkPersonale_(token).toLowerCase();return notifListCoreTest_(archivioPersonaleTest_(),'staff',person);}
+function leggiNotificaPersonaleTest(token,id,all){const person=identitaLinkPersonale_(token).toLowerCase();return notifMarkCoreTest_(archivioPersonaleTest_(),'staff',person,String(id||''),all===true);}
