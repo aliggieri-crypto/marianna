@@ -181,7 +181,7 @@ function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,s
 function chiamaSpeseMariannaPonteTest_(action,data){
   const email=verificaIdentitaPonte_();
   const registration=['opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action);
-  if(!['elencoCategorieSpeseTest','registraSpesaTest','registraEntrataEsternaMariannaTest','registraSpostamentoMariannaTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action))
+  if(!['elencoCategorieSpeseTest','registraSpesaTest','registraEntrataEsternaMariannaTest','registraSpostamentoMariannaTest','notificheMariannaTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action))
     throw new Error('Operazione non autorizzata.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('BRIDGE_URL')||'').trim();
@@ -484,3 +484,6 @@ function registraSpostamentoMariannaTest(id,date,kind,amount,person,reason,notes
  const r=chiamaSpeseMariannaPonteTest_('registraSpostamentoMariannaTest',data);
  if(!r||r.test!==true||r.id!==data.id||typeof r.duplicate!=='boolean')throw Error('Esito non confermato.');return r;
 }
+
+function notificheMariannaTest(){return chiamaSpeseMariannaPonteTest_('notificheMariannaTest',{action:'list'});}
+function leggiNotificaMariannaTest(id,all){return chiamaSpeseMariannaPonteTest_('notificheMariannaTest',{action:'mark',id:String(id||''),all:all===true});}
