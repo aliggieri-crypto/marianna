@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','registraEntrataEsternaMariannaTest','registraSpostamentoMariannaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','auditLeggiTest','homeMariannaTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','registraEntrataEsternaMariannaTest','registraSpostamentoMariannaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','adminNotificheTest','notificheMariannaTest','auditLeggiTest','homeMariannaTest']
 });
 
 function doGet(){
@@ -22,7 +22,9 @@ function doPost(e){
     const req=JSON.parse(String(e&&e.postData&&e.postData.contents||''));
     const p=verificaFirmaPonte_(req);
     let response;
-    if(req.action==='homeMariannaTest')response=homeMariannaPonteTest_(p);
+    if(req.action==='adminNotificheTest')response=notifAdminActionTest_(p,req.email);
+    else if(req.action==='notificheMariannaTest')response=notifMariannaActionTest_(p,req.email);
+    else if(req.action==='homeMariannaTest')response=homeMariannaPonteTest_(p);
     else if(req.action==='adminAuditLeggiTest'||req.action==='auditLeggiTest')response=auditElencoTest_(p,req.action.startsWith('admin')?'admin':'marianna');
     else if(req.action==='adminOperazioneArchivioTest')response=eseguiArchivioAdminMultiTest_(p,req.email);
     else if(req.action==='riepilogoSpese')response=leggiSpesePonte_(p);
