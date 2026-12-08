@@ -199,6 +199,10 @@ function datiEconomiciTest(from, to) {
     payments.push({id:id,date:date,person:person,cents:cents,source:String(r[10]||'Non specificato'),actor:auditRecordTest_(r[7],r[8]||r[1])});
   });
   payments.sort(function(a,b){return b.date.localeCompare(a.date);});
+  const external=leggiMovimentiEsterniTest_(book).filter(r=>r.date>=from&&r.date<=to);
+  external.filter(r=>r.reimbursement).forEach(r=>expenses.push({id:r.id,date:r.date,category:'Rimborso spesa anticipata',description:r.person+' · '+r.note,cents:r.cents,source:r.account,actor:auditRecordTest_(r.who,r.at)}));
+  const externalInCents=external.filter(r=>r.direction==='Entrata').reduce((s,r)=>s+r.cents,0);
+  const externalOtherOutCents=external.filter(r=>r.direction==='Uscita'&&!r.reimbursement).reduce((s,r)=>s+r.cents,0);
   const expenseCents=expenses.reduce(function(s,r){return s+r.cents;},0);
 
   const incomeAudit=new Map(auditRigheTest_(book,'Audit',6).filter(r=>r[1]==='REGISTRA_ENTRATA_TEST').map(r=>[String(r[4]),r]));
@@ -222,8 +226,9 @@ function datiEconomiciTest(from, to) {
     expenses:sortedExpenses,income:sortedIncome,
     expenseCents:expenseCents,payments:payments,paidCents:paidCents,
     paidByPerson:Array.from(paidByPerson.values()).sort(function(a,b){return a.person.localeCompare(b.person,'it');}),
-    outgoingCents:expenseCents+paidCents,
-    incomeCents:income.reduce(function(s,r){return s+r.cents;},0),
+    outgoingCents:expenseCents+paidCents+externalOtherOutCents,
+    incomeCents:income.reduce(function(s,r){return s+r.cents;},0)+externalInCents,
+    externalInCents,externalOtherOutCents,external:external.filter(r=>!r.reimbursement).map(r=>({date:r.date,description:descrizioneMovimentoEsternoTest_(r),account:r.account,cents:r.direction==='Entrata'?r.cents:-r.cents,actor:auditRecordTest_(r.who,r.at)})),
     lastPoste:balances.length?balances[balances.length-1]:null,
     // Il saldo Poste è una RILEVAZIONE manuale: non è derivabile dai movimenti
     // se non sono stati classificati per conto e mezzo di pagamento.
@@ -751,6 +756,7 @@ function configuraLiquiditaTest(){
     if(!header)sh.getRange(1,9).setValue('Fonte pagamento');
     if(!ih)inc.getRange(1,8).setValue('Destinazione entrata').setFontWeight('bold').setBackground('#e4ede6');
     creaSchedaLiq_(book,'Verifiche movimenti',['Chiave movimento','Impronta movimento','Verificato','Data verifica','Verificato da']);
+    creaSchedaLiq_(book,'Movimenti esterni',intestazioniMovimentiEsterniTest_());
     return {ok:true,who:who};
   }finally{lock.releaseLock();}
 }
@@ -784,7 +790,7 @@ function saldiCalcolatiTest_(book,to){
   const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
   const until=to<today?to:today;
   const audit=new Map();
-  const events=['REGISTRA_SPESA_TEST','CONFERMA_PAGAMENTO_TEST','REGISTRA_ENTRATA_TEST','TRASFERIMENTO_LIQUIDITA_TEST','RILEVA_SALDO_POSTE_TEST','RILEVA_SALDO_POSTEPAY_TEST','RILEVA_CONTANTI_TEST'];
+  const events=['REGISTRA_SPESA_TEST','CONFERMA_PAGAMENTO_TEST','REGISTRA_ENTRATA_TEST','TRASFERIMENTO_LIQUIDITA_TEST','MOVIMENTO_ESTERNO_TEST','RILEVA_SALDO_POSTE_TEST','RILEVA_SALDO_POSTEPAY_TEST','RILEVA_CONTANTI_TEST'];
   auditRigheTest_(book,'Audit',6).forEach((r,i)=>{
     const event=String(r[1]),id=String(r[4]);
     if(events.includes(event)&&id){
@@ -807,6 +813,7 @@ function saldiCalcolatiTest_(book,to){
   leggiTabEconomica_(book,'Pagamenti',11).forEach(r=>add('CONFERMA_PAGAMENTO_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[6]),norm(r[10]),'',String(r[9])!=='CONFERMATO_TEST'));
   leggiTabEconomica_(book,'Entrate ricevute',8).forEach(r=>add('REGISTRA_ENTRATA_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[3]),'',norm(r[7]),false));
   leggiTabEconomica_(book,LIQ_TEST.transfer,7).forEach(r=>add('TRASFERIMENTO_LIQUIDITA_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[4]),norm(r[2]),norm(r[3]),!direzioneLiquiditaConsentita_(String(r[2]),String(r[3]))||centesimiLettura_(r[4])<=0));
+  leggiMovimentiEsterniTest_(book).forEach(r=>add('MOVIMENTO_ESTERNO_TEST',r.id,r.date,r.cents,r.direction==='Uscita'?r.account:'',r.direction==='Entrata'?r.account:'',false));
   const accounts={};
   [['Poste','Saldi Poste','RILEVA_SALDO_POSTE_TEST'],['Postepay',LIQ_TEST.card,'RILEVA_SALDO_POSTEPAY_TEST'],['Contanti',LIQ_TEST.cash,'RILEVA_CONTANTI_TEST']].forEach(([account,sheet,event])=>{
     const candidates=leggiTabEconomica_(book,sheet,5).map((r,i)=>({id:String(r[0]),date:isoDate_(r[1]),cents:centesimiLettura_(r[2]),stamp:stamp(event,String(r[0])),row:i})).filter(s=>s.id&&validDateSaldoTest_(s.date)&&s.date<=until);
@@ -890,9 +897,12 @@ function datiLiquiditaTest(from,to){
       String(r[10]):'Non specificato';
     personnel[source]+=centesimiLettura_(r[6]);
   });
-  const allOut={Poste:paid.Poste+personnel.Poste,
-    Postepay:paid.Postepay+personnel.Postepay,
-    Contanti:paid.Contanti+personnel.Contanti,
+  const external=leggiMovimentiEsterniTest_(book).filter(r=>r.date>=from&&r.date<=to);
+  const externalIn={Poste:0,Postepay:0,Contanti:0},externalOut={Poste:0,Postepay:0,Contanti:0};
+  external.forEach(r=>{if(r.direction==='Entrata'){externalIn[r.account]+=r.cents;incomeBySource[r.account]+=r.cents;}else if(r.reimbursement)paid[r.account]+=r.cents;else externalOut[r.account]+=r.cents;});
+  const allOut={Poste:paid.Poste+personnel.Poste+externalOut.Poste,
+    Postepay:paid.Postepay+personnel.Postepay+externalOut.Postepay,
+    Contanti:paid.Contanti+personnel.Contanti+externalOut.Contanti,
     'Non specificato':paid['Non specificato']+personnel['Non specificato']};
   // I trasferimenti sono movimenti interni: non rappresentano uscite
   // complessive e non modificano le rilevazioni dei saldi.
@@ -936,7 +946,7 @@ function datiLiquiditaTest(from,to){
   LIQ_TEST.accounts.forEach(function(k){
     const f=flowByAccount[k];
     recordedMovement[k]={expenseCents:paid[k],personnelCents:personnel[k],incomeCents:incomeBySource[k],
-      transferInCents:f.inCents,transferOutCents:f.outCents,
+      transferInCents:f.inCents,transferOutCents:f.outCents,externalInCents:externalIn[k],externalOutCents:externalOut[k],
       netCents:incomeBySource[k]+f.inCents-f.outCents-allOut[k]};
   });
   const snapshots=[poste[poste.length-1],card[card.length-1],cash[cash.length-1]];
@@ -945,7 +955,7 @@ function datiLiquiditaTest(from,to){
   return {test:true,from:from,to:to,transfers:transfers.sort(function(a,b){return b.date.localeCompare(a.date);}),
     transferredCents:shifted,transferSummary:transferSummary,
     calculated:saldiCalcolatiTest_(book,to),
-    unidentified:unidentified,recordedMovement:recordedMovement,
+    unidentified:unidentified,recordedMovement:recordedMovement,externalIn,externalOut,
     expensesBySource:paid,compensiBySource:personnel,usciteBySource:allOut,incomeBySource:incomeBySource,warnings:warnings,
     cash:cash.length?cash[cash.length-1]:null,
     poste:snapshots[0]||null,postepay:snapshots[1]||null,
@@ -1060,7 +1070,12 @@ function quadroEconomicoTest(from,to){
   const saldiPostepay=leggiTabEconomica_(book,LIQ_TEST.card,5);
   const movimenti=[];
   const warnings=[];
-  let incomeCents=0,expenseCents=0,paidCents=0;
+  let incomeCents=0,expenseCents=0,paidCents=0,externalInCents=0,externalOtherOutCents=0;
+  leggiMovimentiEsterniTest_(book).filter(r=>r.date>=from&&r.date<=to).forEach(r=>{
+    const incoming=r.direction==='Entrata';
+    if(incoming){incomeCents+=r.cents;externalInCents+=r.cents;}else if(r.reimbursement)expenseCents+=r.cents;else externalOtherOutCents+=r.cents;
+    movimenti.push({date:r.date,kind:r.reimbursement?'spesa':'esterno',title:descrizioneMovimentoEsternoTest_(r),cents:incoming?r.cents:-r.cents});
+  });
   let sourceUnknownExpenseCents=0,sourceUnknownPaymentCents=0;
   let sourceUnknownExpenseCount=0,sourceUnknownPaymentCount=0;
   entrate.forEach(function(r){
@@ -1114,9 +1129,9 @@ function quadroEconomicoTest(from,to){
     pensioniPrevisteCents:pensioni.totalCents,
     pensioniPerMese:pensioni.months,
     incomeCents:incomeCents,expenseCents:expenseCents,
-    paidCents:paidCents,outgoingCents:expenseCents+paidCents,
+    paidCents:paidCents,outgoingCents:expenseCents+paidCents+externalOtherOutCents,externalInCents,externalOtherOutCents,
     outstanding:outstanding,
-    netRecordedCents:incomeCents-expenseCents-paidCents,
+    netRecordedCents:incomeCents-expenseCents-paidCents-externalOtherOutCents,
     calculated:saldiCalcolatiTest_(book,to),
     poste:poste,
     posteBeforePeriod:!!isBeforePeriod,
@@ -1179,6 +1194,7 @@ function riconciliaLiquiditaTest(from,to) {
   const income=incomeRaw.map(function(r){
     return {date:isoDate_(r[1]),cents:centesimiLettura_(r[3]),destination:String(r[7]||'Non specificato')};
   });
+  const external=leggiMovimentiEsterniTest_(book);
   // Si può riconciliare in maniera attendibile solo in assenza di movimenti
   // non attribuiti e con due rilevazioni distinte per ciascuna fonte.
   [['Poste',ps],['Postepay',ks],['Contanti',cs]].forEach(function(pair){
@@ -1240,12 +1256,15 @@ function riconciliaLiquiditaTest(from,to) {
       return x.status==='CONFERMATO_TEST'&&x.source===type;
     }).reduce(function(sum,x){return sum+x.cents;},0);
     const incomeAttributed=income.filter(x=>within(x)&&x.destination===type).reduce((sum,x)=>sum+x.cents,0);
-    const expected=a.cents+incomeAttributed+inTransfer-outTransfer-out-paidPersonnel;
+    const ext=external.filter(x=>within(x)&&x.account===type);
+    const externalInCents=ext.filter(x=>x.direction==='Entrata').reduce((s,x)=>s+x.cents,0);
+    const externalOutCents=ext.filter(x=>x.direction==='Uscita').reduce((s,x)=>s+x.cents,0);
+    const expected=a.cents+incomeAttributed+inTransfer-outTransfer-out-paidPersonnel+externalInCents-externalOutCents;
     const diff=b.cents-expected;
     entries.push({source:type,status:blockers.length?'partial':diff===0?'matched':'difference',
       start:a,end:b,expectedCents:expected,differenceCents:diff,
       knownExpenseCents:out,knownPersonnelCents:paidPersonnel,knownIncomeCents:incomeAttributed,
-      transferInCents:inTransfer,transferOutCents:outTransfer,
+      transferInCents:inTransfer,transferOutCents:outTransfer,externalInCents,externalOutCents,
       blockers:blockers,reason:blockers.length?'Confronto parziale: mancano attribuzioni.':(diff===0?'Rilevazioni coerenti con i movimenti registrati.':'Differenza da verificare.')});
   });
   // Non sommare snapshots presi in giorni diversi. Non retrodatare il saldo.
@@ -1299,6 +1318,7 @@ function movimentiContoTest(conto,from,to){
     add('trasferimento',String(r[0]),day,src,-cents,label,dst);
     add('trasferimento',String(r[0]),day,dst,cents,label,src);
   });
+  leggiMovimentiEsterniTest_(book).forEach(r=>add('esterno',r.id,r.date,r.account,r.direction==='Entrata'?r.cents:-r.cents,descrizioneMovimentoEsternoTest_(r),r.person));
   result.sort((a,b)=>a.date.localeCompare(b.date)||a.key.localeCompare(b.key));
   if(result.length>3000)throw Error('Troppi movimenti: riduci il periodo.');
   const total=result.reduce((a,r)=>a+r.cents,0);
@@ -1321,7 +1341,35 @@ function verificaMovimentoContoTest(conto,day,key,fingerprint,checked){
   }finally{lock.releaseLock();}
 }
 
+function registraMovimentoEsternoTest(id,date,direction,account,person,channel,reason,amount,notes){
+  const who=checkAdmin_();
+  validaIdEconomico_(id);validaGiornoEconomico_(date);
+  if(date>Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd'))throw Error('La data non può essere futura.');
+  const p=testoEconomico_(person,120,true),n=testoEconomico_(notes,400,false);
+  if(!p||/^[=+@-]|[\u0000-\u001f]/.test(p)||/^[=+@-]|[\u0000-\u001f]/.test(n))throw Error('Indica la persona e usa testo semplice.');
+  if(!validaMovimentoEsternoTest_(direction,account,channel,reason))throw Error('Operazione, disponibilità o causale non valida.');
+  if(reason==='Rimborso spesa anticipata'&&!n)throw Error('Indica la spesa e il riferimento alla ricevuta nelle note. Non registrare anche una spesa ordinaria.');
+  const cents=parseImportoEconomico_(amount,false);
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+  try{
+    const book=ensureLiquiditaTest_(),sh=book.getSheetByName('Movimenti esterni');
+    const all=leggiMovimentiEsterniTest_(book);
+    const old=all.find(x=>x.id===id);
+    if(old){
+      if(JSON.stringify([old.date,old.direction,old.account,old.person,old.channel,old.reason,old.cents,old.note])!==JSON.stringify([date,direction,account,p,channel,reason,cents,n]))throw Error('ID già utilizzato per dati differenti.');
+      return {id,duplicate:true,test:true};
+    }
+    if(reason==='Rimborso spesa anticipata'&&all.some(x=>x.reason===reason&&x.person.toLowerCase()===p.toLowerCase()&&x.note.toLowerCase()===n.toLowerCase()&&x.cents===cents))throw Error('Rimborso simile già presente: controlla lo storico prima di registrarlo.');
+    const now=new Date();
+    sh.appendRow([id,date,direction,account,p,channel,reason,cents/100,n,who,now]);
+    book.getSheetByName('Audit').appendRow([now,'MOVIMENTO_ESTERNO_TEST',who,'amministratore',id,direction+' · '+account+' · '+channel+' · '+reason+' · '+(cents/100).toFixed(2)+' euro']);
+    return {id,duplicate:false,test:true};
+  }finally{lock.releaseLock();}
+}
+
  switch(payload.operation){
+ case 'registraMovimentoEsternoTest': if(args.length!==9)throw Error('Parametri non validi.');return registraMovimentoEsternoTest(...args);
  case 'movimentiContoTest': if(args.length!==3)throw Error('Parametri non validi.');return movimentiContoTest(...args);
  case 'verificaMovimentoContoTest': if(args.length!==5)throw Error('Parametri non validi.');return verificaMovimentoContoTest(...args);
  case 'getPrestazioniTest': if(args.length!==0)throw Error('Parametri non validi.');return getPrestazioniTest(...args);
@@ -1344,3 +1392,31 @@ case 'riconciliaLiquiditaTest': if(args.length!==2)throw Error('Parametri non va
  default:throw Error('Operazione non consentita.');
  }
 }
+
+/** Unica fonte per movimenti di terzi, usata dai riepiloghi e dal budget.
+ * Non contiene IBAN né saldi di conti di altre persone. */
+function intestazioniMovimentiEsterniTest_(){return ['ID movimento esterno','Data movimento','Direzione','Disponibilità','Persona','Modalità','Causale','Importo (€)','Note','Registrato da','Data registrazione'];}
+function validaMovimentoEsternoTest_(direction,account,channel,reason){
+  const incoming=['Contributo familiare o regalo','Anticipo ricevuto','Restituzione ricevuta','Rimborso ricevuto','Altro movimento'];
+  const outgoing=['Restituzione di un anticipo','Rimborso spesa anticipata','Contributo o regalo','Altro movimento'];
+  if(direction!=='Entrata'&&direction!=='Uscita')return false;
+  if(!(direction==='Entrata'?incoming:outgoing).includes(reason))return false;
+  return (channel==='Contanti'&&account==='Contanti')||
+    (channel==='Bonifico'&&account==='Postepay')||
+    (direction==='Entrata'&&channel==='Ricarica Postepay'&&account==='Postepay');
+}
+function leggiMovimentiEsterniTest_(book){
+  const sh=book.getSheetByName('Movimenti esterni');
+  if(!sh)throw Error('Esegui prima configuraLiquiditaTest.');
+  const headers=intestazioniMovimentiEsterniTest_();
+  if(sh.getRange(1,1,1,headers.length).getDisplayValues()[0].some((v,i)=>v!==headers[i]))throw Error('Struttura movimenti esterni non conforme.');
+  const last=sh.getLastRow(),seen=new Set();
+  return (last>1?sh.getRange(2,1,last-1,headers.length).getValues():[]).filter(r=>String(r[0]||'').trim()).map(r=>{
+    const id=String(r[0]),date=dataPonte_(r[1]),direction=String(r[2]),account=String(r[3]),person=String(r[4]),channel=String(r[5]),reason=String(r[6]),cents=denaroPonte_(r[7]),note=String(r[8]||'');
+    controlloDatePonte_({from:date,to:date});
+    if(seen.has(id)||!person||!cents||!validaMovimentoEsternoTest_(direction,account,channel,reason))throw Error('Movimento esterno non valido o duplicato.');
+    seen.add(id);
+    return {id,date,direction,account,person,channel,reason,cents,note,who:String(r[9]),at:r[10],reimbursement:direction==='Uscita'&&reason==='Rimborso spesa anticipata'};
+  });
+}
+function descrizioneMovimentoEsternoTest_(r){return r.channel+' · '+(r.direction==='Entrata'?'Da ':'A ')+r.person+' · '+r.reason+(r.note?' · '+r.note:'');}
