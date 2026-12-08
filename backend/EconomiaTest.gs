@@ -1,6 +1,6 @@
 /** Portale amministrativo TEST: operazioni dell'archivio eseguite dal ponte privato. */
 function datiEconomiciTest(from,to){return chiamaArchivioAdminMultiTest_('datiEconomiciTest',[from,to]);}
-function registraEntrataTest(id,date,kind,amount,period,arrears,notes){return chiamaArchivioAdminMultiTest_('registraEntrataTest',[id,date,kind,amount,period,arrears,notes]);}
+function registraEntrataTest(id,date,kind,amount,period,arrears,notes,destination){return chiamaArchivioAdminMultiTest_('registraEntrataTest',[id,date,kind,amount,period,arrears,notes,destination]);}
 function registraSaldoPosteTest(id,date,amount,notes){return chiamaArchivioAdminMultiTest_('registraSaldoPosteTest',[id,date,amount,notes]);}
 
 function registraSpesaTest(id, date, categoryId, description, amount, notes, source) {
