@@ -295,6 +295,21 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 
 #portalConfirmDialog::backdrop{background:rgba(38,25,28,.58)}
 .notif-bell{position:relative;display:inline-flex!important;align-items:center;justify-content:center;flex:none;width:48px!important;height:48px;padding:8px!important;margin-left:auto;border:1px solid #d5c3c0;border-radius:12px;background:white;color:#8e1f2f}.notif-bell[hidden],.notif-count[hidden]{display:none!important}.notif-count{position:absolute;top:-5px;right:-5px;background:#a51830;color:white;border-radius:20px;min-width:22px;padding:3px;font-size:12px;font-weight:bold}#notifDialog{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 28px);margin:auto;padding:18px;border:1px solid #dfcfca;border-radius:18px;background:#fcfaf5;color:#35282b;overflow:auto}#notifDialog::backdrop{background:#29101666}.notif-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.notif-head h2{margin:0;color:#8e1f2f}.notif-head button{width:auto;min-width:44px;min-height:44px}.notif-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.notif-actions button{flex:1;min-height:44px}.notif-entry{border:1px solid #e4d6ce;border-radius:12px;margin:8px 0;background:white;overflow:hidden}.notif-entry button{width:100%;text-align:left;background:transparent;color:#322a2b;border:0;padding:14px;min-height:64px;display:block}.notif-entry.unread{border-left:5px solid #8e1f2f;background:#fff8f5}.notif-entry strong,.notif-entry span,.notif-entry small{display:block;overflow-wrap:anywhere}.notif-entry strong{font-size:17px;color:#8e1f2f}.notif-entry span{margin:5px 0;font-size:16px;line-height:1.45}.notif-entry small{color:#675358;font-size:13px}.notif-pref{border:1px solid #e4d6ce;padding:12px;border-radius:12px;margin-top:12px}.notif-pref label{display:flex;gap:10px;align-items:center;margin:7px 0}.notif-pref input[type=checkbox]{width:20px;min-width:20px;height:20px;margin:0}.notif-pref select{width:100%}
+
+/* Anteprima admin: un viewport reale isolato, senza privilegi dei portali personali. */
+.portal-preview-launch{display:block;width:100%;margin:12px 0 0;padding:10px 8px;text-align:left;background:#fff;color:#54121e;border:1px solid #d9c9c4;border-radius:8px;font-weight:600;white-space:normal}
+#portalPreviewDialog{box-sizing:border-box;width:calc(100vw - 24px);max-width:none;height:calc(100dvh - 24px);max-height:none;padding:0;border:1px solid #d9c9c4;border-radius:12px;background:#f7f5ef;color:#332c29;overflow:hidden}
+#portalPreviewDialog[open]{display:flex;flex-direction:column}
+#portalPreviewDialog::backdrop{background:#241518aa}
+.portal-preview-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;background:#8e1f2f;color:white;flex:none}
+.portal-preview-toolbar h2{color:white;font-size:16px;margin:0;margin-right:auto}
+.portal-preview-toolbar label{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600;color:white}
+.portal-preview-toolbar select,.portal-preview-toolbar button{min-height:40px;padding:6px 10px;background:white;color:#54121e;border:1px solid #d9c9c4;border-radius:8px;font:inherit;max-width:100%}
+#portalPreviewStatus{flex:none;padding:8px 14px;margin:0;background:#fff1cf;font-size:13px;color:#54121e}
+#portalPreviewViewport{flex:1;min-height:0;min-width:0;overflow:auto;background:#e8e4de;padding:0}
+#portalPreviewFrame{display:block;height:100%;width:100%;border:0;background:white;margin:0 auto}
+#portalPreviewFrame[hidden]{display:none}
+@media(max-width:600px){#portalPreviewDialog{width:100vw;height:100dvh;max-height:100dvh;border-radius:0}.portal-preview-toolbar{gap:6px;padding:8px}.portal-preview-toolbar h2{flex-basis:100%}.portal-preview-toolbar label{flex-wrap:wrap}}
 </style>
 </head>
 <body>
@@ -330,6 +345,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
     <button type="button" data-tab="audit" aria-pressed="false"><span aria-hidden="true">≡</span> Registro operazioni</button>
     <button type="button" data-tab="pensioni" aria-pressed="false"><span aria-hidden="true">▤</span> Pensioni</button>
   </nav>
+  <button type="button" id="openPortalPreview" class="portal-preview-launch">▣ Anteprima portali</button>
   <p class="sidebar-caption">Solo archivio di prova</p>
 </aside>
 <main id="appMain">
@@ -2252,5 +2268,35 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
  window.notifichePortalRefresh=()=>{if(ready())request();};window.notifichePortalClear=clear;
 })();
 
+</script>
+<dialog id="portalPreviewDialog" aria-labelledby="portalPreviewTitle">
+  <div class="portal-preview-toolbar"><h2 id="portalPreviewTitle">Anteprima portali · amministratori</h2>
+  <label>Portale <select id="portalPreviewPerson"><option value="marianna">Marianna</option><option value="sara">Sara</option><option value="sonia">Sonia</option></select></label>
+  <label>Visualizzazione <select id="portalPreviewMode"><option value="auto">Automatica</option><option value="desktop">Desktop</option><option value="tablet">Tablet</option><option value="phone">Smartphone</option></select></label>
+  <button type="button" id="portalPreviewClose">Chiudi anteprima</button></div>
+  <p id="portalPreviewStatus" role="status">Solo anteprima grafica con dati dimostrativi. Nessuna registrazione o email reale.</p>
+  <div id="portalPreviewViewport"><iframe id="portalPreviewFrame" title="Anteprima grafica del portale personale" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe></div>
+</dialog>
+<script>
+(function(){
+  const el=id=>document.getElementById(id);
+  const dialog=el('portalPreviewDialog'),frame=el('portalPreviewFrame'),person=el('portalPreviewPerson'),mode=el('portalPreviewMode'),status=el('portalPreviewStatus'),launch=el('openPortalPreview');
+  let seq=0;
+  const note='Solo anteprima grafica con dati dimostrativi. Nessuna registrazione o email reale.';
+  function resize(){const widths={auto:'100%',desktop:'1280px',tablet:'820px',phone:'410px'};frame.style.width=widths[mode.value]||widths.auto;frame.style.maxWidth='none';}
+  function clear(){seq++;frame.hidden=true;frame.removeAttribute('srcdoc');frame.removeAttribute('src');}
+  function load(){
+    clear();const v=seq,p=person.value;status.textContent='Caricamento anteprima…';resize();
+    google.script.run.withSuccessHandler(r=>{
+      if(v!==seq||!dialog.open)return;
+      if(!r||r.test!==true||r.person!==p||typeof r.html!=='string'){status.textContent='Anteprima non disponibile: risposta non valida.';return;}
+      frame.srcdoc=r.html;frame.hidden=false;status.textContent=note;
+    }).withFailureHandler(e=>{if(v===seq&&dialog.open)status.textContent='Anteprima non disponibile: '+String(e&&e.message||e);}).anteprimaPortaleAdminTest(p);
+  }
+  launch.addEventListener('click',()=>{if(!dialog.open){mode.value='auto';dialog.showModal();load();}});
+  person.addEventListener('change',load);mode.addEventListener('change',resize);
+  el('portalPreviewClose').addEventListener('click',()=>dialog.close());
+  dialog.addEventListener('close',()=>{clear();status.textContent=note;launch.focus();});
+})();
 </script>
 </body></html>
