@@ -292,6 +292,8 @@ body[data-preview="phone"] .report-card .actions button,body[data-preview="phone
 @media(max-width:600px){.admin-avatar{width:38px;height:38px;flex-basis:38px}.admin-heading h1{font-size:15px;line-height:1.2}}
 body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 .audit-actor{color:#675358;font-size:13px;margin:6px 0;overflow-wrap:anywhere}.audit-entry{border:1px solid #e8dcd5;border-radius:12px;padding:12px;margin:10px 0;background:#fff;overflow-wrap:anywhere}.audit-entry p{margin:6px 0}.audit-entry small{color:#675358}
+
+#portalConfirmDialog::backdrop{background:rgba(38,25,28,.58)}
 </style>
 </head>
 <body>
@@ -637,11 +639,12 @@ function load(){
   rows=result.rows||[];setBusy(false);setStatus(rows.length+' prestazioni nell’archivio di prova.');render();
  }).withFailureHandler(function(err){setBusy(false);setStatus('Errore: '+(err.message||err),true)}).getPrestazioniTest();
 }
-function changeState(p,next){
+async function changeState(p,next){
  if(busy)return;
  const detail=descrizioneCompensoScheda(p);
  if(next==='Approvato'&&!detail.valid)return;
- if(!confirm('Confermi lo stato «'+next+'» per '+p.person+' del '+p.date+'?'+(next==='Approvato'?'\n'+detail.total:'')))return;
+ if(!await confermaInterna_('Confermi lo stato «'+next+'» per '+p.person+' del '+p.date+'?'+(next==='Approvato'?'\n'+detail.total:'')))return;
+ if(busy)return;
  setBusy(true);setStatus('Salvataggio in corso…');
  google.script.run.withSuccessHandler(function(){load();})
  .withFailureHandler(function(err){setBusy(false);setStatus('Operazione non riuscita: '+(err.message||err),true)})
@@ -823,15 +826,16 @@ function preparaPersone(){
   if(people.length===0)statusSaldo('Nessuna persona registrata.',true);
  }).withFailureHandler(function(err){statusSaldo('Errore elenco persone: '+(err.message||err),true)}).elencoPersoneSaldoTest();
 }
-function confermaSaldo(){
+async function confermaSaldo(){
  const d=saldoPreview;
  if($('#saldoModo').value==='paid'||saldoWriting||!d||!d.items.length||d.blocked.length||d.personId!==$('#saldoPersona').value||d.from!==$('#saldoDal').value||d.to!==$('#saldoAl').value)return;
  const fonte=$('#saldoFonte').value;
  if(!['Poste','Contanti'].includes(fonte)){
   statusSaldo('Seleziona prima Poste o Contanti.',true);return;
  }
- if(!confirm('ATTENZIONE: registrare il pagamento DI PROVA di '+eur(d.totalCents)+
+ if(!await confermaInterna_('ATTENZIONE: registrare il pagamento DI PROVA di '+eur(d.totalCents)+
    ' a '+d.person+' da '+fonte+'? Le prestazioni verranno contrassegnate come saldate.'))return;
+ if(saldoWriting||saldoPreview!==d||$('#saldoModo').value==='paid'||$('#saldoPersona').value!==d.personId||$('#saldoDal').value!==d.from||$('#saldoAl').value!==d.to||$('#saldoFonte').value!==fonte)return;
  saldoWriting=true;$('#saldoConferma').hidden=true;$('#saldoCalcola').disabled=true;
  ['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte'].forEach(id=>$('#'+id).disabled=true);
  statusSaldo('Registrazione del saldo di prova in corso…');
@@ -949,7 +953,7 @@ function ecoLoad(){
  .withFailureHandler(function(e){$('#ecoStato').textContent='Errore: '+(e.message||e);})
  .datiEconomiciTest(dal,al);
 }
-function ecoSave(){
+async function ecoSave(){
  if(ecoSaving)return;
  const day=$('#ecoData').value, amount=$('#ecoImporto').value;
  if(!day||!amount.trim()){$('#ecoEsito').textContent='Indica data e importo.';return;}
@@ -972,7 +976,8 @@ function ecoSave(){
  }else{
   method='registraSaldoPosteTest';args=[id,day,amount,notes];
  }
- if(!confirm('Confermi la registrazione fittizia di '+amount+' € nel solo archivio TEST?'))return;
+ if(!await confermaInterna_('Confermi la registrazione fittizia di '+amount+' € nel solo archivio TEST?'))return;
+ if(ecoSaving)return;
  ecoSaving=true;$('#ecoSalva').disabled=true;$('#ecoEsito').textContent='Salvataggio in corso…';
  const service=google.script.run.withSuccessHandler(function(result){
   ecoSaving=false;$('#ecoSalva').disabled=false;
@@ -1045,7 +1050,7 @@ function penLoad(){
  .withFailureHandler(e=>$('#penMessaggio').textContent='Errore: '+(e.message||e))
  .elencoPensioniTest(start,end);
 }
-function penSave(){
+async function penSave(){
  if(penBusy)return;
  const name=penMode==='nuova'?$('#penTipo').value:$('#penSeleziona').value;
  const value=$('#penImporto').value,date=$('#penDecorrenza').value,notes=$('#penNote').value;
@@ -1056,8 +1061,9 @@ function penSave(){
   $('#penEsito').textContent='La decorrenza deve essere il primo giorno del mese.';return;
  }
  const id=penRequestId||('pen-'+crypto.randomUUID());penRequestId=id;
- if(!confirm((penMode==='nuova'?'Creare una pensione':'Registrare la variazione')+
+ if(!await confermaInterna_((penMode==='nuova'?'Creare una pensione':'Registrare la variazione')+
   ' di TEST per «'+name+'», '+value+' € al mese dal '+date+'?'))return;
+ if(penBusy)return;
  penBusy=true;$('#penSalva').disabled=true;$('#penEsito').textContent='Salvataggio in corso…';
  const service=google.script.run.withSuccessHandler(function(result){
   penBusy=false;$('#penSalva').disabled=false;
@@ -1340,7 +1346,7 @@ function liqLoad(){
   $('#liqStato').textContent='Errore: '+(e.message||e);
  }).datiLiquiditaTest(start,end);
 }
-function liqSave(){
+async function liqSave(){
  if(liqSaving)return;
  const date=$('#liqData').value,amount=$('#liqImporto').value,note=$('#liqNote').value;
  if(!date||!amount.trim()){$('#liqEsito').textContent='Inserisci data e importo.';return;}
@@ -1353,7 +1359,8 @@ function liqSave(){
  }else{
   fn='registraSaldoContantiTest';args=[id,date,amount,note];
  }
- if(!confirm('Confermi la registrazione fittizia di '+amount+' € nell’archivio di TEST?'))return;
+ if(!await confermaInterna_('Confermi la registrazione fittizia di '+amount+' € nell’archivio di TEST?'))return;
+ if(liqSaving)return;
  liqSaving=true;$('#liqSalva').disabled=true;$('#liqEsito').textContent='Registrazione in corso…';
  const service=google.script.run.withSuccessHandler(function(result){
   liqSaving=false;$('#liqSalva').disabled=false;
@@ -1711,7 +1718,7 @@ function manualShiftLoad(){
   }).withFailureHandler(failed).opzioniInserimentoAdminTest();
  }catch(e){failed(e);}
 }
-function manualShiftSave(event){
+async function manualShiftSave(event){
  event.preventDefault();
  if(manualShiftSaving||!manualShiftLoaded)return;
  const form=$('#manualShiftForm');
@@ -1728,7 +1735,8 @@ function manualShiftSave(event){
  }
  const payload={person,date,start,end,activity,notes,mezzo,ticketCents:Math.round(Number(raw)*100),
   withForfait:accomp};
- if(!confirm('Confermi la registrazione di prova di '+(person==='sara'?'Sara':'Sonia')+' il '+dataIt(date)+' dalle '+start+' alle '+end+'?'))return;
+ if(!await confermaInterna_('Confermi la registrazione di prova di '+(person==='sara'?'Sara':'Sonia')+' il '+dataIt(date)+' dalle '+start+' alle '+end+'?'))return;
+ if(manualShiftSaving||!manualShiftLoaded)return;
  const fingerprint=JSON.stringify(payload);
  if(manualShiftPending&&manualShiftPending.fingerprint!==fingerprint){
   manualShiftStatus('La registrazione precedente non è stata confermata. Controlla l’elenco, poi riprova con gli stessi dati o ricarica la pagina.');return;
@@ -1763,12 +1771,12 @@ $('#manualShiftForm').addEventListener('input',manualShiftUpdate);
 $('#manualShiftForm').addEventListener('change',manualShiftUpdate);
 $('#manualShiftMezzo').addEventListener('change',function(){ $('#manualShiftTicket').value='';manualShiftUpdate(); });
 $('#manualShiftReload').addEventListener('click',manualShiftLoad);
-$('#forfaitConfigSave').addEventListener('click',function(){
+$('#forfaitConfigSave').addEventListener('click',async function(){
  const person=$('#forfaitConfigPerson').value,raw=$('#forfaitConfigValue').value.trim().replace(',','.');
  const button=this,status=$('#forfaitConfigStatus');
  if(!/^\d{1,4}(?:\.\d{1,2})?$/.test(raw)||Number(raw)<=0||Number(raw)>1000){status.textContent='Inserisci un importo positivo fino a 1.000 €.';return;}
  const cents=Math.round(Number(raw)*100);
- if(!confirm('Confermi il nuovo forfait di '+eur(cents)+' per '+person+'? Vale per i nuovi accompagnamenti.'))return;
+ if(!await confermaInterna_('Confermi il nuovo forfait di '+eur(cents)+' per '+person+'? Vale per i nuovi accompagnamenti.'))return;
  button.disabled=true;
  google.script.run.withSuccessHandler(function(r){button.disabled=false;status.textContent='Forfait salvato: '+eur(r.forfaitCents);manualShiftLoaded=false;manualShiftLoad();}).withFailureHandler(function(e){button.disabled=false;status.textContent='Modifica non confermata: '+e.message;}).impostaForfaitAdminTest(person,cents);
 });
@@ -1838,10 +1846,10 @@ monteInit();
 
 monteEl('monteSaveDate').value=monteToday();
 monteEl('monteSavePerson').addEventListener('change',()=>{monteEl('monteSaveHours').value=monteEl('monteSavePerson').value==='sara'?4:5;monteEl('monteSaveMinutes').value=0;});
-monteEl('monteForm').addEventListener('submit',e=>{
+monteEl('monteForm').addEventListener('submit',async e=>{
  e.preventDefault();const p=monteEl('monteSavePerson').value,from=monteEl('monteSaveDate').value,h=Number(monteEl('monteSaveHours').value),m=Number(monteEl('monteSaveMinutes').value),minutes=h*60+m,status=monteEl('monteSaveStatus'),button=monteEl('monteSave');
  if(!from||!Number.isInteger(h)||!Number.isInteger(m)||h<0||m<0||m>59||minutes>10080){status.textContent='Inserisci un monte ore e una decorrenza validi.';return;}
- if(!confirm('Confermi '+monteHours(minutes)+' settimanali per '+(p==='sara'?'Sara':'Sonia')+' dal '+monteDate(from)+'?'))return;
+ if(!await confermaInterna_('Confermi '+monteHours(minutes)+' settimanali per '+(p==='sara'?'Sara':'Sonia')+' dal '+monteDate(from)+'?'))return;
  button.disabled=true;status.textContent='Registrazione…';
  google.script.run.withSuccessHandler(r=>{button.disabled=false;if(!r||r.test!==true||r.person!==p||r.from!==from||r.minutes!==minutes){status.textContent='Esito non verificato: aggiorna lo storico prima di riprovare.';return;}status.textContent=r.already?'Decorrenza già presente.':'Decorrenza registrata.';monteLoad();}).withFailureHandler(e=>{button.disabled=false;status.textContent='Registrazione non confermata. Controlla se la decorrenza esiste già o è retroattiva; aggiorna lo storico prima di riprovare.';}).salvaMonteOreAdminTest(p,from,minutes);
 });
@@ -2023,6 +2031,33 @@ function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#audi
  }).withFailureHandler(()=>{if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditAdminTest(from.value,to.value);
 }
 $('#auditRefresh').addEventListener('click',auditLoad);
+
+
+/* Conferma interna: nessuna finestra confirm/alert del browser. */
+function confermaInterna_(message,title='Confermi questa operazione?'){
+ if(document.getElementById('portalConfirmDialog'))return Promise.resolve(false);
+ const dialog=document.createElement('dialog');
+ dialog.id='portalConfirmDialog';
+ dialog.setAttribute('aria-labelledby','portalConfirmTitle');
+ dialog.setAttribute('aria-describedby','portalConfirmMessage');
+ dialog.style.cssText='box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(440px,calc(100% - 32px));max-width:calc(100% - 32px);max-height:calc(100% - 32px);overflow:auto;border:1px solid #eadfd8;border-radius:20px;padding:24px;background:#fcfaf5;color:#322a2b;box-shadow:0 12px 48px rgba(50,20,25,.28)';
+ const heading=document.createElement('h2');heading.id='portalConfirmTitle';heading.textContent=title;heading.style.cssText='margin:0 0 12px;font-size:21px;color:#8e1f2f';
+ const description=document.createElement('p');description.id='portalConfirmMessage';description.textContent=String(message);description.style.cssText='white-space:pre-line;overflow-wrap:anywhere;margin:0 0 20px;font-size:16px;line-height:1.55';
+ const form=document.createElement('form');form.method='dialog';form.style.cssText='display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:0';
+ const no=document.createElement('button');no.type='button';no.textContent='Annulla';no.autofocus=true;no.style.cssText='flex:1 1 125px;width:auto;min-height:48px;border:1px solid #8e1f2f;border-radius:12px;background:white;color:#8e1f2f;font:inherit;font-weight:650;padding:10px';
+ const yes=document.createElement('button');yes.type='button';yes.textContent='Conferma';yes.style.cssText='flex:1 1 125px;width:auto;min-height:48px;border:1px solid #8e1f2f;border-radius:12px;background:#8e1f2f;color:white;font:inherit;font-weight:650;padding:10px';
+ form.append(no,yes);dialog.append(heading,description,form);document.body.append(dialog);
+ return new Promise(resolve=>{
+  let finished=false;
+  const finish=value=>{if(finished)return;finished=true;dialog.remove();resolve(value);};
+  no.addEventListener('click',()=>dialog.close('cancel'));
+  yes.addEventListener('click',()=>dialog.close('confirm'));
+  form.addEventListener('submit',e=>e.preventDefault());
+  dialog.addEventListener('cancel',e=>{e.preventDefault();dialog.close('cancel');});
+  dialog.addEventListener('close',()=>finish(dialog.returnValue==='confirm'),{once:true});
+  try{dialog.showModal();no.focus();}catch(e){finish(false);}
+ });
+}
 
 </script>
 </body></html>
