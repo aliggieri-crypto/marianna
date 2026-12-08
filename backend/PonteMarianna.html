@@ -292,7 +292,8 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <button type="button" id="tabReview" data-simple-tab="review" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">✓</span><span class="simple-nav-label">Controlla Sara e Sonia<small>Vedi le ore, approva e paga</small></span></button>
 <button type="button" id="tabNewWork" data-simple-tab="newwork" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">＋</span><span class="simple-nav-label">Aggiungi ore o accompagnamenti<small>Segna quello che hanno fatto</small></span></button>
 <button type="button" id="tabNewExpense" data-simple-tab="newexpense" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">＋</span><span class="simple-nav-label">Segna una spesa<small>Aggiungi una spesa fatta</small></span></button>
-<button type="button" id="tabBudget" data-simple-tab="budget" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">€</span><span class="simple-nav-label">La tua pensione<small>Quanto posso spendere</small></span></button>
+<button type="button" id="tabNewIncome" data-simple-tab="newincome" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">＋</span><span class="simple-nav-label">Segna soldi ricevuti<small>Contanti, bonifici e ricariche</small></span></button>
+ <button type="button" id="tabBudget" data-simple-tab="budget" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">€</span><span class="simple-nav-label">La tua pensione<small>Quanto posso spendere</small></span></button>
 <button type="button" id="tabPress" data-simple-tab="pressione" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">♡</span><span class="simple-nav-label">La tua pressione<small>Scrivi i valori</small></span></button>
 </nav>
  <p class="sidebar-caption">Solo archivio di prova · ruolo Marianna</p>
@@ -316,7 +317,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 </div>
 <div id="homePeople" hidden></div>
 <h2>Cosa vuoi fare adesso?</h2><div class="simple-grid simple-quick">
-<button type="button" data-simple-go="newexpense" class="simple-action"><span aria-hidden="true">＋</span><strong>Segna una spesa</strong><small>Scrivi quanto hai speso.</small></button><button type="button" data-simple-go="newwork" class="simple-action"><span aria-hidden="true">＋</span><strong>Aggiungi ore o accompagnamenti</strong><small>Segna quello che hanno fatto.</small></button><button type="button" data-simple-go="pressione" class="simple-action"><span aria-hidden="true">♡</span><strong>Segna la pressione</strong><small>Scrivi i numeri del misuratore.</small></button>
+<button type="button" data-simple-go="newexpense" class="simple-action"><span aria-hidden="true">＋</span><strong>Segna una spesa</strong><small>Scrivi quanto hai speso.</small></button><button type="button" data-simple-go="newincome" class="simple-action"><span aria-hidden="true">＋</span><strong>Segna soldi ricevuti</strong><small>Scrivi i soldi che ti hanno dato.</small></button><button type="button" data-simple-go="newwork" class="simple-action"><span aria-hidden="true">＋</span><strong>Aggiungi ore o accompagnamenti</strong><small>Segna quello che hanno fatto.</small></button><button type="button" data-simple-go="pressione" class="simple-action"><span aria-hidden="true">♡</span><strong>Segna la pressione</strong><small>Scrivi i numeri del misuratore.</small></button>
 </div></section>
 <section id="simpleReview" hidden aria-label="Controlla Sara e Sonia"><h2>Questo mese</h2><button type="button" id="simpleReviewReload">↻ Aggiorna</button><p id="simpleHoursStatus" role="status" aria-live="polite"></p><div id="simpleHours"></div><section id="simpleReviewArea" hidden><h2 id="simpleReviewHeading" tabindex="-1">Da approvare</h2><button type="button" id="simpleReviewAll">Vedi tutto da approvare</button><p id="simpleReviewStatus" role="status" aria-live="polite"></p><div id="simpleReviewList"></div></section><section id="simplePayArea" hidden><h2 id="simplePayHeading" tabindex="-1">Da pagare</h2><p id="simplePayStatus" role="status" aria-live="polite"></p><div id="simplePayList"></div></section></section>
  <section class="expense-form" id="expenseFormSection" aria-labelledby="expenseTitle" hidden>
@@ -335,7 +336,25 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
    <p id="expenseStatus" role="status" aria-live="polite">Verifica delle categorie in corso…</p>
   </form>
  </section>
- <section class="expense-form" id="manualShiftSection" aria-labelledby="manualShiftTitle" hidden>
+ 
+<section class="expense-form" id="externalIncomeSection" aria-labelledby="externalIncomeTitle" hidden>
+<h2 id="externalIncomeTitle">Hai ricevuto dei soldi?</h2>
+<p class="expense-help">Scrivili solo quando li hai ricevuti davvero. Se qualcuno li ha già segnati, non farlo di nuovo.</p>
+<form id="externalIncomeForm">
+<fieldset id="externalIncomeFields" style="border:0;padding:0;margin:0;min-width:0"><div class="expense-grid">
+<label>Quando li hai ricevuti?<input type="date" id="externalIncomeDate" required></label>
+<label>Quanti euro?<input type="number" id="externalIncomeAmount" min="0.01" max="1000000" step="0.01" required></label>
+<label class="wide">Chi ti ha dato i soldi?<input id="externalIncomePerson" maxlength="120" required></label>
+<label>Come li hai ricevuti?<select id="externalIncomeChannel" required><option value="">Scegli</option><option value="Contanti">In contanti</option><option value="Bonifico">Bonifico sulla Postepay</option><option value="Ricarica Postepay">Ricarica della Postepay</option></select></label>
+<label>Perché?<select id="externalIncomeReason" required><option value="">Scegli</option><option value="Contributo familiare o regalo">Regalo o aiuto</option><option value="Anticipo ricevuto">Anticipo da restituire</option><option value="Restituzione ricevuta">Restituzione di soldi</option><option value="Rimborso ricevuto">Rimborso</option><option value="Altro movimento">Altro</option></select></label>
+<label class="wide">Note (facoltative)<textarea id="externalIncomeNotes" maxlength="400"></textarea></label>
+</div></fieldset>
+<button type="submit" id="externalIncomeSave" class="simple-primary">Salva i soldi ricevuti</button>
+<p id="externalIncomeStatus" role="status" aria-live="polite"></p>
+</form>
+</section>
+
+<section class="expense-form" id="manualShiftSection" aria-labelledby="manualShiftTitle" hidden>
 <h2 id="manualShiftTitle" style="margin-top:0">Chi è stata con te?</h2><div id="manualPickPerson" class="simple-pick"><button type="button" data-pick-person="sara" disabled>Sara</button><button type="button" data-pick-person="sonia" disabled>Sonia</button></div><div id="manualPickKind" hidden><h3 id="manualPickQuestion">Che cosa ha fatto?</h3><div class="simple-pick"><button type="button" data-pick-kind="hours">Assistenza o pulizie</button><button type="button" data-pick-kind="accomp">Accompagnamento</button></div></div><button type="button" id="manualPickBack" hidden>Cambia scelta</button>
 <div id="manualSaved" class="simple-success-card" hidden><h3>Hai salvato!</h3><p id="manualSavedMessage" role="status" aria-live="polite"></p><button type="button" class="simple-primary" id="manualSavedApprove">Controlla e approva</button><button type="button" id="manualSavedMore">Aggiungi altre ore o accompagnamenti</button><button type="button" id="manualSavedHome">Torna alla pagina iniziale</button></div><p id="manualSelected" class="simple-small" hidden></p>
 <form id="manualShiftForm" hidden>
@@ -627,20 +646,43 @@ function simpleBudgetExpenses(seq,snapshot,detail){
    }catch(e){failed();}
  }).withFailureHandler(failed).leggiDatiMariannaPonteTest('spese',from,to);
 }
+
+let externalIncomeBusy=false,externalIncomeRequest=null;
+async function salvaEntrataEsternaMarianna(e){
+ e.preventDefault();if(externalIncomeBusy)return;
+ const date=$('#externalIncomeDate').value,amount=$('#externalIncomeAmount').value,person=$('#externalIncomePerson').value.trim(),channel=$('#externalIncomeChannel').value,reason=$('#externalIncomeReason').value,notes=$('#externalIncomeNotes').value.trim();
+ const status=$('#externalIncomeStatus'),cents=expenseCents(amount);
+ if(!date||date>monteToday()||!person||!channel||!reason||!Number.isSafeInteger(cents)||cents<=0){status.textContent='Controlla i dati inseriti.';return;}
+ const key=JSON.stringify([date,person,channel,reason,amount,notes]);
+ if(externalIncomeRequest&&externalIncomeRequest.key!==key){status.textContent='Prima di cambiare i dati di una registrazione non confermata, chiedi ad Alessandro o Valentina.';return;}
+ if(!window.crypto||typeof crypto.randomUUID!=='function'){status.textContent='Non riesco a salvare. Chiedi aiuto.';return;}
+ externalIncomeBusy=true;$('#externalIncomeFields').disabled=true;$('#externalIncomeSave').disabled=true;
+ const release=()=>{externalIncomeBusy=false;$('#externalIncomeFields').disabled=false;$('#externalIncomeSave').disabled=false;};
+ if(!await chiediConfermaPagamento('Hai ricevuto '+eur(cents)+' da '+person+' il '+displayDate(date)+'?')){release();return;}
+ if(!externalIncomeRequest)externalIncomeRequest={key,id:'eco-'+crypto.randomUUID()};
+ const id=externalIncomeRequest.id;status.textContent='Salvataggio…';
+ google.script.run.withSuccessHandler(r=>{
+  release();if(!r||r.test!==true||r.id!==id){status.textContent='Salvataggio non confermato. Chiedi aiuto prima di riprovare.';return;}
+  externalIncomeRequest=null;$('#externalIncomeForm').reset();$('#externalIncomeDate').value=monteToday();
+  status.textContent='Hai registrato '+eur(cents)+' ricevuti da '+person+'.';
+ }).withFailureHandler(()=>{release();status.textContent='Salvataggio non confermato. Potrebbe essere già registrato. Chiedi ad Alessandro o Valentina prima di riprovare.';}).registraEntrataEsternaMariannaTest(id,date,person,channel,reason,amount,notes);
+}
+$('#externalIncomeForm').addEventListener('submit',salvaEntrataEsternaMarianna);
+
 function changeTab(next,options){
- if(simplePayBusy||simpleReviewBusy||manualShiftSaving||pressBusy)return;
- const allowed=['home','review','newwork','newexpense','budget','pressione']; if(next==='pagamenti'||next==='monte')next='review';
+ if(simplePayBusy||simpleReviewBusy||manualShiftSaving||pressBusy||externalIncomeBusy)return;
+ const allowed=['home','review','newwork','newexpense','newincome','budget','pressione']; if(next==='pagamenti'||next==='monte')next='review';
  if(!allowed.includes(next))return;
  tab=next;requestSequence++;simpleSeq++;paymentRequest=null;$('#simpleFeedback').hidden=true;
  $('#refresh').disabled=false;
  if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
  document.querySelectorAll('[data-simple-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.simpleTab===tab)));
- const titles={home:'Ciao Marianna!',review:'Controlla Sara e Sonia',newwork:'Aggiungi ore o accompagnamenti',newexpense:'Segna una spesa',report:'Riepiloghi da inviare',budget:'La tua pensione',spese:'Le mie spese',turni:'Tutti i lavori',pagamenti:'Paga Sara e Sonia',monte:'Le ore di Sara e Sonia',pressione:'La tua pressione',audit:'Cosa è stato fatto'};
- const help={home:'Qui trovi quello che devi fare e i soldi che puoi ancora spendere.',review:'Controlla le ore fatte e gli accompagnamenti. Approva solo se è tutto giusto.',newwork:'Scegli chi ha lavorato, quando e che cosa ha fatto. Poi salva.',newexpense:'Scrivi i soldi che hai già speso. Non è un pagamento dal portale.',report:'Scegli una persona e un periodo. Prepara il documento da inviare.',budget:'Vedi quanto hai speso e quanto ti rimane.',spese:'Qui trovi le spese e i soldi già dati a Sara e Sonia.',turni:'Qui trovi tutti i lavori registrati. Per approvare usa la pagina Approva i lavori.',pagamenti:'Guarda a chi devi dare dei soldi. Registra il pagamento solo dopo aver pagato.',monte:'Controlla quante ore hanno lavorato Sara e Sonia. Le ore di accompagnamento non contano qui.',pressione:'Copia i numeri che vedi sul misuratore della pressione.',audit:'Qui puoi vedere chi ha registrato, approvato o pagato qualcosa.'};
+ const titles={home:'Ciao Marianna!',review:'Controlla Sara e Sonia',newwork:'Aggiungi ore o accompagnamenti',newexpense:'Segna una spesa',newincome:'Segna soldi ricevuti',report:'Riepiloghi da inviare',budget:'La tua pensione',spese:'Le mie spese',turni:'Tutti i lavori',pagamenti:'Paga Sara e Sonia',monte:'Le ore di Sara e Sonia',pressione:'La tua pressione',audit:'Cosa è stato fatto'};
+ const help={home:'Qui trovi quello che devi fare e i soldi che puoi ancora spendere.',review:'Controlla le ore fatte e gli accompagnamenti. Approva solo se è tutto giusto.',newwork:'Scegli chi ha lavorato, quando e che cosa ha fatto. Poi salva.',newexpense:'Scrivi i soldi che hai già speso. Non è un pagamento dal portale.',newincome:'Scrivi i soldi che qualcuno ti ha dato o versato sulla Postepay.',report:'Scegli una persona e un periodo. Prepara il documento da inviare.',budget:'Vedi quanto hai speso e quanto ti rimane.',spese:'Qui trovi le spese e i soldi già dati a Sara e Sonia.',turni:'Qui trovi tutti i lavori registrati. Per approvare usa la pagina Approva i lavori.',pagamenti:'Guarda a chi devi dare dei soldi. Registra il pagamento solo dopo aver pagato.',monte:'Controlla quante ore hanno lavorato Sara e Sonia. Le ore di accompagnamento non contano qui.',pressione:'Copia i numeri che vedi sul misuratore della pressione.',audit:'Qui puoi vedere chi ha registrato, approvato o pagato qualcosa.'};
  $('#heading').textContent=titles[tab];$('#simplePageHelp').textContent=help[tab];document.querySelector('.simple-test').textContent=tab==='pressione'?'È una prova. Inserisci solo valori inventati.':'È una prova. Il portale non sposta soldi veri.';$('#simpleHomeBack').hidden=tab==='home';
  $('#simpleHome').hidden=tab!=='home';$('#simpleReview').hidden=tab!=='review';
  $('#archiveDataPanel').hidden=true;$('#archiveFilters').hidden=tab==='review';$('#simpleAllPayments').hidden=true;$('#auditPanel').hidden=tab!=='audit';$('#montePanel').hidden=tab!=='monte';$('#pressPanel').hidden=tab!=='pressione';$('#personLabel').hidden=tab!=='pagamenti';
- $('#expenseFormSection').hidden=tab!=='newexpense';$('#manualShiftSection').hidden=tab!=='newwork';$('#reportSection').hidden=tab!=='report';$('#budgetPanel').hidden=tab!=='budget';
+ $('#expenseFormSection').hidden=tab!=='newexpense';$('#externalIncomeSection').hidden=tab!=='newincome';$('#manualShiftSection').hidden=tab!=='newwork';$('#reportSection').hidden=tab!=='report';$('#budgetPanel').hidden=tab!=='budget';
  reportReset();mailConfirmClose_();
  if(tab!=='pressione')pressInvalidate();
  if(['budget','spese','turni','pagamenti','review'].includes(tab)){
@@ -652,6 +694,7 @@ function changeTab(next,options){
  if(tab==='home'||tab==='review'){simpleReviewDeferred.clear();simpleReviewFilter=options&&options.reviewTarget||null;simplePayFocusId=null;simpleApprovalNotice=null;simpleLoad();}
  else if(tab==='newwork'){manualShiftUpdate();manualShiftLoad();}
  else if(tab==='newexpense')loadExpenseCategories();
+ else if(tab==='newincome'){const el=$('#externalIncomeDate');el.max=monteToday();if(!el.value)el.value=monteToday();}
  else if(tab==='audit')auditLoad();
  else if(tab==='pressione'){if(!pressRequest&&!pressEditing&&!Array.from($('#pressForm').querySelectorAll('input[type=number]')).some(x=>x.value))pressResetForm();pressLoad();}
  else if(tab==='monte')monteLoad();
