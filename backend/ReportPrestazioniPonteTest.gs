@@ -200,7 +200,7 @@ function generaReportPrestazioniPonteTest_(p){
     mimeType:'application/pdf',base64:Utilities.base64Encode(bytes),message:testoReportPrestazioniPonteTest_(report)};
 }
 /** Verifica generazione separata per entrambe le assistenti, senza salvare o spedire documenti. */
-function diagnosticaReportPrestazioniTest(){
+function diagnosticaReportPrestazioniTest_(){
   const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
   const from=today.slice(0,7)+'-01';
   ['sara','sonia'].forEach(function(person){
