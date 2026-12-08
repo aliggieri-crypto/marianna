@@ -108,8 +108,12 @@ function verificaFirmaPonte_(req){
   // Protezione contro il riutilizzo delle richieste firmate.
   const cache=CacheService.getScriptCache();
   const key='bridge_read_'+nonce;
-  if(cache.get(key))throw new Error('Richiesta ripetuta.');
-  cache.put(key,'1',180);
+  const nonceLock=LockService.getScriptLock();
+  if(!nonceLock.tryLock(5000))throw new Error('Servizio occupato.');
+  try{
+    if(cache.get(key))throw new Error('Richiesta ripetuta.');
+    cache.put(key,'1',180);
+  }finally{nonceLock.releaseLock();}
   req.email=email;
   return payload;
 }
@@ -228,7 +232,7 @@ function leggiTurniPonte_(input){
  * Copiare BRIDGE_SECRET dal log privato una sola volta nel progetto identità.
  * Non pubblicare né inviare la chiave in chat.
  */
-function inizializzaSegretoPonteTest(){
+function inizializzaSegretoPonteTest_(){
   const props=PropertiesService.getScriptProperties();
   const id=props.getProperty('SPREADSHEET_ID');
   if(!id||!props.getProperty('PORTAL_USER_EMAIL'))
@@ -542,7 +546,7 @@ function storicoPagamentiPonteTest_(p){
 
 
 /** Diagnostica manuale dall'editor del ponte TEST. Non modifica il foglio e non stampa credenziali. */
-function diagnosticaMonteOreTest(){
+function diagnosticaMonteOreTest_(){
   const props=PropertiesService.getScriptProperties();
   const email=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
   const caller=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
