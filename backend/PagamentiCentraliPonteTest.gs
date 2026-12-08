@@ -11,7 +11,7 @@
  * NB: non utilizzare su archivi reali e non aggiungere al modulo pubblico.
  */
 const CONTABILE_PONTE_TEST = Object.freeze({
-  source: ['Poste','Contanti'],
+  source: ['Postepay','Contanti'],
   payHeader: [
     'ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al',
     'Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note',
