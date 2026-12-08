@@ -1,4 +1,4 @@
-/** Operazioni amministrative sull'archivio TEST. Solo chiamate HMAC verificate dal ponte.
+/** Operazioni amministrative sull'archivio operativo. Solo chiamate HMAC verificate dal ponte.
  * Le funzioni applicative sono racchiuse nella richiesta: nessuna funzione pubblica aggiuntiva.
  * Identità presa dal messaggio firmato, mai da un parametro del browser.
  */
@@ -156,7 +156,7 @@ function dettaglioSchedaPrestazione_(row,start,end,rate){
 /**
  * Marianna — movimenti economici di TEST (progetto amministratore PRIVATO).
  * Richiede AdminTest.gs nello stesso progetto; NON pubblicare nel servizio personale.
- * Usa esclusivamente il foglio nominato "archivio test prestazioni".
+ * Usa esclusivamente l’archivio operativo autorizzato.
  */
 const ECON_TEST = Object.freeze({
   expenses: 'Spese', income: 'Entrate ricevute', balances: 'Saldi Poste',
@@ -346,13 +346,12 @@ function centesimiLettura_(value){
 }
 
 /**
- * Marianna — pagamenti nel solo ambiente TEST.
+ * Marianna — pagamenti nell’archivio operativo.
  * NUOVO file PagamentiTest.gs da aggiungere al progetto amministrativo privato.
  * Dipende dalle funzioni checkAdmin_(), getPrestazioniSheet_(), isoDate_()
  * di AdminTest.gs. NON copiare nel progetto pubblico del personale.
  *
- * Tutti i pagamenti qui registrati sono FITTIZI e modificano soltanto
- * la copia di test del foglio Google.
+ * Le registrazioni sono annotazioni di pagamenti già eseguiti. Non eseguono operazioni bancarie.
  */
 const SALDI_TEST = Object.freeze({
   persone: 'Persone',
@@ -1130,7 +1129,7 @@ function quadroEconomicoTest(from,to){
 }
 
 /**
- * Riconciliazione prudenziale di libretto, Postepay e contanti, archivio TEST.
+ * Riconciliazione prudenziale di libretto, Postepay e contanti, archivio operativo.
  * Esegue solo letture: non corregge saldi, non crea movimenti.
  * Le rilevazioni sono punti fermi; movimenti incompleti non generano "quadrature" fittizie.
  */

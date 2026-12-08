@@ -144,7 +144,7 @@ function htmlReportPrestazioniPonteTest_(report){
  totals.push(['Totale',euro(p.total),euro(d.total),euro(p.total+d.total)]);
  return '<!doctype html><html lang="it"><head><meta charset="UTF-8"><style>'+
  '@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;font-size:10px;color:#322a2b}h1{font-size:23px;margin:6px 0;color:#54121e}h2{font-size:14px;color:#54121e;margin:12px 0 5px}p{margin:5px 0;line-height:1.4}table{width:100%;border-collapse:collapse;table-layout:fixed;margin:8px 0 12px}thead{display:table-header-group}tr{page-break-inside:avoid}th,td{border:1px solid #e3d6cf;padding:5px;text-align:left;overflow-wrap:break-word;vertical-align:top}th{background:#fceacc;color:#54121e}.test{color:#8e1f2f;font-weight:bold}.note{font-size:9px;color:#675358}.totals tr:last-child td{font-weight:bold;background:#fff1c8}.totals{page-break-inside:avoid}</style></head><body>'+
- '<p class="test">AMBIENTE DI PROVA – DATI FITTIZI</p><h1>Riepilogo delle prestazioni</h1><h2>'+esc(report.name)+'</h2>'+
+ '<p class="test">Documento riservato</p><h1>Riepilogo delle prestazioni</h1><h2>'+esc(report.name)+'</h2>'+
  '<p>Periodo: '+esc(date(report.from))+' – '+esc(date(report.to))+' | Selezione: '+esc(labels[report.filter])+' | Prestazioni: '+report.rows.length+'</p>'+
  '<h2>Riepilogo economico</h2><table class="totals"><thead><tr><th style="width:40%">Voce</th><th>Saldato</th><th>Approvato da saldare (stima)</th><th>Totale</th></tr></thead><tbody>'+
  totals.map(r=>'<tr>'+r.map(td).join('')+'</tr>').join('')+'</tbody></table>'+
@@ -156,7 +156,7 @@ function htmlReportPrestazioniPonteTest_(report){
  '<p class="note">Inf. = durata informativa, non retribuita a ore. n.d. = dato non disponibile o dettaglio non riconciliato. Le prestazioni in attesa, rifiutate o con anomalie non rientrano nei totali economici; gli importi delle prestazioni non saldate sono indicativi. Il documento non è una ricevuta di pagamento.</p></body></html>';
 }
 function blobReportPrestazioniPonteTest_(report){
- const filename='Prestazioni_'+(report.person==='sara'?'Sara':'Sonia')+'_'+report.from+'_'+report.to+'_TEST.pdf';
+ const filename='Prestazioni_'+(report.person==='sara'?'Sara':'Sonia')+'_'+report.from+'_'+report.to+'.pdf';
  return HtmlService.createHtmlOutput(htmlReportPrestazioniPonteTest_(report)).getAs('application/pdf').setName(filename);
 }
 
@@ -166,7 +166,7 @@ function testoReportPrestazioniPonteTest_(report){
  const date=s=>String(s).split('-').reverse().join('/');
  const hours=m=>m===null?'n.d.':Math.floor(m/60)+' h '+(m%60)+' min';
  const labels={all:'Tutte',approved:'Approvate',pending:'In attesa o da verificare',paid:'Saldate',unpaid:'Non saldate',rejected:'Rifiutate'};
- const lines=['AMBIENTE DI PROVA – DATI FITTIZI','Ciao '+report.name+',','Riepilogo prestazioni dal '+date(report.from)+' al '+date(report.to)+'.','Selezione: '+labels[report.filter],''];
+ const lines=['Documento riservato','Ciao '+report.name+',','Riepilogo prestazioni dal '+date(report.from)+' al '+date(report.to)+'.','Selezione: '+labels[report.filter],''];
  const sum={work:0,forfait:0,refund:0,unknown:0,paid:0,due:0,service:0,accomp:0,unquantified:0,pending:0};
  report.rows.forEach(r=>{
   const valid=Number.isSafeInteger(r.workCents)&&Number.isSafeInteger(r.forfaitCents)&&Number.isSafeInteger(r.refunds)&&r.workCents+r.forfaitCents+r.refunds===r.total;
@@ -186,8 +186,8 @@ function testoReportPrestazioniPonteTest_(report){
  lines.push('Totale: '+euro(sum.paid+sum.due),'Già saldato: '+euro(sum.paid),'Da saldare (stima): '+euro(sum.due));
  if(sum.unquantified)lines.push('Prestazioni approvate da verificare: '+sum.unquantified);
  if(sum.pending)lines.push('Prestazioni in attesa o da verificare escluse dal totale: '+sum.pending);
- lines.push('','Grazie!','Report di prova, non è una ricevuta di pagamento.');
- return {subject:'Riepilogo prestazioni TEST – '+report.name+' – '+date(report.from)+' - '+date(report.to),body:lines.join('\n')};
+ lines.push('','Grazie!','Il riepilogo non è una ricevuta di pagamento.');
+ return {subject:'Riepilogo prestazioni – '+report.name+' – '+date(report.from)+' - '+date(report.to),body:lines.join('\n')};
 }
 
 function generaReportPrestazioniPonteTest_(p){

@@ -48,7 +48,7 @@ function configuraPagamentiCentraliPonteTest(){
     CONTABILE_PONTE_TEST.detailHeader.forEach(function(h,i){
       if(heads[i]!==h)throw new Error('Struttura Dettaglio saldi inattesa.');
     });
-    console.log('Colonna fonte pagamento verificata sul SOLO archivio TEST.');
+    console.log('Colonna fonte pagamento verificata nell’archivio operativo.');
   }finally{lock.releaseLock();}
 }
 

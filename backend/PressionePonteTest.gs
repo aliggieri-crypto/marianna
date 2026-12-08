@@ -1,4 +1,4 @@
-/** Diario pressione arteriosa – SOLO archivio TEST. Nessun dato reale nel repository.
+/** Diario pressione arteriosa – archivio operativo autorizzato. Nessun dato reale nel repository.
  * Tutte le funzioni sono private: accesso esclusivamente dal doPost firmato.
  * Le correzioni aggiungono una revisione; nessuna rilevazione originale viene cancellata.
  */
@@ -104,12 +104,12 @@ function pressionePdfPonteTest_(p){
  const td=v=>'<td>'+esc(v)+'</td>',tr=values=>'<tr>'+values.map(td).join('')+'</tr>';
  const triplet=a=>a?a[0]+'/'+a[1]+' mmHg · '+a[2]+' bpm':'—';
  const html='<!doctype html><html lang="it"><head><meta charset="UTF-8"><style>@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;font-size:10px;color:#322a2b}h1,h2{color:#54121e}table{border-collapse:collapse;width:100%;margin:8px 0 14px}th,td{border:1px solid #dfd5d0;padding:6px;vertical-align:top;overflow-wrap:anywhere}th{background:#fceacc;text-align:left}thead{display:table-header-group}tr{page-break-inside:avoid}.note{font-size:9px;color:#675358}.graph{page-break-inside:avoid}</style></head><body>'+
- '<p><b>AMBIENTE DI PROVA – DATI FITTIZI · Documento riservato</b></p><h1>Diario della pressione arteriosa – Marianna</h1><p>Periodo: '+esc(date(d.from))+' – '+esc(date(d.to))+' | Fascia: '+esc(d.period==='all'?'Tutte':d.period)+' | Sessioni: '+d.rows.length+' | Singole rilevazioni: '+d.count+'</p>'+
+ '<p><b>Documento riservato</b></p><h1>Diario della pressione arteriosa – Marianna</h1><p>Periodo: '+esc(date(d.from))+' – '+esc(date(d.to))+' | Fascia: '+esc(d.period==='all'?'Tutte':d.period)+' | Sessioni: '+d.rows.length+' | Singole rilevazioni: '+d.count+'</p>'+
  '<h2>Riepilogo delle rilevazioni selezionate</h2><p>Media complessiva: '+esc(triplet(d.avg))+' | Minimi osservati: '+esc(triplet(d.min))+' | Massimi osservati: '+esc(triplet(d.max))+'</p>'+
  '<div class="graph">'+pressioneGraficoPdf_(points,[0,1],'Pressione – '+(p.mode==='daily'?'medie giornaliere':'medie delle sessioni'),'mmHg')+'</div><div class="graph">'+pressioneGraficoPdf_(points,[2],'Pulsazioni – '+(p.mode==='daily'?'medie giornaliere':'medie delle sessioni'),'bpm')+'</div>'+
  '<h2>Medie giornaliere</h2><table><thead><tr><th>Data</th><th>N. rilevazioni</th><th>Massima media (mmHg)</th><th>Minima media (mmHg)</th><th>Pulsazioni medie (bpm)</th></tr></thead><tbody>'+d.daily.map(r=>tr([date(r.date),r.count,...r.avg])).join('')+'</tbody></table>'+
  '<h2>Dettaglio sessioni</h2><table><thead><tr><th>Data e ora</th><th>Fascia</th><th>Rilevazione 1</th><th>Rilevazione 2</th><th>Rilevazione 3</th><th>N.</th><th>Media</th><th>Note</th></tr></thead><tbody>'+d.rows.map(r=>tr([date(r.date)+' '+r.time,r.period,...[0,1,2].map(i=>triplet(r.readings[i])),r.count,triplet(r.avg),r.notes])).join('')+'</tbody></table>'+
  '<p class="note">Medie aritmetiche delle singole rilevazioni disponibili, arrotondate all’intero; i campi non compilati non valgono zero. Le medie giornaliere ponderano ogni singola rilevazione. I grafici mostrano i punti in ordine cronologico, con spaziatura uniforme tra i punti. Per mantenere leggibili i grafici sono riportati sull’asse orizzontale fino a sette riferimenti di data e ora; tutte le date complete e le misurazioni sono nelle tabelle. Nessuna interpretazione clinica automatica. Documento da condividere solo con destinatari autorizzati.</p></body></html>';
- const filename='Pressione_Marianna_'+d.from+'_'+d.to+'_TEST.pdf',blob=HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(filename);
+ const filename='Pressione_Marianna_'+d.from+'_'+d.to+'.pdf',blob=HtmlService.createHtmlOutput(html).getAs('application/pdf').setName(filename);
  return {test:true,filename,base64:Utilities.base64Encode(blob.getBytes()),mimeType:'application/pdf'};
 }

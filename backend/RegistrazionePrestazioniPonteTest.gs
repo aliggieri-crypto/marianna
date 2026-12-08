@@ -71,7 +71,7 @@ function registraPrestazioneMariannaPonteTest_(p,email){
 }
 function registraPrestazioneManualePonteTest_(p,email,role){
   if(!['amministratore','marianna'].includes(role))throw new Error('Ruolo non autorizzato.');
-  const source=role==='amministratore'?'Admin manuale TEST':'Marianna manuale TEST';
+  const source=role==='amministratore'?'Admin manuale':'Marianna manuale';
   const props=PropertiesService.getScriptProperties(),identity=String(email||'').trim().toLowerCase();
   const expected=String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();
   if(!(role==='amministratore'?adminEmailConsentitaMulti_(props,identity):expected&&identity===expected))throw new Error('Accesso non autorizzato.');
@@ -97,7 +97,7 @@ function registraPrestazioneManualePonteTest_(p,email,role){
     const previousAudit=auditRows.filter(function(r){return String(r[1])==='REGISTRA_PRESTAZIONE_TEST'&&String(r[4])===v.id;});
     function writeAudit(){
       if(previousAudit.length===0)audit.appendRow([new Date(),'REGISTRA_PRESTAZIONE_TEST',identity,
-        role,v.id,'Registrazione manuale (TEST)']);
+        role,v.id,'Registrazione manuale']);
     }
     if(same.length){
       const r=same[0];

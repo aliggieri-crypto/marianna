@@ -1,8 +1,7 @@
-/** Area personale TEST: nessun PIN, autenticazione a link revocabile. Installare solo nel progetto bound del foglio TEST. */
+/** Area personale: nessun PIN, autenticazione a link revocabile. Installare solo nel progetto bound del foglio TEST. */
 const MARIANNA = Object.freeze({
   sheet: 'Prestazioni',
-  // Blocco di sicurezza: questo backend può usare SOLO lo spreadsheet di prova.
-  // Non rimuovere per una pubblicazione definitiva: predisporre un backend separato.
+  // Accesso limitato all'archivio operativo configurato nelle proprietà private.
 
   allowedPeople: ['Sara', 'Sonia'],
   allowedActivities: ['Pulizie', 'Assistenza', 'Accompagnamento', 'Altro']
@@ -227,7 +226,7 @@ function registraPersonaleInterno_(token,p) {
       fields[10] = refund/100;
       fields[11] = forfait/100;
       fields[14] = 'In attesa';
-      fields[16] = 'Area personale TEST';
+      fields[16] = 'Area personale';
       fields[19] = safeSheetText_(note);
       fields[21] = 'Non saldato';
       sheet.appendRow(fields);

@@ -88,7 +88,7 @@ function notifEventsTest_(book){
   events.push({key,time,op,actor,actorRole,actorName:notifActorNameTest_(who,role),target,title,description,staffDetail,mariannaDetail,category:def[0],section:def[2]});
  }
  notifRowsTest_(book,'Audit',6).forEach(r=>{if(r[1]==='REGISTRA_PRESTAZIONE_TEST')registered.add(String(r[4]));add(r[0],String(r[1]),r[2],String(r[3]),r[4],r[5]);});
- shifts.forEach((r,id)=>{if(String(r[16])==='Area personale TEST'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!registered.has(id))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',id,String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});
+ shifts.forEach((r,id)=>{if(String(r[16])==='Area personale'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!registered.has(id))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',id,String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});
  notifRowsTest_(book,'Monte ore assistenti',5).forEach(r=>{if(r[0]&&r[3])add(r[3],'IMPOSTA_MONTE_ORE_TEST',r[4],'amministratore',String(r[0])+' '+dataPonte_(r[1]),String(r[0])+' · '+Number(r[2])+' minuti settimanali',String(r[0]).toLowerCase());});
  notifRowsTest_(book,'Verifiche movimenti',5,false).forEach(r=>{if(r[0]&&r[3])add(r[3],'VERIFICA_MOVIMENTO_TEST',r[4],'amministratore',String(r[0]),String(r[2])==='SI'?'Movimento verificato':'Verifica annullata');});
  return events.sort((a,b)=>b.time-a.time||a.key.localeCompare(b.key));

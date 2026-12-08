@@ -1,4 +1,4 @@
-/** Invii email TEST. Installare solo in Marianna – ponte archivio TEST.
+/** Invii email PROD. Installare solo nel ponte dell'archivio operativo.
  * Configurazione e trigger esclusivamente dall'editor del proprietario.
  * I salvataggi non dipendono mai dalla consegna delle email.
  */
@@ -31,7 +31,7 @@ function configuraNotificheTest(){
   const triggers=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='inviaNotificheProgrammateTest');
   if(!triggers.length)ScriptApp.newTrigger('inviaNotificheProgrammateTest').timeBased().everyMinutes(1).create();
   else triggers.slice(1).forEach(t=>ScriptApp.deleteTrigger(t));
-  console.log('Notifiche TEST configurate. Nessun invio storico.');
+  console.log('Notifiche configurate. Nessun invio storico.');
   return {test:true,ok:true};
  }finally{lock.releaseLock();}
 }
@@ -95,9 +95,9 @@ function inviaNotificheProgrammateTest(){
  batches.forEach(b=>{
   let state='INVIATA';
   try{
-   const first=b.events[0],subject=b.events.length===1?'[Marianna TEST] '+first.title:'[Marianna TEST] Riepilogo notifiche ('+b.events.length+')';
-   const body=b.events.map(e=>Utilities.formatDate(new Date(e.time),'Europe/Rome','dd/MM/yyyy HH:mm')+'\n'+e.actorName+' · '+e.title+'\n'+e.description).join('\n\n')+'\n\nNotifica automatica del gestionale di prova. Nessuna operazione bancaria eseguita.';
-   MailApp.sendEmail({to:b.who,subject,body,name:'Gestionale Marianna TEST'});
+   const first=b.events[0],subject=b.events.length===1?'[Marianna] '+first.title:'[Marianna] Riepilogo notifiche ('+b.events.length+')';
+   const body=b.events.map(e=>Utilities.formatDate(new Date(e.time),'Europe/Rome','dd/MM/yyyy HH:mm')+'\n'+e.actorName+' · '+e.title+'\n'+e.description).join('\n\n')+'\n\nNotifica automatica del gestionale Marianna.';
+   MailApp.sendEmail({to:b.who,subject,body,name:'Gestionale Marianna'});
   }catch(e){state='DA_VERIFICARE';console.error('Invio notifica non confermato. Controllare Registro invii notifiche.');}
   try{
    const log=book.getSheetByName(NOTIF_TEST.mail);b.rows.forEach(i=>log.getRange(i,3,1,2).setValues([[state,new Date()]]));

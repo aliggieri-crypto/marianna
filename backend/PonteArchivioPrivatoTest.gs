@@ -1,11 +1,11 @@
 /**
- * Marianna — archivio privato di TEST, servizio proprietario di sola lettura.
+ * Marianna — archivio privato PROD, servizio proprietario con richieste firmate.
  * INSTALLARE IN UN NUOVO PROGETTO STANDALONE, NON in quello pubblico.
  * App web: esegui come Me; accesso Chiunque (necessario al ponte).
  * Non pubblicare prima di configurare le proprietà private.
  * Ogni richiesta deve avere firma HMAC, data recente, nonce non riusato
  * e identità corrispondente a PORTAL_USER_EMAIL.
- * Nessun metodo di scrittura: prima fase di verifica del collegamento.
+ * Le scritture sono autorizzate per ruolo e controllate lato server.
  */
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
@@ -105,7 +105,7 @@ function verificaFirmaPonte_(req){
   }).join('');
   if(!/^[a-f0-9]{64}$/i.test(sig)||!confrontoHexPonte_(sig,expected))
     throw new Error('Firma non valida.');
-  // Replay protection per richieste di lettura. Nessuna scrittura in questa versione.
+  // Protezione contro il riutilizzo delle richieste firmate.
   const cache=CacheService.getScriptCache();
   const key='bridge_read_'+nonce;
   if(cache.get(key))throw new Error('Richiesta ripetuta.');
@@ -310,13 +310,13 @@ function decidiTurnoPonteTest_(data,identity){
     sheet.getRange(item.row,18,1,2).setValues([[identity,now]]);
     SpreadsheetApp.flush();
     audit.appendRow([now,'MODIFICA_STATO_PRESTAZIONE',identity,'marianna',id,
-      current+' → '+outcome+' (portale TEST)']);
+      current+' → '+outcome+' (portale)']);
     return {changed:true,id:id,status:outcome,test:true};
   }finally{lock.releaseLock();}
 }
 
 /**
- * Anteprima SOLA LETTURA di un pagamento fittizio, non registra movimenti.
+ * Anteprima SOLA LETTURA di un pagamento, non registra movimenti.
  * Il prezzo viene ricalcolato dalla tariffa delle Persone, dalle ore
  * e dai rimborsi. I turni già associati a Dettaglio saldi sono esclusi.
  */
@@ -447,7 +447,7 @@ function aggiornaStatoAdminCentralePonteTest_(p,email){
     if(previous===status)return {changed:false,status:status};
     const now=new Date();
     audit.appendRow([now,'MODIFICA_STATO_PRESTAZIONE',email,'amministratore',id,
-      previous+' → '+status+' (servizio centrale TEST)']);
+      previous+' → '+status+' (servizio centrale)']);
     sh.getRange(matches[0].row,15).setValue(status);
     sh.getRange(matches[0].row,18,1,2).setValues([[email,now]]);
     return {changed:true,status:status};
@@ -611,7 +611,7 @@ function auditIndiceTest_(book){
 }
 function auditPrestazioneTest_(row,index){
  const id=String(row[0]),r=index.reg.get(id),st=index.state.get(id),p=index.payments.get(String(row[20])),pa=index.pay.get(String(row[20]));
- const own=String(row[16])==='Area personale TEST'&&['sara','sonia'].includes(String(row[3]).toLowerCase());
+ const own=String(row[16])==='Area personale'&&['sara','sonia'].includes(String(row[3]).toLowerCase());
  let registration=r?auditRecordTest_(r[2],r[0]):auditRecordTest_(own?row[4]:'',row[1]);
  // La vecchia versione multi-admin poteva attribuire registrazioni admin a Marianna.
  if(r&&String(r[3])==='amministratore'&&String(r[2]).trim().toLowerCase()===String(PropertiesService.getScriptProperties().getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase())registration=auditRecordTest_('',r[0]);
@@ -630,7 +630,7 @@ function auditElencoTest_(p,role){
  }
  rows.forEach(r=>{seen.add(String(r[1])+'|'+String(r[4]));add(r[0],String(r[1]),r[2],String(r[3]),r[4],r[5]);});
  // Le registrazioni dell'area personale hanno l'identità assistente già salvata nella riga.
- auditRigheTest_(book,'Prestazioni',22).forEach(r=>{if(String(r[16])==='Area personale TEST'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!seen.has('REGISTRA_PRESTAZIONE_TEST|'+r[0]))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',r[0],String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});
+ auditRigheTest_(book,'Prestazioni',22).forEach(r=>{if(String(r[16])==='Area personale'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!seen.has('REGISTRA_PRESTAZIONE_TEST|'+r[0]))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',r[0],String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});
  auditRigheTest_(book,'Monte ore assistenti',5).forEach(r=>{if(r[0]&&r[1]&&r[3])add(r[3],'IMPOSTA_MONTE_ORE_TEST',r[4],'amministratore',String(r[0])+' '+dataPonte_(r[1]),String(r[0])+' · '+Number(r[2])+' minuti settimanali · decorrenza '+dataPonte_(r[1]));});
  entries.sort((a,b)=>b.day.localeCompare(a.day)||b.at.localeCompare(a.at));
  return {test:true,from:period.from,to:period.to,total:entries.length,entries:entries.slice(0,200)};
