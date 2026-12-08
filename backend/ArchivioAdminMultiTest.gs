@@ -777,6 +777,71 @@ function ensureLiquiditaTest_(){
   return book;
 }
 
+/** Saldi derivati, senza scritture. Le rilevazioni storiche sono a fine giornata;
+ * quelle del giorno di registrazione includono i movimenti già registrati.
+ * L'ordine di registrazione non prova l'ordine bancario: risultato sempre stimato. */
+function saldiCalcolatiTest_(book,to){
+  const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
+  const until=to<today?to:today;
+  const audit=new Map();
+  const events=['REGISTRA_SPESA_TEST','CONFERMA_PAGAMENTO_TEST','REGISTRA_ENTRATA_TEST','TRASFERIMENTO_LIQUIDITA_TEST','RILEVA_SALDO_POSTE_TEST','RILEVA_SALDO_POSTEPAY_TEST','RILEVA_CONTANTI_TEST'];
+  auditRigheTest_(book,'Audit',6).forEach((r,i)=>{
+    const event=String(r[1]),id=String(r[4]);
+    if(events.includes(event)&&id){
+      const key=event+'|'+id;
+      if(audit.has(key))audit.set(key,null);
+      else audit.set(key,{index:i,day:isoDate_(r[0])});
+    }
+  });
+  const stamp=(event,id)=>audit.get(event+'|'+id)||null;
+  const movements=[],seen=new Set();
+  function add(event,id,date,amount,source,destination,invalid){
+    if(!date||!validDateSaldoTest_(date))throw Error('Data movimento non valida: controlla archivio.');
+    if(date>until)return;
+    const k=event+'|'+id;
+    const duplicate=seen.has(k);seen.add(k);
+    movements.push({date,amount,source,destination,stamp:stamp(event,id),invalid:!!invalid||duplicate||!id||!Number.isSafeInteger(amount)||amount<0});
+  }
+  const norm=k=>LIQ_TEST.accounts.includes(String(k))?String(k):'?';
+  leggiTabEconomica_(book,'Spese',9).forEach(r=>add('REGISTRA_SPESA_TEST',String(r[0]),isoDate_(r[2]),centesimiLettura_(r[5]),norm(r[8]),'',false));
+  leggiTabEconomica_(book,'Pagamenti',11).forEach(r=>add('CONFERMA_PAGAMENTO_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[6]),norm(r[10]),'',String(r[9])!=='CONFERMATO_TEST'));
+  leggiTabEconomica_(book,'Entrate ricevute',8).forEach(r=>add('REGISTRA_ENTRATA_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[3]),'',norm(r[7]),false));
+  leggiTabEconomica_(book,LIQ_TEST.transfer,7).forEach(r=>add('TRASFERIMENTO_LIQUIDITA_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[4]),norm(r[2]),norm(r[3]),!direzioneLiquiditaConsentita_(String(r[2]),String(r[3]))||centesimiLettura_(r[4])<=0));
+  const accounts={};
+  [['Poste','Saldi Poste','RILEVA_SALDO_POSTE_TEST'],['Postepay',LIQ_TEST.card,'RILEVA_SALDO_POSTEPAY_TEST'],['Contanti',LIQ_TEST.cash,'RILEVA_CONTANTI_TEST']].forEach(([account,sheet,event])=>{
+    const candidates=leggiTabEconomica_(book,sheet,5).map((r,i)=>({id:String(r[0]),date:isoDate_(r[1]),cents:centesimiLettura_(r[2]),stamp:stamp(event,String(r[0])),row:i})).filter(s=>s.id&&validDateSaldoTest_(s.date)&&s.date<=until);
+    candidates.sort((a,b)=>a.date.localeCompare(b.date)||a.row-b.row);
+    const base=candidates[candidates.length-1];
+    if(!base){accounts[account]={cents:null,observed:null,status:'missing',blockers:['Manca il saldo iniziale.'],movementCents:0,count:0};return;}
+    let net=0,count=0,ambiguous=0,unknown=0,invalid=0;
+    movements.forEach(m=>{
+      if(m.source!==account&&m.destination!==account&&m.source!=='?'&&m.destination!=='?')return;
+      if(m.date<base.date)return;
+      if(m.date===base.date){
+        // Una rilevazione retrodatata è trattata come saldo di fine giornata.
+        // Per rilevazioni in giornata si usa la sequenza del registro operazioni.
+        if(base.stamp&&base.stamp.day!==base.date)return;
+        if(!base.stamp||!m.stamp){ambiguous++;return;}
+        if(m.stamp.index<=base.stamp.index)return;
+        if(m.stamp.day!==base.date){ambiguous++;return;}
+      }
+      if(m.invalid){invalid++;return;}
+      if(m.source==='?'||m.destination==='?'){unknown++;return;}
+      net+=(m.destination===account?m.amount:0)-(m.source===account?m.amount:0);count++;
+    });
+    const blockers=[];
+    if(ambiguous)blockers.push('Movimenti nella data della rilevazione con ordine non certo: '+ambiguous);
+    if(unknown)blockers.push('Movimenti senza disponibilità identificata: '+unknown);
+    if(invalid)blockers.push('Movimenti non definitivi o anomali: '+invalid);
+    if(base.cents+net<0)blockers.push('Saldo calcolato negativo: controlla le registrazioni.');
+    accounts[account]={cents:base.cents+net,observed:{date:base.date,cents:base.cents},status:blockers.length?'partial':'estimated',blockers,movementCents:net,count};
+  });
+  const items=LIQ_TEST.accounts.map(k=>accounts[k]);
+  return {asOf:until,accounts,totalCents:items.every(x=>x.cents!==null)?items.reduce((s,x)=>s+x.cents,0):null,
+    partial:items.some(x=>x.status!=='estimated'),
+    note:'Stima dai movimenti registrati, non saldo bancario. Rilevazioni retrodatate a fine giornata; per quelle in giornata, i movimenti successivamente registrati nello stesso giorno sono inclusi. Controlla eventuali operazioni già comprese o non registrate.'};
+}
+
 function datiLiquiditaTest(from,to){
   checkAdmin_();verificaPeriodoEconomico_(from,to);
   const book=ensureLiquiditaTest_();
@@ -879,6 +944,7 @@ function datiLiquiditaTest(from,to){
 
   return {test:true,from:from,to:to,transfers:transfers.sort(function(a,b){return b.date.localeCompare(a.date);}),
     transferredCents:shifted,transferSummary:transferSummary,
+    calculated:saldiCalcolatiTest_(book,to),
     unidentified:unidentified,recordedMovement:recordedMovement,
     expensesBySource:paid,compensiBySource:personnel,usciteBySource:allOut,incomeBySource:incomeBySource,warnings:warnings,
     cash:cash.length?cash[cash.length-1]:null,
@@ -1051,6 +1117,7 @@ function quadroEconomicoTest(from,to){
     paidCents:paidCents,outgoingCents:expenseCents+paidCents,
     outstanding:outstanding,
     netRecordedCents:incomeCents-expenseCents-paidCents,
+    calculated:saldiCalcolatiTest_(book,to),
     poste:poste,
     posteBeforePeriod:!!isBeforePeriod,
     contanti:contanti,
@@ -1068,8 +1135,8 @@ function quadroEconomicoTest(from,to){
     otherMovements:Math.max(0,movimenti.length-100),
     warnings:warnings,
     note:'Il risultato netto riguarda soltanto i movimenti registrati nel periodo, '+
-      'non i saldi di libretto, Postepay e contanti. I saldi sono rilevazioni manuali, '+
-      'che non vengono aggiornate automaticamente. Le pensioni previste non sono incassi; '+
+      'non i saldi di libretto, Postepay e contanti. I saldi calcolati sono stime dai movimenti registrati; '+
+      'le rilevazioni manuali restano distinte. Le pensioni previste non sono incassi; '+
       'per il confronto tra rilevazioni e movimenti usa Disponibilità economiche → Verifica dei saldi.'
   };
 }
