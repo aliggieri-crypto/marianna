@@ -22,7 +22,7 @@ function adminEmailConsentitaMulti_(props,email){
  return adminEmailValidaMulti_(email)&&(email===owner||additional.includes(email));
 }
 
-function checkAdmin_(){const props=PropertiesService.getScriptProperties();if(props.getProperty('ENVIRONMENT')!=='PROD')throw Error('Ambiente operativo non configurato.');const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase(),effective=String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase();if(!active||active!==effective||!adminEmailConsentitaMulti_(props,active))throw Error('Accesso non autorizzato. Accedi con il tuo account Google autorizzato.');return active;}
+function checkAdmin_(){const props=PropertiesService.getScriptProperties();if(props.getProperty('ENVIRONMENT')!=='PROD')throw Error('Ambiente operativo non configurato.');const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase(),effective=String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase();if(!active)throw Error('Accesso non autorizzato [A1]: Google non comunica l’identità dell’utente attivo.');if(active!==effective)throw Error('Accesso non autorizzato [A2]: identità attiva e identità di esecuzione non coincidono.');if(!adminEmailConsentitaMulti_(props,active))throw Error('Accesso non autorizzato [A3]: account riconosciuto ma non presente tra gli amministratori autorizzati.');return active;}
 function checkAdminOwner_(){const who=checkAdmin_();if(who!==String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase())throw Error('Operazione riservata al proprietario.');return who;}
 function identitaAdminTest(){
  const who=checkAdmin_(),result={test:true,user:who,name:'',photo:''};
