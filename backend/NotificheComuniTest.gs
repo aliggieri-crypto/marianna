@@ -120,7 +120,7 @@ function notifMarkCoreTest_(book,role,identity,id,all){
   const events=notifEventsTest_(book).filter(e=>notifVisibleTest_(e,role,identity));
   if(!all&&!events.some(e=>e.key===id))throw Error('Notifica non disponibile.');
   const rows=events.filter(e=>(all||e.key===id)&&!read.has(e.key)).map(e=>[key,e.key,new Date()]);
-  if(rows.length){const sh=book.getSheetByName(NOTIF_TEST.reads);sh.getRange(sh.getLastRow()+1,1,rows.length,3).setValues(rows);}
+  if(rows.length){const sh=book.getSheetByName(NOTIF_TEST.reads);rows.forEach(r=>sh.appendRow(r));}
   return notifListCoreTest_(book,role,identity);
  }finally{lock.releaseLock();}
 }
