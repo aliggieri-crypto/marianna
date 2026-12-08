@@ -108,8 +108,10 @@ body[data-preview="phone"] .header-left strong{overflow-wrap:anywhere}
 
 
 #portalConfirmDialog::backdrop{background:rgba(38,25,28,.58)}
+.notif-bell{position:relative;display:inline-flex!important;align-items:center;justify-content:center;flex:none;width:48px!important;height:48px;padding:8px!important;margin-left:auto;border:1px solid #d5c3c0;border-radius:12px;background:white;color:#8e1f2f}.notif-bell[hidden],.notif-count[hidden]{display:none!important}.notif-count{position:absolute;top:-5px;right:-5px;background:#a51830;color:white;border-radius:20px;min-width:22px;padding:3px;font-size:12px;font-weight:bold}#notifDialog{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 28px);margin:auto;padding:18px;border:1px solid #dfcfca;border-radius:18px;background:#fcfaf5;color:#35282b;overflow:auto}#notifDialog::backdrop{background:#29101666}.notif-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.notif-head h2{margin:0;color:#8e1f2f}.notif-head button{width:auto;min-width:44px;min-height:44px}.notif-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.notif-actions button{flex:1;min-height:44px}.notif-entry{border:1px solid #e4d6ce;border-radius:12px;margin:8px 0;background:white;overflow:hidden}.notif-entry button{width:100%;text-align:left;background:transparent;color:#322a2b;border:0;padding:14px;min-height:64px;display:block}.notif-entry.unread{border-left:5px solid #8e1f2f;background:#fff8f5}.notif-entry strong,.notif-entry span,.notif-entry small{display:block;overflow-wrap:anywhere}.notif-entry strong{font-size:17px;color:#8e1f2f}.notif-entry span{margin:5px 0;font-size:16px;line-height:1.45}.notif-entry small{color:#675358;font-size:13px}.notif-pref{border:1px solid #e4d6ce;padding:12px;border-radius:12px;margin-top:12px}.notif-pref label{display:flex;gap:10px;align-items:center;margin:7px 0}.notif-pref input[type=checkbox]{width:20px;min-width:20px;height:20px;margin:0}.notif-pref select{width:100%}
 </style></head>
-<body><header class="app-header"><div class="header-left"><button type="button" id="menuToggle" aria-label="Apri o chiudi menu" aria-controls="sidebar" aria-expanded="false" hidden>☰</button><div><strong>Marianna · Area personale</strong><p id="headerName">Area personale delle assistenti</p></div></div></header>
+<body><header class="app-header"><div class="header-left"><button type="button" id="menuToggle" aria-label="Apri o chiudi menu" aria-controls="sidebar" aria-expanded="false" hidden>☰</button><div><strong>Marianna · Area personale</strong><p id="headerName">Area personale delle assistenti</p></div></div><button type="button" class="notif-bell" id="notifBell" aria-label="Notifiche" hidden><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notifCount" class="notif-count" hidden></span></button>
+</header><dialog id="notifDialog" aria-labelledby="notifTitle"><div class="notif-head"><h2 id="notifTitle">Notifiche</h2><button type="button" id="notifClose" aria-label="Chiudi notifiche">×</button></div><div class="notif-actions"><button type="button" id="notifAll">Segna tutte come lette</button><button type="button" id="notifRefresh">Aggiorna</button></div><p id="notifStatus" role="status" aria-live="polite"></p><div id="notifEntries"></div></dialog>
 <button type="button" id="menuBackdrop" aria-label="Chiudi menu" tabindex="-1" hidden></button>
 <aside id="sidebar" class="sidebar" hidden aria-label="Menu personale"><div class="sidebar-head">Menu <button type="button" id="menuClose" aria-label="Chiudi menu">×</button></div><nav class="sidebar-nav" aria-label="Funzioni personali"><button type="button" data-section="summary" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Riepilogo</span></button><button type="button" data-section="register" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M12 13v5M9.5 15.5h5"/></svg><span>Registra prestazione</span></button><button type="button" data-section="shifts" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 15l3 3 5-5"/></svg><span>Le mie prestazioni</span></button><button type="button" data-section="payments" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M15 14h3"/></svg><span>I miei pagamenti</span></button><button type="button" data-section="monte" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span>Il mio monte ore</span></button><button type="button" data-section="report" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>Report PDF</span></button></nav><p class="sidebar-caption">Area personale riservata</p></aside><main id="main"><div class="content">
 <p class="test">Ambiente di prova · non inserire dati reali.</p>
@@ -166,7 +168,7 @@ const euro=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('it-IT',{style:'curr
 const dateIt=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().join('/'):String(v||'');
 const duration=m=>Number.isSafeInteger(m)?Math.floor(m/60)+' h '+(m%60)+' min':'Non disponibile';
 const errText=e=>String(e&&e.message?e.message:e||'Servizio non disponibile.');
-function setGate(title,message){if($('conflictPage').open)$('conflictPage').close();$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
+function setGate(title,message){if(window.notifichePortalClear)window.notifichePortalClear();if($('conflictPage').open)$('conflictPage').close();$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
 function secureFailure(e){const msg=errText(e);if(/collegamento non valido|accesso revocato|accesso non autorizzato/i.test(msg)){token='';staffPdfReset();sequence++;monteInvalidate();summary=null;$('rows').replaceChildren();$('payments').replaceChildren();$('summaryData').hidden=true;setGate('Collegamento non valido','Chiedi all’amministratore un nuovo collegamento personale.');return true;}return false;}
 function today(){const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');}
 function init(location){
@@ -176,7 +178,7 @@ function init(location){
  token=match[1];
  google.script.run.withSuccessHandler(r=>{
   if(!r||r.test!==true||!['Sara','Sonia'].includes(r.person)){setGate('Accesso non disponibile','Contatta l’amministratore.');return;}
-  person=r.person;$('greeting').textContent='Ciao '+person+'!';$('headerName').textContent=person+' · Area riservata';$('gate').hidden=true;$('app').hidden=false;$('sidebar').hidden=false;$('menuToggle').hidden=false;document.body.classList.add('authorized');applyPreview();showPanel('register',false);
+  person=r.person;$('greeting').textContent='Ciao '+person+'!';$('headerName').textContent=person+' · Area riservata';$('gate').hidden=true;$('app').hidden=false;$('sidebar').hidden=false;$('menuToggle').hidden=false;document.body.classList.add('authorized');applyPreview();showPanel('register',false);if(window.notifichePortalRefresh)window.notifichePortalRefresh();
  }).withFailureHandler(e=>{if(!secureFailure(e))setGate('Accesso non disponibile','Riapri il collegamento e riprova.');}).verificaLinkPersonaleTest(token);
 }
 const sectionNames={summary:'Il mio riepilogo',register:'Registra prestazione',shifts:'Le mie prestazioni',payments:'I miei pagamenti',report:'Report PDF',monte:'Il mio monte ore'};
@@ -481,5 +483,38 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
   try{dialog.showModal();no.focus();}catch(e){finish(false);}
  });
 }
+
+
+(function(){
+ const el=id=>document.getElementById(id),bell=el('notifBell'),dialog=el('notifDialog'),status=el('notifStatus'),entries=el('notifEntries');
+ let busy=false,version=0,dirty=false;
+ const ready=()=>(!!token&&document.body.classList.contains('authorized'));
+ const send=(kind,id,all,success,failure,prefs)=>{const s=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(kind==='list')s.notifichePersonaleTest(token);else s.leggiNotificaPersonaleTest(token,id,all);};
+ function clear(){version++;busy=false;bell.hidden=true;el('notifCount').hidden=true;entries.replaceChildren();if(dialog.open)dialog.close();}
+ function render(r){
+  if(!r||r.test!==true||!Array.isArray(r.entries)||!Number.isSafeInteger(r.unread))throw Error('Risposta notifiche non valida.');
+  const count=el('notifCount');count.textContent=r.unread>99?'99+':String(r.unread);count.hidden=r.unread===0;bell.hidden=false;bell.setAttribute('aria-label','Notifiche, '+r.unread+' non lette');
+  entries.replaceChildren();status.textContent=r.total?r.unread+' da leggere'+(r.extra?' · Mostrate le prime '+r.entries.length:''):'Non ci sono notifiche.';
+  el('notifAll').disabled=r.unread===0;
+  r.entries.forEach(e=>{
+   const wrap=document.createElement('div'),b=document.createElement('button'),title=document.createElement('strong'),detail=document.createElement('span'),time=document.createElement('small');
+   wrap.className='notif-entry'+(e.read?'':' unread');b.type='button';title.textContent=(e.read?'':'• ')+e.title;detail.textContent=e.detail;const d=new Date(e.at);time.textContent=Number.isNaN(d.getTime())?'':d.toLocaleString('it-IT',{timeZone:'Europe/Rome',dateStyle:'medium',timeStyle:'short'});
+   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;if(e.read){dialog.close();showPanel(e.section);return;}request('mark',e.id,false,()=>{dialog.close();showPanel(e.section);});});
+  });
+  
+ }
+ function request(kind='list',id='',all=false,done){
+  if(!ready()){clear();return;}if(busy)return;busy=true;const v=++version;
+  if(dialog.open)status.textContent=kind==='mark'?'Salvataggio…':'Aggiornamento…';
+  send(kind,id,all,r=>{if(v!==version||!ready())return;busy=false;try{render(r);if(done)done();}catch(e){status.textContent='Notifiche non disponibili.';}},()=>{if(v!==version)return;busy=false;if(!ready()){clear();return;}bell.hidden=false;status.textContent='Notifiche non disponibili. Riprova.';});
+ }
+ bell.addEventListener('click',()=>{if(!ready())return;if(!dialog.open)dialog.showModal();request();});
+ el('notifClose').addEventListener('click',()=>dialog.close());el('notifRefresh').addEventListener('click',()=>request());el('notifAll').addEventListener('click',()=>request('mark','',true));
+ 
+ function tick(){if(!ready()){if(!bell.hidden)clear();return;}bell.hidden=false;if(!document.hidden&&!dialog.open)request();}
+ window.addEventListener('focus',()=>{if(ready()&&!busy&&!dialog.open)request();});document.addEventListener('visibilitychange',tick);
+ setInterval(tick,60000);setTimeout(tick,500);
+ window.notifichePortalRefresh=()=>{if(ready())request();};window.notifichePortalClear=clear;
+})();
 
 </script></body></html>
