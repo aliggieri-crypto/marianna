@@ -714,15 +714,15 @@ function importoPensione_(value){
 }
 
 /**
- * Movimenti tra Poste e contanti, solo nell'archivio di TEST.
+ * Movimenti tra libretto postale, Postepay e contanti, solo nell'archivio di TEST.
  * Progetto Apps Script amministrativo (accesso Solo io).
  *
  * Il prelievo NON è una spesa. I saldi effettivi restano rilevazioni manuali.
  * Le uscite sono conteggiate una volta in Spese/Pagamenti.
  */
 const LIQ_TEST = Object.freeze({
-  transfer:'Trasferimenti liquidità', cash:'Saldi contanti', expense:'Spese',
-  audit:'Audit', methods:['Poste','Contanti','Non specificato']
+  transfer:'Trasferimenti liquidità', cash:'Saldi contanti', card:'Saldi Postepay', expense:'Spese',
+  audit:'Audit', accounts:['Poste','Postepay','Contanti'], methods:['Poste','Postepay','Contanti','Non specificato']
 });
 
 function configuraLiquiditaTest(){
@@ -735,6 +735,8 @@ function configuraLiquiditaTest(){
       ['ID trasferimento','Data trasferimento','Da','A','Importo (€)','Registrato da','Note']);
     creaSchedaLiq_(book,LIQ_TEST.cash,
       ['ID rilevazione','Data saldo','Contanti rilevati (€)','Inserito da','Note']);
+    creaSchedaLiq_(book,LIQ_TEST.card,
+      ['ID rilevazione','Data saldo','Saldo Postepay rilevato (€)','Inserito da','Note']);
     const sh=book.getSheetByName(LIQ_TEST.expense);
     if(!sh)throw new Error('Scheda Spese mancante.');
     const header=String(sh.getRange(1,9).getDisplayValue()||'').trim();
@@ -759,7 +761,7 @@ function creaSchedaLiq_(book,name,headers){
 
 function ensureLiquiditaTest_(){
   const book=getPrestazioniSheet_().getParent();
-  [LIQ_TEST.transfer,LIQ_TEST.cash].forEach(function(n){if(!book.getSheetByName(n))throw new Error('Esegui prima configuraLiquiditaTest.');});
+  [LIQ_TEST.transfer,LIQ_TEST.cash,LIQ_TEST.card].forEach(function(n){if(!book.getSheetByName(n))throw new Error('Esegui prima configuraLiquiditaTest.');});
   if(book.getSheetByName('Spese').getRange(1,9).getDisplayValue()!=='Fonte pagamento')
     throw new Error('Esegui prima configuraLiquiditaTest.');
   return book;
@@ -782,12 +784,15 @@ function datiLiquiditaTest(from,to){
   const poste=leggiTabEconomica_(book,'Saldi Poste',5).map(function(r){
     return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
   }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});
-  const paid={Poste:0,Contanti:0,'Non specificato':0};
+  const card=leggiTabEconomica_(book,LIQ_TEST.card,5).map(function(r){
+    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
+  }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});
+  const paid={Poste:0,Postepay:0,Contanti:0,'Non specificato':0};
   expenses.forEach(function(r){
     const src=LIQ_TEST.methods.indexOf(r.paymentSource)>=0?r.paymentSource:'Non specificato';
     paid[src]+=r.cents;
   });
-  const personnel={Poste:0,Contanti:0,'Non specificato':0};
+  const personnel={Poste:0,Postepay:0,Contanti:0,'Non specificato':0};
   const payments=leggiTabEconomica_(book,'Pagamenti',11);
   const warnings=[];
   payments.forEach(function(r){
@@ -803,69 +808,78 @@ function datiLiquiditaTest(from,to){
     personnel[source]+=centesimiLettura_(r[6]);
   });
   const allOut={Poste:paid.Poste+personnel.Poste,
+    Postepay:paid.Postepay+personnel.Postepay,
     Contanti:paid.Contanti+personnel.Contanti,
     'Non specificato':paid['Non specificato']+personnel['Non specificato']};
   // I trasferimenti sono movimenti interni: non rappresentano uscite
   // complessive e non modificano le rilevazioni dei saldi.
-  const transferSummary={
-    posteToCashCents:0,cashToPosteCents:0,
-    posteToCashCount:0,cashToPosteCount:0
-  };
+  // Solo direzioni realmente previste, senza confondere trasferimenti e spese.
+  const transferSummary={};
+  const flowByAccount={};
+  LIQ_TEST.accounts.forEach(src=>{flowByAccount[src]={inCents:0,outCents:0};});
+  const seenTransfers=new Set();
+  let shifted=0;
   transfers.forEach(function(r){
-    if(r.from==='Poste'&&r.to==='Contanti'){
-      transferSummary.posteToCashCents+=r.cents;
-      transferSummary.posteToCashCount++;
-    }else if(r.from==='Contanti'&&r.to==='Poste'){
-      transferSummary.cashToPosteCents+=r.cents;
-      transferSummary.cashToPosteCount++;
-    }else warnings.push('Trasferimento con direzione non riconosciuta.');
+    if(seenTransfers.has(r.id))throw Error('ID trasferimento duplicato: verificare archivio.');
+    seenTransfers.add(r.id);
+    if(!direzioneLiquiditaConsentita_(r.from,r.to)||!Number.isSafeInteger(r.cents)||r.cents<=0){
+      warnings.push('Trasferimento non valido, escluso dai movimenti attribuiti.');
+      return;
+    }
+    const key=r.from+'>'+r.to;
+    const item=transferSummary[key]||{from:r.from,to:r.to,cents:0,count:0};
+    item.cents+=r.cents;item.count++;transferSummary[key]=item;
+    flowByAccount[r.from].outCents+=r.cents;
+    flowByAccount[r.to].inCents+=r.cents;
+    shifted+=r.cents;
   });
-  const shifted=transfers.reduce(function(s,r){return s+r.cents;},0);
   const unidentified={
     expenseCents:paid['Non specificato'],
     personnelCents:personnel['Non specificato'],
     totalCents:allOut['Non specificato'],
     expenseCount:expenses.filter(function(r){
-      return !['Poste','Contanti'].includes(r.paymentSource);
+      return !LIQ_TEST.accounts.includes(r.paymentSource);
     }).length,
     personnelCount:payments.filter(function(r){
       const day=isoDate_(r[1]);
       return day>=from&&day<=to&&String(r[9]||'')==='CONFERMATO_TEST'&&
-        !['Poste','Contanti'].includes(String(r[10]));
+        !LIQ_TEST.accounts.includes(String(r[10]));
     }).length
   };
   // Questi importi sono movimenti del periodo, NON disponibilità
   // effettive e NON devono essere sommati ai saldi rilevati.
-  const recordedMovement={
-    Poste:{expenseCents:paid.Poste,personnelCents:personnel.Poste,
-      transferInCents:transferSummary.cashToPosteCents,
-      transferOutCents:transferSummary.posteToCashCents,
-      netCents:transferSummary.cashToPosteCents-
-        transferSummary.posteToCashCents-allOut.Poste},
-    Contanti:{expenseCents:paid.Contanti,personnelCents:personnel.Contanti,
-      transferInCents:transferSummary.posteToCashCents,
-      transferOutCents:transferSummary.cashToPosteCents,
-      netCents:transferSummary.posteToCashCents-
-        transferSummary.cashToPosteCents-allOut.Contanti}
-  };
+  const recordedMovement={};
+  LIQ_TEST.accounts.forEach(function(k){
+    const f=flowByAccount[k];
+    recordedMovement[k]={expenseCents:paid[k],personnelCents:personnel[k],
+      transferInCents:f.inCents,transferOutCents:f.outCents,
+      netCents:f.inCents-f.outCents-allOut[k]};
+  });
+  const snapshots=[poste[poste.length-1],card[card.length-1],cash[cash.length-1]];
+  const sameDate=snapshots.every(Boolean)&&snapshots.every(s=>s.date===snapshots[0].date);
+
   return {test:true,from:from,to:to,transfers:transfers.sort(function(a,b){return b.date.localeCompare(a.date);}),
     transferredCents:shifted,transferSummary:transferSummary,
     unidentified:unidentified,recordedMovement:recordedMovement,
     expensesBySource:paid,compensiBySource:personnel,usciteBySource:allOut,warnings:warnings,
     cash:cash.length?cash[cash.length-1]:null,
-    poste:poste.length?poste[poste.length-1]:null,
-    // Questi sono saldi osservati a date potenzialmente diverse, non saldi stimati.
-    combinedObservedCents:cash.length&&poste.length&&cash[cash.length-1].date===poste[poste.length-1].date
-      ?cash[cash.length-1].cents+poste[poste.length-1].cents:null
+    poste:snapshots[0]||null,postepay:snapshots[1]||null,
+    // Non sommare tre rilevazioni effettuate in giorni diversi.
+    combinedObservedCents:sameDate?snapshots.reduce((sum,s)=>sum+s.cents,0):null
   };
+}
+
+function direzioneLiquiditaConsentita_(src,dst){
+  return ['Poste>Postepay','Postepay>Contanti','Poste>Contanti',
+    'Contanti>Poste','Contanti>Postepay'].includes(src+'>'+dst);
 }
 
 function registraTrasferimentoTest(id,date,from,to,amount,note){
   const who=checkAdmin_();
   validaIdEconomico_(id);validaGiornoEconomico_(date);
   const src=String(from||''),dst=String(to||'');
-  if(!((src==='Poste'&&dst==='Contanti')||(src==='Contanti'&&dst==='Poste')))
-    throw new Error('Trasferimento consentito solo tra Poste e contanti.');
+  if(!direzioneLiquiditaConsentita_(src,dst))
+    throw new Error('Direzione del trasferimento non consentita.');
   const cents=parseImportoEconomico_(amount,false);
   const text=testoEconomico_(note,400,false);
   const lock=LockService.getScriptLock();
@@ -890,6 +904,14 @@ function registraTrasferimentoTest(id,date,from,to,amount,note){
 }
 
 function registraSaldoContantiTest(id,date,amount,note){
+  return registraSaldoLiquidita_(LIQ_TEST.cash,'RILEVA_CONTANTI_TEST',id,date,amount,note);
+}
+
+function registraSaldoPostepayTest(id,date,amount,note){
+  return registraSaldoLiquidita_(LIQ_TEST.card,'RILEVA_SALDO_POSTEPAY_TEST',id,date,amount,note);
+}
+
+function registraSaldoLiquidita_(name,event,id,date,amount,note){
   const who=checkAdmin_();
   validaIdEconomico_(id);validaGiornoEconomico_(date);
   const cents=parseImportoEconomico_(amount,true);
@@ -897,7 +919,7 @@ function registraSaldoContantiTest(id,date,amount,note){
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
   try{
-    const book=ensureLiquiditaTest_(),sh=book.getSheetByName(LIQ_TEST.cash);
+    const book=ensureLiquiditaTest_(),sh=book.getSheetByName(name);
     const old=cercaIdEconomico_(sh,id);
     if(old){
       if(isoDate_(old[1])!==date||centesimiLettura_(old[2])!==cents||
@@ -907,7 +929,7 @@ function registraSaldoContantiTest(id,date,amount,note){
     const now=new Date();
     sh.appendRow([id,date,cents/100,who,text]);
     book.getSheetByName(LIQ_TEST.audit).appendRow([
-      now,'RILEVA_CONTANTI_TEST',who,'amministratore',id,
+      now,event,who,'amministratore',id,
       date+' · '+(cents/100).toFixed(2)+' euro'
     ]);
     return {id:id,duplicate:false};
@@ -950,6 +972,7 @@ function quadroEconomicoTest(from,to){
   const pagamenti=leggiTabEconomica_(book,'Pagamenti',11);
   const saldi=leggiTabEconomica_(book,'Saldi Poste',5);
   const saldiContanti=leggiTabEconomica_(book,'Saldi contanti',5);
+  const saldiPostepay=leggiTabEconomica_(book,LIQ_TEST.card,5);
   const movimenti=[];
   const warnings=[];
   let incomeCents=0,expenseCents=0,paidCents=0;
@@ -967,7 +990,7 @@ function quadroEconomicoTest(from,to){
     const cents=centesimiLettura_(r[5]);
     if(cents<0)throw new Error('Spesa negativa nel foglio.');
     expenseCents+=cents;
-    if(!['Poste','Contanti'].includes(String(r[8]||''))){
+    if(!LIQ_TEST.accounts.includes(String(r[8]||''))){
       sourceUnknownExpenseCents+=cents;sourceUnknownExpenseCount++;
     }
     movimenti.push({date:d,kind:'spesa',title:String(r[3]||'')+' · '+String(r[4]||''),cents:-cents});
@@ -982,7 +1005,7 @@ function quadroEconomicoTest(from,to){
     const cents=centesimiLettura_(r[6]);
     if(cents<0)throw new Error('Pagamento negativo nel foglio.');
     paidCents+=cents;
-    if(!['Poste','Contanti'].includes(String(r[10]||''))){
+    if(!LIQ_TEST.accounts.includes(String(r[10]||''))){
       sourceUnknownPaymentCents+=cents;sourceUnknownPaymentCount++;
     }
     movimenti.push({date:d,kind:'personale',title:'Compenso personale · '+String(r[2]||''),cents:-cents});
@@ -998,6 +1021,8 @@ function quadroEconomicoTest(from,to){
     .sort(function(a,b){return a.date.localeCompare(b.date);});
   const contanti=cashEligible.length?cashEligible[cashEligible.length-1]:null;
   const cashBeforePeriod=contanti&&contanti.date<from;
+  const cardEligible=saldiPostepay.map(r=>({date:isoDate_(r[1]),cents:centesimiLettura_(r[2])})).filter(r=>r.date<=to).sort((a,b)=>a.date.localeCompare(b.date));
+  const postepay=cardEligible.length?cardEligible[cardEligible.length-1]:null;
   movimenti.sort(function(a,b){return b.date.localeCompare(a.date);});
   return {
     test:true,from:from,to:to,
@@ -1011,6 +1036,7 @@ function quadroEconomicoTest(from,to){
     posteBeforePeriod:!!isBeforePeriod,
     contanti:contanti,
     contantiBeforePeriod:!!cashBeforePeriod,
+    postepay:postepay,postepayBeforePeriod:!!(postepay&&postepay.date<from),
     sourcesUnspecified:{
       expenseCents:sourceUnknownExpenseCents,
       personnelCents:sourceUnknownPaymentCents,
@@ -1018,19 +1044,19 @@ function quadroEconomicoTest(from,to){
       personnelCount:sourceUnknownPaymentCount,
       totalCents:sourceUnknownExpenseCents+sourceUnknownPaymentCents
     },
-    bothObservedSameDate:!!(poste&&contanti&&poste.date===contanti.date),
+    allObservedSameDate:!!(poste&&postepay&&contanti&&poste.date===postepay.date&&poste.date===contanti.date),
     movimenti:movimenti.slice(0,100),
     otherMovements:Math.max(0,movimenti.length-100),
     warnings:warnings,
     note:'Il risultato netto riguarda soltanto i movimenti registrati nel periodo, '+
-      'non il saldo Poste o i contanti. I saldi sono rilevazioni manuali, '+
+      'non i saldi di libretto, Postepay e contanti. I saldi sono rilevazioni manuali, '+
       'che non vengono aggiornate automaticamente. Le pensioni previste non sono incassi; '+
-      'per il confronto tra rilevazioni e movimenti usa Poste e contanti → Verifica dei saldi.'
+      'per il confronto tra rilevazioni e movimenti usa Disponibilità economiche → Verifica dei saldi.'
   };
 }
 
 /**
- * Riconciliazione prudenziale di Poste e contanti, archivio TEST.
+ * Riconciliazione prudenziale di libretto, Postepay e contanti, archivio TEST.
  * Esegue solo letture: non corregge saldi, non crea movimenti.
  * Le rilevazioni sono punti fermi; movimenti incompleti non generano "quadrature" fittizie.
  */
@@ -1040,6 +1066,7 @@ function riconciliaLiquiditaTest(from,to) {
   const book=ensureLiquiditaTest_();
   const posteRaw=leggiTabEconomica_(book,'Saldi Poste',5);
   const cashRaw=leggiTabEconomica_(book,'Saldi contanti',5);
+  const cardRaw=leggiTabEconomica_(book,LIQ_TEST.card,5);
   const transferRaw=leggiTabEconomica_(book,'Trasferimenti liquidità',7);
   const expenseRaw=leggiTabEconomica_(book,'Spese',9);
   const incomeRaw=leggiTabEconomica_(book,'Entrate ricevute',7);
@@ -1050,7 +1077,7 @@ function riconciliaLiquiditaTest(from,to) {
     }).filter(function(r){return r.date<=to;})
     .sort(function(a,b){return a.date.localeCompare(b.date)||a.id.localeCompare(b.id);});
   };
-  const ps=snapshots(posteRaw,'Poste'),cs=snapshots(cashRaw,'Contanti');
+  const ps=snapshots(posteRaw,'Poste'),cs=snapshots(cashRaw,'Contanti'),ks=snapshots(cardRaw,'Postepay');
   const latest=function(a){return a.length?a[a.length-1]:null;};
   const entries=[];
   const peoplePayments=paidRaw.map(function(r){
@@ -1068,7 +1095,7 @@ function riconciliaLiquiditaTest(from,to) {
   });
   // Si può riconciliare in maniera attendibile solo in assenza di movimenti
   // non attribuiti e con due rilevazioni distinte per ciascuna fonte.
-  [['Poste',ps],['Contanti',cs]].forEach(function(pair){
+  [['Poste',ps],['Postepay',ks],['Contanti',cs]].forEach(function(pair){
     const type=pair[0],arr=pair[1];
     // L'ultima rilevazione deve appartenere al periodo richiesto.
     // La precedente può essere antecedente: costituisce il saldo iniziale.
@@ -1096,16 +1123,18 @@ function riconciliaLiquiditaTest(from,to) {
     });
     const paymentsWithin=peoplePayments.filter(within);
     const unknownPayments=paymentsWithin.filter(function(x){
-      return x.status==='CONFERMATO_TEST'&&!['Poste','Contanti'].includes(x.source);
+      return x.status==='CONFERMATO_TEST'&&!LIQ_TEST.accounts.includes(x.source);
     });
     const incompletePays=paymentsWithin.filter(function(x){
       return x.status!=='CONFERMATO_TEST';
     });
     const unknownIncome=income.filter(within);
     const other=expenses.filter(function(x){
-      return within(x)&&!['Poste','Contanti','Non specificato'].includes(x.source);
+      return within(x)&&!LIQ_TEST.methods.includes(x.source);
     });
     const blockers=[];
+    const invalidTransfers=transfers.filter(x=>within(x)&&(!direzioneLiquiditaConsentita_(x.src,x.dst)||!Number.isSafeInteger(x.cents)||x.cents<=0));
+    if(invalidTransfers.length)blockers.push('Trasferimenti da verificare: '+invalidTransfers.length);
     if(unknownExpenses.length||other.length)
       blockers.push('Spese senza fonte di pagamento: '+(unknownExpenses.length+other.length));
     if(unknownPayments.length)
@@ -1117,9 +1146,9 @@ function riconciliaLiquiditaTest(from,to) {
     // Solo i movimenti con fonte esplicita sono attribuiti.
     const out=expenses.filter(function(x){return within(x)&&x.source===type;})
       .reduce(function(sum,x){return sum+x.cents;},0);
-    const inTransfer=transfers.filter(function(x){return within(x)&&x.dst===type;})
+    const inTransfer=transfers.filter(function(x){return within(x)&&x.dst===type&&direzioneLiquiditaConsentita_(x.src,x.dst)&&x.cents>0;})
       .reduce(function(sum,x){return sum+x.cents;},0);
-    const outTransfer=transfers.filter(function(x){return within(x)&&x.src===type;})
+    const outTransfer=transfers.filter(function(x){return within(x)&&x.src===type&&direzioneLiquiditaConsentita_(x.src,x.dst)&&x.cents>0;})
       .reduce(function(sum,x){return sum+x.cents;},0);
     const paidPersonnel=paymentsWithin.filter(function(x){
       return x.status==='CONFERMATO_TEST'&&x.source===type;
@@ -1133,12 +1162,12 @@ function riconciliaLiquiditaTest(from,to) {
       blockers:blockers,reason:blockers.length?'Confronto parziale: mancano attribuzioni.':(diff===0?'Rilevazioni coerenti con i movimenti registrati.':'Differenza da verificare.')});
   });
   // Non sommare snapshots presi in giorni diversi. Non retrodatare il saldo.
-  const latestPoste=latest(ps),latestCash=latest(cs);
+  const latestPoste=latest(ps),latestCash=latest(cs),latestPostepay=latest(ks);
   return {test:true,from:from,to:to,entries:entries,
-    latestPoste:latestPoste,latestCash:latestCash,
-    totalObservedCents:latestPoste&&latestCash&&latestPoste.date===latestCash.date
-      ?latestPoste.cents+latestCash.cents:null,
-    note:'La riconciliazione considera spese, compensi confermati e trasferimenti attribuiti a Poste o contanti tra due rilevazioni. Entrate senza destinazione, fonti non specificate e pagamenti incompleti rendono il confronto parziale. Le differenze non modificano mai i saldi.'
+    latestPoste:latestPoste,latestPostepay:latestPostepay,latestCash:latestCash,
+    totalObservedCents:latestPoste&&latestPostepay&&latestCash&&latestPoste.date===latestPostepay.date&&latestPoste.date===latestCash.date
+      ?latestPoste.cents+latestPostepay.cents+latestCash.cents:null,
+    note:'La riconciliazione considera spese, compensi confermati e trasferimenti attribuiti a libretto, Postepay o contanti tra due rilevazioni. Entrate senza destinazione, fonti non specificate e pagamenti incompleti rendono il confronto parziale. Le differenze non modificano mai i saldi.'
   };
 }
 
@@ -1156,6 +1185,7 @@ case 'variaPensioneTest': if(args.length!==5)throw Error('Parametri non validi.'
 case 'datiLiquiditaTest': if(args.length!==2)throw Error('Parametri non validi.');return datiLiquiditaTest(...args);
 case 'registraTrasferimentoTest': if(args.length!==6)throw Error('Parametri non validi.');return registraTrasferimentoTest(...args);
 case 'registraSaldoContantiTest': if(args.length!==4)throw Error('Parametri non validi.');return registraSaldoContantiTest(...args);
+ case 'registraSaldoPostepayTest': if(args.length!==4)throw Error('Parametri non validi.');return registraSaldoPostepayTest(...args);
 case 'configuraLiquiditaTest': if(args.length!==0)throw Error('Parametri non validi.');if(identity!==String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase())throw Error('Operazione riservata al proprietario.');return configuraLiquiditaTest(...args);
 case 'quadroEconomicoTest': if(args.length!==2)throw Error('Parametri non validi.');return quadroEconomicoTest(...args);
 case 'riconciliaLiquiditaTest': if(args.length!==2)throw Error('Parametri non validi.');return riconciliaLiquiditaTest(...args);
