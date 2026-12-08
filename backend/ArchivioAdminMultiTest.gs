@@ -750,6 +750,7 @@ function configuraLiquiditaTest(){
     if(ih&&ih!=='Destinazione entrata')throw Error('Colonna H entrate già utilizzata: modifica bloccata.');
     if(!header)sh.getRange(1,9).setValue('Fonte pagamento');
     if(!ih)inc.getRange(1,8).setValue('Destinazione entrata').setFontWeight('bold').setBackground('#e4ede6');
+    creaSchedaLiq_(book,'Verifiche movimenti',['Chiave movimento','Impronta movimento','Verificato','Data verifica','Verificato da']);
     return {ok:true,who:who};
   }finally{lock.releaseLock();}
 }
@@ -1190,7 +1191,72 @@ function riconciliaLiquiditaTest(from,to) {
   };
 }
 
+/** Registro amministrativo: ogni trasferimento compare con segno opposto nei due conti.
+ * Le spunte sono eventi separati, non cambiano importi, saldi o scritture originarie. */
+function movimentiContoTest(conto,from,to){
+  checkAdmin_();verificaPeriodoEconomico_(from,to);
+  if(!['Poste','Postepay','Contanti','Non specificato'].includes(conto))throw Error('Disponibilità non valida.');
+  if((Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Seleziona al massimo 367 giorni.');
+  const book=ensureLiquiditaTest_();
+  const sheet=book.getSheetByName('Verifiche movimenti');
+  if(!sheet)throw Error('Esegui prima configuraLiquiditaTest.');
+  const expected=['Chiave movimento','Impronta movimento','Verificato','Data verifica','Verificato da'];
+  if(sheet.getRange(1,1,1,5).getDisplayValues()[0].some((v,i)=>v!==expected[i]))throw Error('Schema verifiche non valido.');
+  const marks=new Map();
+  leggiTabEconomica_(book,'Verifiche movimenti',5).forEach(r=>marks.set(String(r[0]),r));
+  const result=[],keys=new Set();
+  const norm=s=>LIQ_TEST.accounts.includes(String(s))?String(s):'Non specificato';
+  function add(kind,id,date,account,cents,description,other){
+    if(account!==conto||date<from||date>to)return;
+    if(!validDateSaldoTest_(date)||!Number.isSafeInteger(cents)||cents===0||!id)throw Error('Movimento non valido: controllare archivio.');
+    const key=kind+'|'+id+'|'+account;
+    if(keys.has(key))throw Error('Movimento duplicato: controllare archivio.');
+    keys.add(key);
+    const fingerprint='v1:'+JSON.stringify([key,date,cents,description,other||'']);
+    const mark=marks.get(key);
+    const verified=!!(mark&&String(mark[1])===fingerprint&&String(mark[2])==='SI');
+    result.push({key,fingerprint,date,kind,account,cents,description,other:other||'',verified,
+      verification:verified?auditRecordTest_(mark[4],mark[3]):null});
+  }
+  leggiTabEconomica_(book,'Spese',9).forEach(r=>add('spesa',String(r[0]),isoDate_(r[2]),norm(r[8]),-centesimiLettura_(r[5]),String(r[3])+' · '+String(r[4]),''));
+  leggiTabEconomica_(book,'Pagamenti',11).forEach(r=>{
+    if(String(r[9])==='CONFERMATO_TEST')add('compenso',String(r[0]),isoDate_(r[1]),norm(r[10]),-centesimiLettura_(r[6]),'Compenso · '+String(r[2]),'');
+  });
+  leggiTabEconomica_(book,'Entrate ricevute',8).forEach(r=>add('entrata',String(r[0]),isoDate_(r[1]),norm(r[7]),centesimiLettura_(r[3]),String(r[2]),''));
+  leggiTabEconomica_(book,'Trasferimenti liquidità',7).forEach(r=>{
+    const src=String(r[2]),dst=String(r[3]),day=isoDate_(r[1]),cents=centesimiLettura_(r[4]);
+    if(day<from||day>to)return;
+    if(!direzioneLiquiditaConsentita_(src,dst)||cents<=0)throw Error('Trasferimento non valido: controllare archivio.');
+    const name=k=>k==='Poste'?'Libretto postale':k;
+    const label=name(src)+' → '+name(dst)+(r[6]?' · '+String(r[6]):'');
+    add('trasferimento',String(r[0]),day,src,-cents,label,dst);
+    add('trasferimento',String(r[0]),day,dst,cents,label,src);
+  });
+  result.sort((a,b)=>a.date.localeCompare(b.date)||a.key.localeCompare(b.key));
+  if(result.length>3000)throw Error('Troppi movimenti: riduci il periodo.');
+  const total=result.reduce((a,r)=>a+r.cents,0);
+  return {test:true,account:conto,from,to,entries:result,totalCents:total,
+    verifiedCount:result.filter(r=>r.verified).length};
+}
+function verificaMovimentoContoTest(conto,day,key,fingerprint,checked){
+  const who=checkAdmin_();
+  if(conto==='Non specificato')throw Error('Attribuire prima il movimento alla disponibilità corretta.');
+  if(typeof checked!=='boolean'||typeof key!=='string'||typeof fingerprint!=='string'||key.length>300||fingerprint.length>3000)throw Error('Richiesta non valida.');
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+  try{
+    const entry=movimentiContoTest(conto,day,day).entries.find(r=>r.key===key);
+    if(!entry||entry.fingerprint!==fingerprint)throw Error('Movimento cambiato: aggiorna lo storico.');
+    if(entry.verified===checked)return {test:true,key,verified:checked,duplicate:true,verification:entry.verification};
+    const book=ensureLiquiditaTest_(),now=new Date();
+    book.getSheetByName('Verifiche movimenti').appendRow([key,fingerprint,checked?'SI':'NO',now,who]);
+    return {test:true,key,verified:checked,duplicate:false,verification:checked?auditRecordTest_(who,now):null};
+  }finally{lock.releaseLock();}
+}
+
  switch(payload.operation){
+ case 'movimentiContoTest': if(args.length!==3)throw Error('Parametri non validi.');return movimentiContoTest(...args);
+ case 'verificaMovimentoContoTest': if(args.length!==5)throw Error('Parametri non validi.');return verificaMovimentoContoTest(...args);
  case 'getPrestazioniTest': if(args.length!==0)throw Error('Parametri non validi.');return getPrestazioniTest(...args);
 case 'verificaAdminTest': if(args.length!==0)throw Error('Parametri non validi.');return verificaAdminTest(...args);
 case 'datiEconomiciTest': if(args.length!==2)throw Error('Parametri non validi.');return datiEconomiciTest(...args);
