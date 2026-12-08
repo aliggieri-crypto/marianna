@@ -144,7 +144,7 @@ function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,s
   };
   if(!/^mpay-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(data.requestId)||
      !['sara','sonia'].includes(data.person)||
-     !['Poste','Contanti'].includes(data.source)||
+     !['Postepay','Contanti'].includes(data.source)||
      !/^\d{4}-\d{2}-\d{2}$/.test(data.from)||
      !/^\d{4}-\d{2}-\d{2}$/.test(data.to)||
      data.from>data.to||
@@ -223,7 +223,7 @@ function registraSpesaMariannaPonteTest(requestId,date,categoryId,description,am
     !data.categoryId||data.categoryId.length>100||
     !data.description||data.description.length>180||data.notes.length>400||
     !Number.isSafeInteger(data.amountCents)||data.amountCents<=0||
-    data.amountCents>100000000||!['Poste','Contanti'].includes(data.source))
+    data.amountCents>100000000||!['Postepay','Contanti'].includes(data.source))
     throw new Error('Compila correttamente tutti i campi della spesa.');
   return chiamaSpeseMariannaPonteTest_('registraSpesaTest',data);
 }
