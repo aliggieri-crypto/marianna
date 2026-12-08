@@ -316,7 +316,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <header class="app-header">
   <div class="app-header-left">
     <button type="button" class="menu-toggle" id="menuToggle" aria-label="Apri o chiudi il menu laterale" aria-controls="appSidebar" aria-expanded="true">☰</button>
-    <img class="admin-avatar" id="adminAvatar" alt="" width="48" height="48" hidden><div class="admin-heading"><h1 id="adminTitle">Marianna · amministrazione</h1><p id="adminIdentityHeader">Ambiente di test · accesso riservato</p></div>
+    <img class="admin-avatar" id="adminAvatar" alt="" width="48" height="48" hidden><div class="admin-heading"><h1 id="adminTitle">Marianna · amministrazione</h1><p id="adminIdentityHeader">Accesso riservato</p></div>
   </div>
   <label class="preview-picker">Visualizzazione
     <select id="devicePreview" aria-label="Anteprima interfaccia">
@@ -346,10 +346,10 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
     <button type="button" data-tab="pensioni" aria-pressed="false"><span aria-hidden="true">▤</span> Pensioni</button>
   </nav>
   <button type="button" id="openPortalPreview" class="portal-preview-launch">▣ Anteprima portali</button>
-  <p class="sidebar-caption">Solo archivio di prova</p>
+  
 </aside>
 <main id="appMain">
-<div class="notice"><strong>Ambiente di prova.</strong> Tutte le operazioni modificano soltanto il foglio Google di test. I saldi del libretto sono rilevazioni manuali, non trasferimenti bancari.</div>
+
 
 
 <section data-view="prestazioni" aria-label="Prestazioni registrate">
@@ -363,7 +363,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 
 <div class="card" style="margin:16px 0" aria-labelledby="manualShiftTitle">
 <h2 id="manualShiftTitle" style="margin-top:0">Registra una prestazione</h2>
-<p class="meta">Inserimento manuale da parte dell'amministratore. La prestazione viene registrata nell'archivio di prova, in attesa di approvazione.</p>
+<p class="meta">Inserimento manuale da parte dell'amministratore. La prestazione viene registrata in attesa di approvazione.</p>
 <form id="manualShiftForm">
 <fieldset id="manualShiftFields" style="border:0;padding:0;margin:0;min-width:0">
 <div class="eco-form">
@@ -379,7 +379,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <label class="full">Note facoltative<textarea id="manualShiftNotes" rows="2" maxlength="160"></textarea></label>
 </div>
 <p class="meta" id="manualShiftDuration" aria-live="polite"></p>
-<button type="submit" class="primary" id="manualShiftSubmit" disabled>Registra prestazione di prova</button>
+<button type="submit" class="primary" id="manualShiftSubmit" disabled>Registra prestazione</button>
 </fieldset>
 </form>
 <p class="status" id="manualShiftStatus" role="status" aria-live="polite"></p>
@@ -392,7 +392,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 
 <div class="card report-card" aria-labelledby="reportTitle">
 <h2 id="reportTitle">Report delle prestazioni</h2>
-<p class="status">Prepara il PDF e il riepilogo testuale di una sola assistente. Solo dati di prova.</p>
+<p class="status">Prepara il PDF e il riepilogo testuale di una sola assistente.</p>
 <div class="settlement-form">
 <label>Assistente<select id="reportPerson"><option value="sara">Sara</option><option value="sonia">Sonia</option></select></label>
 <label>Dal<input id="reportFrom" type="date"></label>
@@ -417,7 +417,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 
 <section class="settlement" data-view="pagamenti" aria-labelledby="titolo-saldi">
 <h2 id="titolo-saldi">Calcolo compensi e pagamenti</h2>
-<p class="status">Calcola le prestazioni approvate e non saldate per un periodo. Tutti gli importi sono di prova.</p>
+<p class="status">Calcola le prestazioni approvate e non saldate per un periodo.</p>
 <div class="card">
 <div class="settlement-form">
 <label>Persona incaricata<select id="saldoPersona"><option value="">Caricamento…</option></select></label>
@@ -432,7 +432,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <p id="saldoStatus" class="status" aria-live="polite"></p>
 <p class="meta" id="saldoFiltroHelp">Le prestazioni da saldare sono filtrate per data del servizio. La fonte sarà scelta al momento del pagamento.</p>
 <div id="saldoRisultato"></div>
-<button type="button" id="saldoConferma" class="primary" hidden>Conferma pagamento di test</button>
+<button type="button" id="saldoConferma" class="primary" hidden>Conferma pagamento</button>
 <div id="saldoStorico"></div>
 </div>
 </section>
@@ -455,7 +455,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 
 <section class="eco-section" data-view="spese" aria-labelledby="economiaTitolo">
 <h2 id="economiaTitolo">Spese ed entrate</h2>
-<p class="status">Archivio economico di prova. Registra soltanto operazioni fittizie fino alla messa in produzione.</p>
+<p class="status">Registra le spese e le entrate già avvenute.</p>
 <div class="card">
 <div class="eco-form">
 <label>Dal<input id="ecoDal" type="date" value="2026-12-01"></label>
@@ -473,7 +473,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <button type="button" id="ecoTabEsterno" aria-pressed="false">Movimento con altre persone</button>
 </div>
 <div class="eco-form" id="ecoCampi"></div>
-<button type="button" class="primary" id="ecoSalva">Registra operazione di test</button>
+<button type="button" class="primary" id="ecoSalva">Registra operazione</button>
 <p class="status" id="ecoEsito" role="status" aria-live="polite"></p>
 <p class="eco-caution">I trasferimenti tra disponibilità non sono spese. Gli arretrati sono compresi nell’importo ricevuto. Le pensioni previste non sono accrediti.</p>
 </div>
@@ -494,7 +494,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div id="liqRisultato"></div>
 </div>
 <div class="card" style="margin-top:14px">
-<h3>Nuova registrazione di test</h3>
+<h3>Nuova registrazione</h3>
 <div class="eco-tabs" role="group" aria-label="Tipo movimento">
 <button type="button" id="liqTabTrasferimento" aria-pressed="true">Trasferimento</button>
 <button type="button" id="liqTabPoste" aria-pressed="false">Saldo libretto</button>
@@ -502,7 +502,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <button type="button" id="liqTabContanti" aria-pressed="false">Contanti rilevati</button>
 </div>
 <div class="eco-form" id="liqCampi"></div>
-<button type="button" class="primary" id="liqSalva">Registra operazione di test</button>
+<button type="button" class="primary" id="liqSalva">Registra operazione</button>
 <p id="liqEsito" class="status" role="status" aria-live="polite"></p>
 <p class="eco-caution">Registra solo trasferimenti già effettuati. Quando rilevi un saldo oggi, includi le operazioni già registrate; per una data passata indica il saldo di fine giornata. Registra eventuali commissioni come spese separate.</p>
 </div>
@@ -518,7 +518,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 
 <section class="eco-section" data-view="quadro" id="quadro" aria-labelledby="quadroTitolo">
 <h2 id="quadroTitolo">Quadro economico di Marianna</h2>
-<p class="status">Situazione di prova: previsioni, movimenti registrati e saldo libretto rilevato sono dati distinti.</p>
+<p class="status">Previsioni, movimenti registrati e saldi rilevati sono dati distinti.</p>
 <div class="card">
 <div class="eco-form">
 <label>Dal<input id="quadroDal" type="date" value="2026-10-01"></label>
@@ -555,7 +555,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <label>Decorrenza (primo giorno del mese)<input type="date" id="penDecorrenza" value="2026-10-01"></label>
 <label class="full">Note facoltative<textarea id="penNote" rows="2"></textarea></label>
 </div>
-<button type="button" class="primary" id="penSalva">Registra pensione di test</button>
+<button type="button" class="primary" id="penSalva">Registra pensione</button>
 <p class="status" id="penEsito" role="status" aria-live="polite"></p>
 <p class="eco-caution">Questi sono soltanto importi mensili <strong>previsti</strong>. Non vengono aggiunti alle entrate ricevute né al saldo libretto. Per verificare gli accrediti effettivi si usa la sezione «Entrata ricevuta». Gli arretrati sono gestiti separatamente.</p>
 </div>
@@ -585,7 +585,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div class="monte-card"><h3>Imposta o varia il monte ore settimanale</h3><p class="monte-note">La prima decorrenza può essere precedente a oggi; le variazioni successive devono decorrere da oggi o da una data futura. Una decorrenza già registrata non può essere sovrascritta.</p>
 <form id="monteForm"><div class="monte-fields"><label>Assistente<select id="monteSavePerson"><option value="sara">Sara</option><option value="sonia">Sonia</option></select></label><label>Ore settimanali<input id="monteSaveHours" type="number" min="0" max="168" step="1" value="4" required></label><label>Minuti aggiuntivi<input id="monteSaveMinutes" type="number" min="0" max="59" step="1" value="0" required></label><label>Decorrenza<input id="monteSaveDate" type="date" required></label></div><button type="submit" class="primary" id="monteSave">Registra decorrenza</button></form><p id="monteSaveStatus" class="monte-status" role="status" aria-live="polite"></p></div></section>
 <section id="pressPanel" data-view="pressione" class="eco-section" hidden aria-labelledby="pressTitle">
-<h2 id="pressTitle">Pressione arteriosa</h2><p class="press-private">Ambiente di prova – solo dati fittizi. Diario sanitario riservato.</p>
+<h2 id="pressTitle">Pressione arteriosa</h2><p class="press-private">Diario sanitario riservato.</p>
 <div class="press-card"><h3 id="pressFormTitle">Nuova sessione di misurazione</h3><p class="press-note">Compila almeno una rilevazione completa. Le altre due sono facoltative. Le medie si calcolano sulle sole rilevazioni inserite.</p>
 <form id="pressForm"><div class="press-grid"><label>Data<input id="pressDate" type="date" required></label><label>Ora<input id="pressTime" type="time" required></label><label>Periodo del giorno<select id="pressPeriod"><option value="Mattina">Mattina</option><option value="Metà giornata">Metà giornata</option><option value="Pomeriggio">Pomeriggio</option><option value="Sera">Sera</option><option value="Notte">Notte</option></select></label></div>
 <div class="press-reading"><strong>1ª rilevazione </strong><div class="press-grid"><label>Massima (mmHg)<input id="pressR00" type="number" inputmode="numeric" min="1" max="999" step="1" required></label><label>Minima (mmHg)<input id="pressR01" type="number" inputmode="numeric" min="1" max="999" step="1" required></label><label>Pulsazioni (bpm)<input id="pressR02" type="number" inputmode="numeric" min="1" max="999" step="1" required></label></div></div><div class="press-reading"><strong>2ª rilevazione (facoltativa)</strong><div class="press-grid"><label>Massima (mmHg)<input id="pressR10" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Minima (mmHg)<input id="pressR11" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Pulsazioni (bpm)<input id="pressR12" type="number" inputmode="numeric" min="1" max="999" step="1" ></label></div></div><div class="press-reading"><strong>3ª rilevazione (facoltativa)</strong><div class="press-grid"><label>Massima (mmHg)<input id="pressR20" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Minima (mmHg)<input id="pressR21" type="number" inputmode="numeric" min="1" max="999" step="1" ></label><label>Pulsazioni (bpm)<input id="pressR22" type="number" inputmode="numeric" min="1" max="999" step="1" ></label></div></div>
@@ -595,7 +595,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div class="press-actions"><button type="button" class="primary" id="pressRefresh">Aggiorna storico</button><button type="button" id="pressPdf" disabled>Genera PDF</button></div><p id="pressStatus" class="press-status" role="status" aria-live="polite"></p>
 <div id="pressSummary"></div><div id="pressCharts"></div><div id="pressDaily"></div><div id="pressHistory" class="press-history"></div>
 <div id="pressShare" hidden><h3>Report PDF riservato</h3><p class="press-note">Scarica il documento e allegalo soltanto a un destinatario autorizzato. Nessun dato sanitario viene inserito nell'indirizzo di condivisione.</p><div class="press-actions"><button type="button" id="pressDownload">Scarica PDF</button><button type="button" id="pressWhatsApp">Condividi su WhatsApp</button><label class="press-notes">Destinatario email<select id="pressMailContact"><option value="">Inserisci il destinatario manualmente</option></select></label><button type="button" id="pressEmail" disabled>Invia per email</button><button type="button" id="pressCopy">Copia riepilogo</button></div><p id="pressShareStatus" class="press-status" role="status" aria-live="polite"></p></div></div></section>
-<section id="auditPanel" data-view="audit" hidden aria-labelledby="auditTitle"><div class="card"><h2 id="auditTitle">Registro operazioni</h2><p>Autore e momento delle operazioni registrate nell'archivio di prova. Le informazioni storiche mancanti non vengono inventate.</p><div class="monte-fields"><label>Dal<input id="auditFrom" type="date"></label><label>Al<input id="auditTo" type="date"></label></div><button type="button" class="primary" id="auditRefresh">Aggiorna registro</button><p id="auditStatus" role="status"></p><div id="auditResults"></div></div></section>
+<section id="auditPanel" data-view="audit" hidden aria-labelledby="auditTitle"><div class="card"><h2 id="auditTitle">Registro operazioni</h2><p>Autore e momento delle operazioni registrate nell'archivio.</p><div class="monte-fields"><label>Dal<input id="auditFrom" type="date"></label><label>Al<input id="auditTo" type="date"></label></div><button type="button" class="primary" id="auditRefresh">Aggiorna registro</button><p id="auditStatus" role="status"></p><div id="auditResults"></div></div></section>
 </main>
 <script>
 'use strict';
@@ -675,7 +675,7 @@ function setBusy(next){busy=next;$('#reload').disabled=busy;$('#filter').disable
 function load(){
  setBusy(true);setStatus('Caricamento delle prestazioni…');
  google.script.run.withSuccessHandler(function(result){
-  rows=result.rows||[];setBusy(false);setStatus(rows.length+' prestazioni nell’archivio di prova.');render();
+  rows=result.rows||[];setBusy(false);setStatus(rows.length+' prestazioni registrate.');render();
  }).withFailureHandler(function(err){setBusy(false);setStatus('Errore: '+(err.message||err),true)}).getPrestazioniTest();
 }
 async function changeState(p,next){
@@ -875,16 +875,16 @@ async function confermaSaldo(){
  if(!['Postepay','Contanti'].includes(fonte)){
   statusSaldo('Seleziona Postepay oppure contanti.',true);return;
  }
- if(!await confermaInterna_('ATTENZIONE: registrare il pagamento DI PROVA di '+eur(d.totalCents)+
+ if(!await confermaInterna_('Confermi di aver già effettuato il pagamento di '+eur(d.totalCents)+
    ' a '+d.person+' da '+fonte+' il '+dataIt(paymentDate)+'? Le prestazioni verranno contrassegnate come saldate.'))return;
  if(saldoWriting||saldoPreview!==d||$('#saldoModo').value==='paid'||$('#saldoPersona').value!==d.personId||$('#saldoDal').value!==d.from||$('#saldoAl').value!==d.to||$('#saldoFonte').value!==fonte||$('#saldoDataPagamento').value!==paymentDate)return;
  saldoWriting=true;$('#saldoConferma').hidden=true;$('#saldoCalcola').disabled=true;
  ['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte','saldoDataPagamento'].forEach(id=>$('#'+id).disabled=true);
- statusSaldo('Registrazione del saldo di prova in corso…');
+ statusSaldo('Registrazione del pagamento in corso…');
  google.script.run.withSuccessHandler(function(res){
   saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte','saldoDataPagamento'].forEach(id=>$('#'+id).disabled=false);aggiornaFiltriSaldo();
   $('#saldoCalcola').disabled=false;saldoPreview=null;
-  $('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();statusSaldo('Pagamento di test registrato: '+eur(res.totalCents)+'. Prestazioni saldate: '+res.count);
+  $('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();statusSaldo('Pagamento registrato: '+eur(res.totalCents)+'. Prestazioni saldate: '+res.count);
   load();
  }).withFailureHandler(function(err){
   saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte','saldoDataPagamento'].forEach(id=>$('#'+id).disabled=false);aggiornaFiltriSaldo();
@@ -1029,14 +1029,14 @@ async function ecoSave(){
   method='registraMovimentoEsternoTest';args=[id,day,direction,channel==='Contanti'?'Contanti':'Postepay',person,channel,reason,amount,notes];
  }else{return;}
  const modeAtConfirm=ecoMode;
- if(!await confermaInterna_(method==='registraMovimentoEsternoTest'?'Registrazione TEST: '+args[2]+' · '+args[4]+' · '+args[5]+' · '+args[6]+' · '+amount+' € · '+dataIt(day)+'. Confermi?':'Confermi la registrazione fittizia di '+amount+' € nel solo archivio TEST?'))return;
+ if(!await confermaInterna_(method==='registraMovimentoEsternoTest'?'Registrazione: '+args[2]+' · '+args[4]+' · '+args[5]+' · '+args[6]+' · '+amount+' € · '+dataIt(day)+'. Confermi?':'Confermi la registrazione di '+amount+' €?'))return;
  if(ecoMode!==modeAtConfirm||ecoRequestId!==id)return;
  if(ecoSaving)return;
  ecoSaving=true;$('#ecoSalva').disabled=true;$('#ecoEsito').textContent='Salvataggio in corso…';
  const service=google.script.run.withSuccessHandler(function(result){
   ecoSaving=false;$('#ecoSalva').disabled=false;
   ecoRequestId=null;ecoShowForm(ecoMode);
-  $('#ecoEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Registrazione di prova salvata.';
+  $('#ecoEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Registrazione salvata.';
   ecoLoad();
  }).withFailureHandler(function(e){
   ecoSaving=false;$('#ecoSalva').disabled=false;
@@ -1060,7 +1060,7 @@ function penTabs(mode){
  $('#penVariaTab').setAttribute('aria-pressed',String(mode==='varia'));
  $('#penTipoNuovo').hidden=mode!=='nuova';
  $('#penTipoEsistente').hidden=mode!=='varia';
- $('#penSalva').textContent=mode==='nuova'?'Registra pensione di test':'Registra variazione di test';
+ $('#penSalva').textContent=mode==='nuova'?'Registra pensione':'Registra variazione';
  $('#penEsito').textContent='';
 }
 function penRender(r){
@@ -1116,13 +1116,13 @@ async function penSave(){
  }
  const id=penRequestId||('pen-'+crypto.randomUUID());penRequestId=id;
  if(!await confermaInterna_((penMode==='nuova'?'Creare una pensione':'Registrare la variazione')+
-  ' di TEST per «'+name+'», '+value+' € al mese dal '+date+'?'))return;
+  ' per «'+name+'», '+value+' € al mese dal '+date+'?'))return;
  if(penBusy)return;
  penBusy=true;$('#penSalva').disabled=true;$('#penEsito').textContent='Salvataggio in corso…';
  const service=google.script.run.withSuccessHandler(function(result){
   penBusy=false;$('#penSalva').disabled=false;
   penRequestId=null;
-  $('#penEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Pensione di prova salvata.';
+  $('#penEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Pensione salvata.';
   $('#penTipo').value='';$('#penImporto').value='';$('#penNote').value='';
   penLoad();
  }).withFailureHandler(function(e){
@@ -1518,13 +1518,13 @@ async function liqSave(){
   args=[id,date,amount,note];
   detail='Saldo '+(liqMode==='poste'?'libretto':liqMode==='postepay'?'Postepay':'contanti');
  }
- if(!await confermaInterna_('Registrazione TEST: '+detail+' · '+amount+' € · '+date+'. Confermi?'))return;
+ if(!await confermaInterna_('Registrazione: '+detail+' · '+amount+' € · '+date+'. Confermi?'))return;
  if(liqSaving)return;
  liqSaving=true;$('#liqSalva').disabled=true;$('#liqEsito').textContent='Registrazione in corso…';
  const service=google.script.run.withSuccessHandler(function(result){
   liqSaving=false;$('#liqSalva').disabled=false;
   liqRequestId=null;liqForm(liqMode);
-  $('#liqEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Movimento di prova registrato.';
+  $('#liqEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Movimento registrato.';
   liqLoad();quadroLoad();
  }).withFailureHandler(function(e){
   liqSaving=false;$('#liqSalva').disabled=false;
@@ -1594,7 +1594,7 @@ function budgetAdminRender(data){
   output.append(card);
  });
  output.append(node('p','eco-caution','Il budget è una previsione, non il saldo libretto. Sono esclusi gli arretrati, le spese non registrate e le prestazioni non approvate. Nessun movimento contabile viene creato.'));
- $('#budgetAdminStato').textContent='Budget aggiornato dai dati di prova.';
+ $('#budgetAdminStato').textContent='Budget aggiornato.';
 }
 function budgetAdminLoad(){
  const request=++budgetAdminRequest,from=$('#budgetAdminDal').value,to=$('#budgetAdminAl').value;
@@ -1812,7 +1812,7 @@ function reportGenerateFile(){
   google.script.run.withSuccessHandler(function(data){
    if(!finish())return;
    try{
-    const filename='Prestazioni_'+(person==='sara'?'Sara':'Sonia')+'_'+from+'_'+to+'_TEST.pdf';
+    const filename='Prestazioni_'+(person==='sara'?'Sara':'Sonia')+'_'+from+'_'+to+'.pdf';
     if(!data||data.test!==true||data.person!==person||data.filename!==filename||
        data.mimeType!=='application/pdf'||typeof data.base64!=='string'||
        !data.base64.startsWith('JVBERi0')||data.base64.length>10666668)
@@ -1899,7 +1899,7 @@ async function manualShiftSave(event){
  }
  const payload={person,date,start,end,activity,notes,mezzo,ticketCents:Math.round(Number(raw)*100),
   withForfait:accomp};
- if(!await confermaInterna_('Confermi la registrazione di prova di '+(person==='sara'?'Sara':'Sonia')+' il '+dataIt(date)+' dalle '+start+' alle '+end+'?'))return;
+ if(!await confermaInterna_('Confermi la registrazione di '+(person==='sara'?'Sara':'Sonia')+' il '+dataIt(date)+' dalle '+start+' alle '+end+'?'))return;
  if(manualShiftSaving||!manualShiftLoaded)return;
  const fingerprint=JSON.stringify(payload);
  if(manualShiftPending&&manualShiftPending.fingerprint!==fingerprint){
@@ -2102,7 +2102,7 @@ function pressRender(){
 }
 function pressGenerate(){
  if(!pressData||!pressData.rows.length)return;pressClearPdf();const seq=pressPdfSeq,p=pressFilterArgs(),mode=pressEl('pressMode').value;pressEl('pressPdf').disabled=true;pressEl('pressStatus').textContent='Generazione PDF…';
- const service=google.script.run.withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;try{if(!r||r.test!==true||r.mimeType!=='application/pdf'||!/^Pressione_Marianna_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)||typeof r.base64!=='string')throw Error('Report non valido.');const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));pressFile=new File([bytes],r.filename,{type:'application/pdf'});pressMailTicket=r.mailTicket||null;pressMailBase64=r.base64;pressMailContacts=Array.isArray(r.contacts)?r.contacts:[];const sel=pressEl('pressMailContact');sel.disabled=false;sel.replaceChildren(new Option(pressMailContacts.length?'Seleziona destinatario':'Inserisci il destinatario manualmente',''));pressMailContacts.forEach(x=>sel.add(new Option(x.name+' · '+x.email,x.email)));pressEl('pressEmail').disabled=!pressMailTicket;pressEl('pressShare').hidden=false;pressEl('pressStatus').textContent='PDF pronto.';}catch(e){pressEl('pressStatus').textContent='PDF non disponibile.';}}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;pressEl('pressStatus').textContent='PDF non disponibile. Riprova con un periodo più breve.';});
+ const service=google.script.run.withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;try{if(!r||r.test!==true||r.mimeType!=='application/pdf'||!/^Pressione_Marianna_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.pdf$/.test(r.filename)||typeof r.base64!=='string')throw Error('Report non valido.');const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));pressFile=new File([bytes],r.filename,{type:'application/pdf'});pressMailTicket=r.mailTicket||null;pressMailBase64=r.base64;pressMailContacts=Array.isArray(r.contacts)?r.contacts:[];const sel=pressEl('pressMailContact');sel.disabled=false;sel.replaceChildren(new Option(pressMailContacts.length?'Seleziona destinatario':'Inserisci il destinatario manualmente',''));pressMailContacts.forEach(x=>sel.add(new Option(x.name+' · '+x.email,x.email)));pressEl('pressEmail').disabled=!pressMailTicket;pressEl('pressShare').hidden=false;pressEl('pressStatus').textContent='PDF pronto.';}catch(e){pressEl('pressStatus').textContent='PDF non disponibile.';}}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;pressEl('pressStatus').textContent='PDF non disponibile. Riprova con un periodo più breve.';});
  service.pressionePdfAdminTest(p.from,p.to,p.period,mode);
 }
 function pressDownload(){if(!pressFile)return;const url=URL.createObjectURL(pressFile),a=document.createElement('a');a.href=url;a.download=pressFile.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
@@ -2113,7 +2113,7 @@ function pressInit(){
  pressEl('pressWhatsApp').addEventListener('click',()=>sharePdfWa_(pressFile,'',s=>pressEl('pressShareStatus').textContent=s));
  pressEl('pressMailContact').addEventListener('change',()=>{mailConfirmClose_();pressEl('pressEmail').disabled=!pressMailTicket;});
  pressEl('pressEmail').addEventListener('click',sharePressioneEmail);
- pressEl('pressCopy').addEventListener('click',async()=>{if(!pressData||!pressFile)return;const d=pressData,s='Diario pressione – TEST, dati fittizi\n'+pressFmtDate(d.from)+' – '+pressFmtDate(d.to)+'\nSessioni: '+d.rows.length+' · rilevazioni: '+d.count+'\nMedia: '+pressTriplet(d.avg)+'\nMinimi: '+pressTriplet(d.min)+'\nMassimi: '+pressTriplet(d.max)+'\n'+d.daily.map(r=>pressFmtDate(r.date)+': '+pressTriplet(r.avg)+' ('+r.count+' rilevazioni)').join('\n');try{await navigator.clipboard.writeText(s);pressEl('pressShareStatus').textContent='Riepilogo copiato. Incollalo solo in un messaggio a un destinatario autorizzato.';}catch(e){pressEl('pressShareStatus').textContent='Copia non disponibile. Scarica il PDF.';}});
+ pressEl('pressCopy').addEventListener('click',async()=>{if(!pressData||!pressFile)return;const d=pressData,s='Diario pressione\n'+pressFmtDate(d.from)+' – '+pressFmtDate(d.to)+'\nSessioni: '+d.rows.length+' · rilevazioni: '+d.count+'\nMedia: '+pressTriplet(d.avg)+'\nMinimi: '+pressTriplet(d.min)+'\nMassimi: '+pressTriplet(d.max)+'\n'+d.daily.map(r=>pressFmtDate(r.date)+': '+pressTriplet(r.avg)+' ('+r.count+' rilevazioni)').join('\n');try{await navigator.clipboard.writeText(s);pressEl('pressShareStatus').textContent='Riepilogo copiato. Incollalo solo in un messaggio a un destinatario autorizzato.';}catch(e){pressEl('pressShareStatus').textContent='Copia non disponibile. Scarica il PDF.';}});
 }
 
 pressInit();
@@ -2121,7 +2121,7 @@ pressInit();
 function sharePdfDownload_(file){const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=file.name;a.target='_blank';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
 async function sharePdfWa_(file,phone,status){
  if(!file)return;
- try{if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Documento riservato – TEST'});status('Condivisione richiesta al dispositivo. Scegli WhatsApp e controlla il destinatario.');return;}}catch(e){if(e.name==='AbortError'){status('Condivisione annullata.');return;}}
+ try{if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Documento riservato'});status('Condivisione richiesta al dispositivo. Scegli WhatsApp e controlla il destinatario.');return;}}catch(e){if(e.name==='AbortError'){status('Condivisione annullata.');return;}}
  sharePdfDownload_(file);window.open('https://wa.me/'+(phone||'')+'?text='+encodeURIComponent('Ti invio un documento riservato in allegato.'),'_blank','noopener,noreferrer');status('PDF scaricato. Allega il file manualmente su WhatsApp; se non si apre, apri WhatsApp dal dispositivo.');
 }
 async function sharePdfCopy_(text,status){try{await navigator.clipboard.writeText(text);status('Riepilogo copiato. Condividilo solo con destinatari autorizzati.');}catch(e){status('Copia non disponibile. Usa il PDF.');}}
@@ -2154,7 +2154,7 @@ function mailConfirmOpen_(button,filename,recipient,isValid,send,status,subject,
  const to=field('Destinatario email','input',recipient,254,'email'),sub=field('Oggetto','input',subject,200,'text'),msg=field('Messaggio','textarea',body,10000);
  to.required=true;sub.required=true;
  const file=document.createElement('p');file.textContent='Allegato: '+filename;
- const note=document.createElement('p');note.textContent='Ambiente TEST – dati fittizi. Controlla attentamente il destinatario. Il prefisso [TEST] e l’avviso di prova saranno aggiunti automaticamente.';
+ const note=document.createElement('p');note.textContent='Controlla attentamente il destinatario. Il documento contiene dati riservati.';
  const error=document.createElement('p');error.setAttribute('role','alert');error.style.color='#8e1f2f';
  const yes=document.createElement('button'),no=document.createElement('button');yes.type=no.type='button';yes.textContent='Conferma e invia';no.textContent='Annulla';yes.style.cssText='background:#8e1f2f;color:white;min-height:44px;margin:4px;padding:8px 14px;border:0;border-radius:8px';no.style.cssText='min-height:44px;margin:4px;padding:8px 14px;border:1px solid #8e1f2f;border-radius:8px';
  panel.append(file,note,error,yes,no);button.parentNode.insertBefore(panel,button.nextSibling);
@@ -2174,7 +2174,7 @@ google.script.run.withSuccessHandler(function(result){
  if(!result||result.test!==true||typeof result.user!=='string')return;
  const name=typeof result.name==='string'?result.name.trim():'',avatar=document.getElementById('adminAvatar');
  document.getElementById('adminTitle').textContent=name||'Marianna · amministrazione';
- document.getElementById('adminIdentityHeader').textContent=name?'Amministrazione · TEST':'TEST · '+result.user;
+ document.getElementById('adminIdentityHeader').textContent=name?'Amministrazione':result.user;
  document.getElementById('adminIdentitySidebar').textContent=(name?name+' · ':'')+'Account: '+result.user;
  if(typeof result.photo==='string'&&/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(result.photo)&&result.photo.length<=8500){
   avatar.onload=()=>{avatar.hidden=false;};avatar.onerror=()=>{avatar.hidden=true;};avatar.alt=name||'Profilo amministratore';avatar.src='data:image/jpeg;base64,'+result.photo;
