@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','registraEntrataEsternaMariannaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','auditLeggiTest','homeMariannaTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','registraEntrataEsternaMariannaTest','registraSpostamentoMariannaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','auditLeggiTest','homeMariannaTest']
 });
 
 function doGet(){
@@ -41,6 +41,7 @@ function doPost(e){
     else if(req.action==='elencoCategorieSpeseTest')response=elencoCategorieSpesePonteTest_();
     else if(req.action==='registraSpesaTest')response=registraSpesaPonteTest_(p,req.email,'marianna');
     else if(req.action==='registraEntrataEsternaMariannaTest')response=registraEntrataEsternaMariannaPonteTest_(p,req.email);
+    else if(req.action==='registraSpostamentoMariannaTest')response=registraSpostamentoMariannaPonteTest_(p,req.email);
     else if(req.action==='adminRegistraSpesaTest')response=registraSpesaPonteTest_(p,req.email,'amministratore');
     else if(req.action==='budgetMensileTest'||req.action==='adminBudgetMensileTest')
       response=budgetMensilePonteTest_(p);
