@@ -461,7 +461,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div class="eco-tabs" role="group" aria-label="Tipo movimento">
 <button type="button" id="liqTabTrasferimento" aria-pressed="true">Trasferimento</button>
 <button type="button" id="liqTabPoste" aria-pressed="false">Saldo libretto</button>
-<button type="button" id="liqTabPostepay" aria-pressed="false">Saldo librettopay</button>
+<button type="button" id="liqTabPostepay" aria-pressed="false">Saldo Postepay</button>
 <button type="button" id="liqTabContanti" aria-pressed="false">Contanti rilevati</button>
 </div>
 <div class="eco-form" id="liqCampi"></div>
@@ -1090,7 +1090,7 @@ function quadroRender(data){
   quadroBox('Risultato dei movimenti registrati',data.netRecordedCents,'Entrate ricevute meno uscite registrate'),
   quadroBox('Saldo libretto postale',data.poste?data.poste.cents:null,
    data.poste?'Rilevato il '+data.poste.date+(data.posteBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione'),
-  quadroBox('Saldo librettopay',data.postepay?data.postepay.cents:null,
+  quadroBox('Saldo Postepay',data.postepay?data.postepay.cents:null,
    data.postepay?'Rilevato il '+data.postepay.date+(data.postepayBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione'),
   quadroBox('Ultimi contanti rilevati',data.contanti?data.contanti.cents:null,
    data.contanti?'Rilevati il '+data.contanti.date+(data.contantiBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione')
@@ -1262,7 +1262,7 @@ function liqForm(mode){
   ]));
   area.append(ecoField('Importo trasferito (€)','liqImporto','text'));
  }else{
-  area.append(ecoField(mode==='poste'?'Saldo libretto (€)':mode==='postepay'?'Saldo librettopay (€)':'Contanti contati (€)','liqImporto','text'));
+  area.append(ecoField(mode==='poste'?'Saldo libretto (€)':mode==='postepay'?'Saldo Postepay (€)':'Contanti contati (€)','liqImporto','text'));
  }
  area.append(ecoField('Note facoltative','liqNote','textarea',null,true));
  $('#liqData').value=new Date().toLocaleDateString('sv-SE');
@@ -1276,7 +1276,7 @@ function liqRender(d){
  };
  boxes.append(
   box('Saldo libretto postale',d.poste?eur(d.poste.cents)+' · '+d.poste.date:'Non rilevato'),
-  box('Saldo librettopay',d.postepay?eur(d.postepay.cents)+' · '+d.postepay.date:'Non rilevato'),
+  box('Saldo Postepay',d.postepay?eur(d.postepay.cents)+' · '+d.postepay.date:'Non rilevato'),
   box('Contanti rilevati',d.cash?eur(d.cash.cents)+' · '+d.cash.date:'Non rilevati'),
   box('Trasferimenti',d.transfers.length+' movimenti')
  );
@@ -2034,7 +2034,7 @@ function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#audi
  if(!from.value)from.value=date.slice(0,7)+'-01';if(!to.value)to.value=date;
  const seq=++auditSeq;out.replaceChildren();status.textContent='Caricamento…';btn.disabled=true;
  google.script.run.withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida.';return;}
- const labels={REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo libretto',RILEVA_SALDO_POSTEPAY_TEST:'Rilevazione saldo librettopay',RILEVA_CONTANTI_TEST:'Rilevazione contanti',TRASFERIMENTO_LIQUIDITA_TEST:'Trasferimento interno'};
+ const labels={REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo libretto',RILEVA_SALDO_POSTEPAY_TEST:'Rilevazione saldo Postepay',RILEVA_CONTANTI_TEST:'Rilevazione contanti',TRASFERIMENTO_LIQUIDITA_TEST:'Trasferimento interno'};
  r.entries.forEach(e=>{const card=document.createElement('article');card.className='audit-entry';const title=document.createElement('strong');title.textContent=labels[e.operation]||String(e.operation||'').replace(/_TEST$/,'').replace(/_/g,' ').toLowerCase();card.append(title);auditActorUi_(card,'Autore',{name:e.name,at:e.at});const detail=document.createElement('p');detail.textContent=e.detail||'';card.append(detail);const id=document.createElement('small');id.textContent=e.id?'Riferimento: '+e.id:'';card.append(id);out.append(card);});
  status.textContent=r.total===0?'Nessuna operazione nel periodo.':'Mostrate '+r.entries.length+' di '+r.total+' operazioni. '+(r.total>r.entries.length?'Riduci il periodo per vedere le altre.':'');
  }).withFailureHandler(()=>{if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditAdminTest(from.value,to.value);
