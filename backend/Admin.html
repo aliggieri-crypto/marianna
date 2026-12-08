@@ -322,6 +322,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
     <button type="button" data-tab="pagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
     <button type="button" data-tab="spese" aria-pressed="false"><span aria-hidden="true">≡</span> Spese ed entrate</button>
     <button type="button" data-tab="liquidita" aria-pressed="false"><span aria-hidden="true">⇄</span> Disponibilità economiche</button>
+    <button type="button" data-tab="movimenti" aria-pressed="false"><span aria-hidden="true">✓</span> Movimenti e riconciliazione</button>
     <button type="button" data-tab="pressione" aria-pressed="false"><span aria-hidden="true">♡</span> Pressione arteriosa</button>
     <button type="button" data-tab="monte" aria-pressed="false"><span aria-hidden="true">◷</span> Monte ore assistenti</button>
     <button type="button" data-tab="audit" aria-pressed="false"><span aria-hidden="true">≡</span> Registro operazioni</button>
@@ -405,6 +406,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <label>Visualizza<select id="saldoModo"><option value="due">Prestazioni da saldare</option><option value="paid">Prestazioni già saldate</option><option value="all">Tutti i pagamenti</option></select></label>
 <label>Fonte dei pagamenti saldati<select id="saldoFiltroFonte" disabled><option value="all">Tutte le fonti</option><option value="Postepay">Postepay</option><option value="Contanti">Contanti</option><option value="Poste">Libretto postale (storico)</option><option value="unknown">Non specificato</option></select></label>
 <label id="saldoFonteLabel">Fonte per il nuovo pagamento<select id="saldoFonte"><option value="">Seleziona</option><option value="Postepay">Postepay</option><option value="Contanti">Contanti</option></select></label>
+<label id="saldoDataPagamentoLabel">Data effettiva del pagamento<input id="saldoDataPagamento" type="date"></label>
 <label>Dal<input id="saldoDal" type="date"></label>
 <label>Al<input id="saldoAl" type="date"></label>
 </div>
@@ -414,6 +416,22 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div id="saldoRisultato"></div>
 <button type="button" id="saldoConferma" class="primary" hidden>Conferma pagamento di test</button>
 <div id="saldoStorico"></div>
+</div>
+</section>
+
+
+<section class="eco-section" data-view="movimenti" hidden aria-labelledby="movTitle">
+<h2 id="movTitle">Movimenti e riconciliazione</h2>
+<p class="status">Confronta le registrazioni con l'estratto conto o con la cassa. Le verifiche non modificano i saldi.</p>
+<div class="card">
+<div class="eco-form">
+<label>Disponibilità<select id="movAccount"><option value="Poste">Libretto postale</option><option value="Postepay">Postepay</option><option value="Contanti">Contanti</option><option value="Non specificato">Da attribuire</option></select></label>
+<label>Dal<input id="movFrom" type="date"></label><label>Al<input id="movTo" type="date"></label>
+<label>Visualizza<select id="movFilter"><option value="all">Tutti</option><option value="pending">Da verificare</option><option value="done">Verificati</option></select></label>
+</div>
+<div class="actions"><button type="button" class="primary" id="movRefresh">Aggiorna</button><button type="button" id="movExport" disabled>Esporta per Excel (CSV)</button></div>
+<p id="movStatus" class="status" role="status" aria-live="polite"></p>
+<div id="movResult"></div>
 </div>
 </section>
 
@@ -729,6 +747,7 @@ function aggiornaFiltriSaldo(){
  const mode=$('#saldoModo').value;
  $('#saldoFiltroFonte').disabled=saldoWriting||mode==='due';
  $('#saldoFonteLabel').hidden=mode==='paid'||$('#saldoPersona').value==='all';
+ $('#saldoDataPagamentoLabel').hidden=$('#saldoFonteLabel').hidden;
  $('#saldoFiltroHelp').textContent=mode==='due'?'Periodo riferito alla data del servizio. La fonte sarà scelta al momento del pagamento.':mode==='paid'?'Periodo riferito alla data effettiva del pagamento.':'Il periodo si riferisce alla data del servizio per gli importi da saldare, e alla data del pagamento per lo storico. Il filtro fonte riguarda solo i saldi già registrati.';
 }
 function disegnaStoricoSaldo(data){
@@ -832,35 +851,37 @@ function preparaPersone(){
 async function confermaSaldo(){
  const d=saldoPreview;
  if($('#saldoModo').value==='paid'||saldoWriting||!d||!d.items.length||d.blocked.length||d.personId!==$('#saldoPersona').value||d.from!==$('#saldoDal').value||d.to!==$('#saldoAl').value)return;
- const fonte=$('#saldoFonte').value;
+ const fonte=$('#saldoFonte').value,paymentDate=$('#saldoDataPagamento').value;
+ if(!paymentDate||paymentDate>monteToday()||d.items.some(p=>p.date>paymentDate)){statusSaldo('Indica la data effettiva del pagamento, non precedente alle prestazioni e non futura.',true);return;}
  if(!['Postepay','Contanti'].includes(fonte)){
   statusSaldo('Seleziona Postepay oppure contanti.',true);return;
  }
  if(!await confermaInterna_('ATTENZIONE: registrare il pagamento DI PROVA di '+eur(d.totalCents)+
-   ' a '+d.person+' da '+fonte+'? Le prestazioni verranno contrassegnate come saldate.'))return;
- if(saldoWriting||saldoPreview!==d||$('#saldoModo').value==='paid'||$('#saldoPersona').value!==d.personId||$('#saldoDal').value!==d.from||$('#saldoAl').value!==d.to||$('#saldoFonte').value!==fonte)return;
+   ' a '+d.person+' da '+fonte+' il '+dataIt(paymentDate)+'? Le prestazioni verranno contrassegnate come saldate.'))return;
+ if(saldoWriting||saldoPreview!==d||$('#saldoModo').value==='paid'||$('#saldoPersona').value!==d.personId||$('#saldoDal').value!==d.from||$('#saldoAl').value!==d.to||$('#saldoFonte').value!==fonte||$('#saldoDataPagamento').value!==paymentDate)return;
  saldoWriting=true;$('#saldoConferma').hidden=true;$('#saldoCalcola').disabled=true;
- ['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte'].forEach(id=>$('#'+id).disabled=true);
+ ['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte','saldoDataPagamento'].forEach(id=>$('#'+id).disabled=true);
  statusSaldo('Registrazione del saldo di prova in corso…');
  google.script.run.withSuccessHandler(function(res){
-  saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte'].forEach(id=>$('#'+id).disabled=false);aggiornaFiltriSaldo();
+  saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte','saldoDataPagamento'].forEach(id=>$('#'+id).disabled=false);aggiornaFiltriSaldo();
   $('#saldoCalcola').disabled=false;saldoPreview=null;
   $('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();statusSaldo('Pagamento di test registrato: '+eur(res.totalCents)+'. Prestazioni saldate: '+res.count);
   load();
  }).withFailureHandler(function(err){
-  saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte'].forEach(id=>$('#'+id).disabled=false);aggiornaFiltriSaldo();
+  saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte','saldoDataPagamento'].forEach(id=>$('#'+id).disabled=false);aggiornaFiltriSaldo();
   $('#saldoCalcola').disabled=false;saldoPreview=null;$('#saldoRisultato').replaceChildren();
   statusSaldo('Operazione non conclusa: '+(err.message||err)+'. Verifica il foglio e lo storico prima di riprovare.',true);
- }).confermaPagamentoTest(d.personId,d.from,d.to,d.items.map(function(x){return x.id}),d.totalCents,fonte);
+ }).confermaPagamentoTest(d.personId,d.from,d.to,d.items.map(function(x){return x.id}),d.totalCents,fonte,paymentDate);
 }
 $('#saldoCalcola').addEventListener('click',getSaldo);
 $('#saldoConferma').addEventListener('click',confermaSaldo);
-['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte'].forEach(function(id){
+['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte','saldoDataPagamento'].forEach(function(id){
  $('#'+id).addEventListener('change',function(){
-  if(id==='saldoFonte')return;
+  if(id==='saldoFonte'||id==='saldoDataPagamento')return;
   ++saldoSequence;$('#saldoCalcola').disabled=saldoWriting;saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();aggiornaFiltriSaldo();
  });
 });
+$('#saldoDataPagamento').value=monteToday();$('#saldoDataPagamento').max=monteToday();
 $('#saldoDal').value='2026-12-01';$('#saldoAl').value='2026-12-31';
 
 let ecoMode='spesa',ecoSaving=false,ecoRequestId=null,ecoCategories=[];
@@ -1246,6 +1267,71 @@ function quadroLoad(){
 }
 $('#quadroAggiorna').addEventListener('click',quadroLoad);
 
+
+let movState=null,movSeq=0,movBusy=false;
+function movInvalidate(){
+ ++movSeq;movState=null;$('#movResult').replaceChildren();$('#movExport').disabled=true;$('#movStatus').textContent='Premi Aggiorna.';
+}
+function movRender(){
+ const d=movState,out=$('#movResult');out.replaceChildren();if(!d)return;
+ const count=d.entries.filter(x=>x.verified).length;
+ const summary=node('div','summary');
+ summary.append(node('h3','','Verificati: '+count+' di '+d.entries.length),
+  node('p','meta','Entrate: '+eur(d.entries.reduce((n,x)=>n+Math.max(0,x.cents),0))+' · Uscite: '+eur(d.entries.reduce((n,x)=>n+Math.max(0,-x.cents),0))),
+  node('p','meta','Variazione dei movimenti registrati: '+eur(d.totalCents)+' (non è il saldo del conto)'));
+ if(d.account==='Non specificato')summary.append(node('p','warning','Movimenti senza fonte o destinazione: non possono essere verificati finché non vengono attribuiti.'));
+ out.append(summary);
+ const filter=$('#movFilter').value;
+ const entries=d.entries.filter(x=>filter==='all'||(filter==='done'?x.verified:!x.verified));
+ if(!entries.length)out.append(node('p','meta','Nessun movimento nella selezione.'));
+ entries.forEach(e=>{
+  const line=node('div','line'),label=node('label',''),check=document.createElement('input');
+  check.type='checkbox';check.checked=e.verified;check.disabled=movBusy||d.account==='Non specificato';check.style.cssText='width:20px;height:20px;flex:none;margin:0';
+  label.style.cssText='display:flex;align-items:flex-start;gap:12px;cursor:pointer';
+  const content=node('div','');content.style.flex='1';content.append(node('strong','',e.description),node('div','meta',e.date+' · '+(e.verified?'Verificato':'Da verificare')));
+  const amount=node('strong','',(e.cents>0?'+':'')+eur(e.cents));amount.style.whiteSpace='nowrap';
+  label.append(check,content,amount);line.append(label);
+  if(e.verified&&e.verification)auditActorUi_(line,'Verificato da',e.verification);
+  check.addEventListener('change',()=>movMark(d,e,check.checked));out.append(line);
+ });
+ $('#movExport').disabled=movBusy||!d.entries.length;
+}
+function movLoad(){
+ if(movBusy)return;
+ const account=$('#movAccount').value,from=$('#movFrom').value,to=$('#movTo').value;
+ movInvalidate();
+ if(!from||!to||from>to){$('#movStatus').textContent='Indica un periodo valido.';return;}
+ const seq=movSeq;$('#movStatus').textContent='Caricamento…';
+ google.script.run.withSuccessHandler(d=>{
+  if(seq!==movSeq)return;
+  if(!d||d.test!==true||d.account!==account||d.from!==from||d.to!==to||!Array.isArray(d.entries)||d.entries.some(e=>!e||e.account!==account||typeof e.key!=='string'||typeof e.fingerprint!=='string'||typeof e.verified!=='boolean'||!Number.isSafeInteger(e.cents)||!e.cents||typeof e.description!=='string'||e.date<from||e.date>to)||new Set(d.entries.map(e=>e.key)).size!==d.entries.length||d.entries.reduce((n,e)=>n+e.cents,0)!==d.totalCents){$('#movStatus').textContent='Risposta non valida.';return;}
+  movState=d;$('#movStatus').textContent='Movimenti aggiornati.';movRender();
+ }).withFailureHandler(e=>{if(seq===movSeq)$('#movStatus').textContent='Impossibile leggere i movimenti: '+(e.message||e);}).movimentiContoTest(account,from,to);
+}
+function movMark(d,e,checked){
+ if(movBusy||d!==movState)return;
+ movBusy=true;['movAccount','movFrom','movTo','movFilter','movRefresh'].forEach(id=>$('#'+id).disabled=true);movRender();
+ $('#movStatus').textContent='Salvataggio verifica…';
+ const release=()=>{movBusy=false;['movAccount','movFrom','movTo','movFilter','movRefresh'].forEach(id=>$('#'+id).disabled=false);};
+ google.script.run.withSuccessHandler(r=>{
+  release();if(d!==movState)return;
+  if(!r||r.test!==true||r.key!==e.key||r.verified!==checked){movInvalidate();$('#movStatus').textContent='Esito non confermato. Premi Aggiorna.';return;}
+  e.verified=checked;e.verification=r.verification;$('#movStatus').textContent=checked?'Movimento verificato.':'Verifica annullata.';movRender();
+ }).withFailureHandler(err=>{release();movInvalidate();$('#movStatus').textContent='Esito non confermato. Premi Aggiorna: '+(err.message||err);}).verificaMovimentoContoTest(d.account,e.date,e.key,e.fingerprint,checked);
+}
+function movExport(){
+ const d=movState;if(!d||movBusy)return;
+ // CSV UTF-8 con separatore italiano; neutralizza formule provenienti da testo libero.
+ const cell=(v,text=true)=>{let s=String(v??'');if(text&&/^[\s]*[=+\-@\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+ const money=c=>(c/100).toFixed(2).replace('.',',');
+ const data=[['Data operazione','Disponibilità','Tipo','Descrizione','Entrate EUR','Uscite EUR','Verificato','Verificato da','Data verifica'].map(v=>cell(v)).join(';')];
+ d.entries.forEach(e=>data.push([cell(e.date.split('-').reverse().join('/')),cell(nomeFonteLiquidita(e.account)),cell(e.kind),cell(e.description),cell(e.cents>0?money(e.cents):'',false),cell(e.cents<0?money(-e.cents):'',false),cell(e.verified?'Sì':'No'),cell(e.verification?.name||''),cell(e.verification?.at||'')].join(';')));
+ const url=URL.createObjectURL(new Blob(['\uFEFF'+data.join('\r\n')],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='Movimenti_'+d.account.replace(/\s+/g,'_')+'_'+d.from+'_'+d.to+'_TEST.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+$('#movFrom').value=monteToday().slice(0,7)+'-01';$('#movTo').value=monteToday();
+['movAccount','movFrom','movTo'].forEach(id=>$('#'+id).addEventListener('change',movInvalidate));
+$('#movFilter').addEventListener('change',movRender);$('#movRefresh').addEventListener('click',movLoad);$('#movExport').addEventListener('click',movExport);
+
 let liqMode='trasferimento',liqSaving=false,liqRequestId=null;
 function liqForm(mode){
  liqMode=mode;liqRequestId=null;
@@ -1485,7 +1571,7 @@ function budgetAdminLoad(){
 }
 $('#budgetAdminAggiorna').addEventListener('click',budgetAdminLoad);
 initBudgetAdminPeriod();
-const appViews=['quadro','budget','prestazioni','pagamenti','spese','liquidita','pensioni','monte','pressione','audit'];
+const appViews=['quadro','budget','prestazioni','pagamenti','spese','liquidita','movimenti','pensioni','monte','pressione','audit'];
 function navigateApp(tab){
  if(appViews.indexOf(tab)===-1)tab='quadro';
  document.querySelectorAll('[data-view]').forEach(function(section){
@@ -1499,6 +1585,7 @@ function navigateApp(tab){
  if(tab==='prestazioni'){if(!busy)load();manualShiftLoad();}
  if(tab==='pagamenti'&&!saldoPeopleLoaded)preparaPersone();
  if(tab==='liquidita')liqLoad();
+ if(tab==='movimenti')movLoad();
  if(tab==='pensioni')penLoad();
  if(tab==='monte')monteLoad();
  if(tab==='pressione')pressLoad();else if(typeof pressData!=='undefined'&&pressData)pressInvalidate();
