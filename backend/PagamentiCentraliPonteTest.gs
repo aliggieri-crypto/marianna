@@ -61,7 +61,7 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
   const properties=PropertiesService.getScriptProperties();
   if(properties.getProperty('PAYMENTS_ENABLED_TEST')!=='true')
     throw new Error('Pagamenti non abilitati.');
-  const keys=['expectedCents','from','ids','person','requestId','source','to'];
+  const keys=['expectedCents','from','ids','paymentDate','person','requestId','source','to'];
   if(!p||Object.keys(p).sort().join(',')!==keys.join(','))
     throw new Error('Parametri non validi.');
   const person=String(p.person||'').trim().toLowerCase();
@@ -72,6 +72,9 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
     CONTABILE_PONTE_TEST.source.indexOf(source)<0)
     throw new Error('Pagamento non valido.');
   const period=controlloDatePonte_(p);
+  const paymentDate=String(p.paymentDate||'');
+  controlloDatePonte_({from:paymentDate,to:paymentDate});
+  if(paymentDate<'2020-01-01'||paymentDate>Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd'))throw Error('Data pagamento non valida.');
   const cents=Number(p.expectedCents);
   if(!Number.isSafeInteger(cents)||cents<=0||cents>CONTABILE_PONTE_TEST.maxCents)
     throw new Error('Importo non valido.');
@@ -111,8 +114,8 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
       const row=same[0];
       if(String(row[9])!=='CONFERMATO_TEST'||
         String(row[7]).toLowerCase()!==String(email).toLowerCase()||
-        String(row[10])!==source||denaroPonte_(row[6])!==cents||
-        String(row[3])!==period.from||String(row[4])!==period.to||
+        String(row[10])!==source||dataPonte_(row[1])!==paymentDate||denaroPonte_(row[6])!==cents||
+        dataPonte_(row[3])!==period.from||dataPonte_(row[4])!==period.to||
         String(row[2]).trim().toLowerCase()!==person)
         throw new Error('Pagamento da verificare manualmente.');
       const alreadyDetails=detail.getLastRow()>1?
@@ -123,7 +126,7 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
         alreadyDetails.some(function(key){return p.ids.indexOf(key)<0;}))
         throw new Error('Dettagli del pagamento non corrispondenti.');
       return {paymentId:requestId,duplicate:true,totalCents:cents,
-        count:p.ids.length,source:source,test:true};
+        count:p.ids.length,source:source,paymentDate:paymentDate,test:true};
     }
     if(payRows.some(function(row){return String(row[9]||'').indexOf('IN_CORSO_TEST')===0;}))
       throw new Error('Un pagamento incompleto richiede riconciliazione.');
@@ -171,13 +174,14 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
       const found=indexes.get(item.id)||[];
       if(found.length!==1)throw new Error('Turno mancante o duplicato.');
       const row=rows[found[0]-2];
+      if(dataPonte_(row[2])>paymentDate)throw Error('La data del pagamento precede una prestazione selezionata.');
       if(String(row[14])!=='Approvato'||String(row[20]||'').trim()||
         !['','Non saldato'].includes(String(row[21]||'')))
         throw new Error('Stato turno cambiato.');
     });
 
     const now=new Date();
-    pays.appendRow([requestId,now,preview.name,period.from,period.to,
+    pays.appendRow([requestId,paymentDate,preview.name,period.from,period.to,
       Math.round(preview.minutes/60*100)/100,cents/100,email,now,
       'IN_CORSO_TEST',source]);
     SpreadsheetApp.flush();
@@ -209,11 +213,11 @@ function confermaPagamentoCentralePonteTest_(p,email,role){
       throw new Error('Posizione pagamento variata: riconciliazione necessaria.');
     audit.appendRow([now,'CONFERMA_PAGAMENTO_TEST',email,role,requestId,
       preview.name+' · '+preview.items.length+' turni · '+
-      (cents/100).toFixed(2)+' euro · '+source]);
+      (cents/100).toFixed(2)+' euro · '+source+' · Pagato il '+paymentDate]);
     // Solo dopo lo storico e tutte le allocazioni il pagamento è definitivo.
     pays.getRange(indexed,10).setValue('CONFERMATO_TEST');
     return {paymentId:requestId,duplicate:false,count:preview.items.length,
-      totalCents:cents,source:source,test:true};
+      totalCents:cents,source:source,paymentDate:paymentDate,test:true};
   }finally{lock.releaseLock();}
 }
 function timeInMinutesCentrale_(value){
