@@ -690,3 +690,31 @@ function homeMariannaPonteTest_(p){
  try{const result=budgetMensilePonteTest_({from:previous,to:last});month=result.months.find(x=>x.month===first.slice(0,7))||null;prior=result.months.find(x=>x.month===previous.slice(0,7))||null;}catch(e){}
  return {test:true,today,from:earliest,to:today,month,prior,pendingCount:pending.length,pending:pending.slice(0,100),futurePending,futureApproved,anomalies,people,due,complete,counts,available:homeDisponibilitaTest_(month,due,complete)};
 }
+
+
+/** Diagnostica del proprietario, eseguita dall'editor senza scritture nell'archivio. */
+function diagnosticaCollegamentoProd(){
+  const props=PropertiesService.getScriptProperties();
+  const email=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
+  if(!email||String(Session.getActiveUser().getEmail()||'').trim().toLowerCase()!==email||
+      String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==email)
+    throw Error('Eseguire dall’editor del proprietario.');
+  const result={};
+  function prova(name,fn){
+    try{fn();result[name]='OK';}
+    catch(e){result[name]=String(e&&e.message||e).replace(/https?:\/\/[^\s]+/gi,'[URL]').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,'[email]').replace(/[A-Za-z0-9_-]{30,}/g,'[omesso]').slice(0,200);}
+  }
+  const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
+  const data={from:today.slice(0,7)+'-01',to:today};
+  prova('archivio',()=>archivioPonte_());
+  prova('budgetDiretto',()=>{const r=budgetMensilePonteTest_(data);if(!r||!Array.isArray(r.months))throw Error('Risposta inattesa');});
+  prova('opzioniPrestazioni',()=>{const r=opzioniRegistrazionePrestazioneAdminPonteTest_();if(!r||!r.people||!r.people.length)throw Error('Nessuna assistente attiva');});
+  prova('firmaLocale',()=>{
+    const action='adminBudgetMensileTest',timestamp=Date.now(),nonce=Utilities.getUuid(),secret=String(props.getProperty('BRIDGE_SECRET')||'');
+    const signed='PROD\n'+timestamp+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+    const signature=Utilities.computeHmacSha256Signature(signed,secret).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
+    verificaFirmaPonte_({version:2,email,action,data,timestamp,nonce,signature});
+  });
+  console.log(JSON.stringify(result));
+  return result;
+}
