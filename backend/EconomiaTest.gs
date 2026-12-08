@@ -15,8 +15,8 @@ function registraSpesaTest(id, date, categoryId, description, amount, notes, sou
   const cents = parseImportoEconomico_(amount, false);
   const sourceValue = String(source||'').trim();
   if (!desc) throw new Error('Indica la descrizione della spesa.');
-  if (['Poste','Contanti'].indexOf(sourceValue) === -1)
-    throw new Error('Seleziona Poste oppure Contanti.');
+  if (['Postepay','Contanti'].indexOf(sourceValue) === -1)
+    throw new Error('Seleziona Postepay oppure contanti.');
   if (!String(categoryId||'').trim() || String(categoryId).length>100)
     throw new Error('Seleziona una categoria valida.');
   const result = chiamaPonteAdminTest_('adminRegistraSpesaTest',{
