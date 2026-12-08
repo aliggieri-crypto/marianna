@@ -135,16 +135,17 @@ function anteprimaPagamentoMariannaPonteTest(person,from,to){
  * Il servizio centrale ricalcola il totale e controlla i turni sotto lock.
  * Un requestId stabile impedisce ripetizioni dopo timeout.
  */
-function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,source){
+function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,source,paymentDate){
   const email=verificaIdentitaPonte_();
   const data={
     requestId:String(requestId||''),person:String(person||''),
     from:String(from||''),to:String(to||''),ids:ids,
-    expectedCents:Number(cents),source:String(source||'')
+    expectedCents:Number(cents),source:String(source||''),paymentDate:String(paymentDate||'')
   };
   if(!/^mpay-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(data.requestId)||
      !['sara','sonia'].includes(data.person)||
-     !['Poste','Contanti'].includes(data.source)||
+     !['Postepay','Contanti'].includes(data.source)||
+     !/^\d{4}-\d{2}-\d{2}$/.test(data.paymentDate)||
      !/^\d{4}-\d{2}-\d{2}$/.test(data.from)||
      !/^\d{4}-\d{2}-\d{2}$/.test(data.to)||
      data.from>data.to||
@@ -180,7 +181,7 @@ function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,s
 function chiamaSpeseMariannaPonteTest_(action,data){
   const email=verificaIdentitaPonte_();
   const registration=['opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action);
-  if(!['elencoCategorieSpeseTest','registraSpesaTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action))
+  if(!['elencoCategorieSpeseTest','registraSpesaTest','registraEntrataEsternaMariannaTest','registraSpostamentoMariannaTest','notificheMariannaTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action))
     throw new Error('Operazione non autorizzata.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('BRIDGE_URL')||'').trim();
@@ -223,7 +224,7 @@ function registraSpesaMariannaPonteTest(requestId,date,categoryId,description,am
     !data.categoryId||data.categoryId.length>100||
     !data.description||data.description.length>180||data.notes.length>400||
     !Number.isSafeInteger(data.amountCents)||data.amountCents<=0||
-    data.amountCents>100000000||!['Poste','Contanti'].includes(data.source))
+    data.amountCents>100000000||!['Postepay','Contanti'].includes(data.source))
     throw new Error('Compila correttamente tutti i campi della spesa.');
   return chiamaSpeseMariannaPonteTest_('registraSpesaTest',data);
 }
@@ -467,3 +468,22 @@ function verificaAutorizzazioneEmailMariannaTest(){verificaIdentitaPonte_();retu
 function auditMariannaTest(from,to){return chiamaPressioneMariannaPonteTest_('auditLeggiTest',{from,to});}
 
 function homeMariannaTest(){return chiamaPressioneMariannaPonteTest_('homeMariannaTest',{});}
+
+function registraEntrataEsternaMariannaTest(id,date,person,channel,reason,amount,notes){
+  verificaIdentitaPonte_();
+  const data={id:String(id||''),date:String(date||''),person:String(person||'').trim(),channel:String(channel||''),reason:String(reason||''),amount:String(amount||''),notes:String(notes||'').trim()};
+  if(!/^eco-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(data.id)||!data.person||data.person.length>120||data.notes.length>400||!['Contanti','Bonifico','Ricarica Postepay'].includes(data.channel))throw Error('Controlla i dati dei soldi ricevuti.');
+  const r=chiamaSpeseMariannaPonteTest_('registraEntrataEsternaMariannaTest',data);
+  if(!r||r.test!==true||r.id!==data.id||typeof r.duplicate!=='boolean')throw Error('Esito non confermato.');return r;
+}
+
+function registraSpostamentoMariannaTest(id,date,kind,amount,person,reason,notes){
+ verificaIdentitaPonte_();
+ const data={id:String(id||''),date:String(date||''),kind:String(kind||''),amount:String(amount||''),person:String(person||'').trim(),reason:String(reason||''),notes:String(notes||'').trim()};
+ if(!['ricarica','prelievo','prelievo_libretto','bonifico'].includes(data.kind))throw Error('Operazione non valida.');
+ const r=chiamaSpeseMariannaPonteTest_('registraSpostamentoMariannaTest',data);
+ if(!r||r.test!==true||r.id!==data.id||typeof r.duplicate!=='boolean')throw Error('Esito non confermato.');return r;
+}
+
+function notificheMariannaTest(){return chiamaSpeseMariannaPonteTest_('notificheMariannaTest',{action:'list'});}
+function leggiNotificaMariannaTest(id,all){return chiamaSpeseMariannaPonteTest_('notificheMariannaTest',{action:'mark',id:String(id||''),all:all===true});}

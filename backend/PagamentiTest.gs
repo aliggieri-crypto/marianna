@@ -2,14 +2,14 @@
 function elencoPersoneSaldoTest(){return chiamaArchivioAdminMultiTest_('elencoPersoneSaldoTest',[]);}
 function riepilogoSaldoTest(personId,from,to){return chiamaArchivioAdminMultiTest_('riepilogoSaldoTest',[personId,from,to]);}
 
-function confermaPagamentoTest(personId,from,to,ids,expectedCents,source){
+function confermaPagamentoTest(personId,from,to,ids,expectedCents,source,paymentDate){
   checkAdmin_();
-  if(!['Poste','Contanti'].includes(source))
+  if(!['Postepay','Contanti'].includes(source))
     throw new Error('Indica la fonte del pagamento.');
   const requestId='mpay-'+Utilities.getUuid();
   const data={requestId:requestId,person:String(personId||''),
     from:String(from||''),to:String(to||''),ids:ids,
-    expectedCents:Number(expectedCents),source:String(source)};
+    expectedCents:Number(expectedCents),source:String(source),paymentDate:String(paymentDate||'')};
   return chiamaPonteAdminTest_('adminConfermaPagamentoTest',data);
 }
 function validDateSaldoTest_(str) {

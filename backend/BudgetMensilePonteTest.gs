@@ -50,6 +50,7 @@ function budgetMensilePonteTest_(input) {
   const payments=read('Pagamenti',
     ['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al',
      'Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento']);
+  const reimbursements=leggiMovimentiEsterniTest_(book).filter(r=>r.reimbursement);
   const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
   const months=[];
   let cursor=fromMonth;
@@ -97,6 +98,7 @@ function budgetMensilePonteTest_(input) {
         const date=dataPonte_(r[2]);
         if(date>=start&&date<=cutoff)expenseCents+=denaroPonte_(r[5]);
       });
+      reimbursements.forEach(r=>{if(r.date>=start&&r.date<=cutoff)expenseCents+=r.cents;});
       payments.forEach(function(r){
         const date=dataPonte_(r[1]);
         if(date>=start&&date<=cutoff&&String(r[9]||'').trim()==='CONFERMATO_TEST')

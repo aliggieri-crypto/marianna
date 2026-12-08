@@ -1,6 +1,6 @@
 /** Portale amministrativo TEST: operazioni dell'archivio eseguite dal ponte privato. */
 function datiEconomiciTest(from,to){return chiamaArchivioAdminMultiTest_('datiEconomiciTest',[from,to]);}
-function registraEntrataTest(id,date,kind,amount,period,arrears,notes){return chiamaArchivioAdminMultiTest_('registraEntrataTest',[id,date,kind,amount,period,arrears,notes]);}
+function registraEntrataTest(id,date,kind,amount,period,arrears,notes,destination){return chiamaArchivioAdminMultiTest_('registraEntrataTest',[id,date,kind,amount,period,arrears,notes,destination]);}
 function registraSaldoPosteTest(id,date,amount,notes){return chiamaArchivioAdminMultiTest_('registraSaldoPosteTest',[id,date,amount,notes]);}
 
 function registraSpesaTest(id, date, categoryId, description, amount, notes, source) {
@@ -15,8 +15,8 @@ function registraSpesaTest(id, date, categoryId, description, amount, notes, sou
   const cents = parseImportoEconomico_(amount, false);
   const sourceValue = String(source||'').trim();
   if (!desc) throw new Error('Indica la descrizione della spesa.');
-  if (['Poste','Contanti'].indexOf(sourceValue) === -1)
-    throw new Error('Seleziona Poste oppure Contanti.');
+  if (['Postepay','Contanti'].indexOf(sourceValue) === -1)
+    throw new Error('Seleziona Postepay oppure contanti.');
   if (!String(categoryId||'').trim() || String(categoryId).length>100)
     throw new Error('Seleziona una categoria valida.');
   const result = chiamaPonteAdminTest_('adminRegistraSpesaTest',{
@@ -30,3 +30,5 @@ function registraSpesaTest(id, date, categoryId, description, amount, notes, sou
   });
   return {id:result.id,duplicate:result.duplicate===true};
 }
+
+function registraMovimentoEsternoTest(id,date,direction,account,person,channel,reason,amount,notes){return chiamaArchivioAdminMultiTest_('registraMovimentoEsternoTest',[id,date,direction,account,person,channel,reason,amount,notes]);}

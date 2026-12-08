@@ -7,7 +7,7 @@
  */
 function chiamaPonteAdminTest_(action,data){
   const who=checkAdmin_();
-  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest','adminStoricoPagamentiTest','adminMonteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest'].includes(action))
+  if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest','adminStoricoPagamentiTest','adminMonteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','adminNotificheTest'].includes(action))
     throw new Error('Operazione non consentita.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('ADMIN_BRIDGE_URL')||'').trim();
@@ -281,3 +281,7 @@ function verificaAutorizzazioneEmailAdminTest(){checkAdmin_();return {test:true,
 function chiamaArchivioAdminMultiTest_(operation,args){checkAdmin_();return chiamaPonteAdminTest_('adminOperazioneArchivioTest',{operation,args});}
 
 function auditAdminTest(from,to){return chiamaPonteAdminTest_('adminAuditLeggiTest',{from,to});}
+
+function notificheAdminTest(){return chiamaPonteAdminTest_('adminNotificheTest',{action:'list'});}
+function leggiNotificaAdminTest(id,all){return chiamaPonteAdminTest_('adminNotificheTest',{action:'mark',id:String(id||''),all:all===true});}
+function preferenzeNotificheAdminTest(prefs){return chiamaPonteAdminTest_('adminNotificheTest',{action:'prefs',prefs});}
