@@ -135,16 +135,17 @@ function anteprimaPagamentoMariannaPonteTest(person,from,to){
  * Il servizio centrale ricalcola il totale e controlla i turni sotto lock.
  * Un requestId stabile impedisce ripetizioni dopo timeout.
  */
-function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,source){
+function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,source,paymentDate){
   const email=verificaIdentitaPonte_();
   const data={
     requestId:String(requestId||''),person:String(person||''),
     from:String(from||''),to:String(to||''),ids:ids,
-    expectedCents:Number(cents),source:String(source||'')
+    expectedCents:Number(cents),source:String(source||''),paymentDate:String(paymentDate||'')
   };
   if(!/^mpay-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(data.requestId)||
      !['sara','sonia'].includes(data.person)||
      !['Postepay','Contanti'].includes(data.source)||
+     !/^\d{4}-\d{2}-\d{2}$/.test(data.paymentDate)||
      !/^\d{4}-\d{2}-\d{2}$/.test(data.from)||
      !/^\d{4}-\d{2}-\d{2}$/.test(data.to)||
      data.from>data.to||
