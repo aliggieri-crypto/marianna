@@ -60,8 +60,8 @@ function checkAdmin_(){return identity;}
 
 function getPrestazioniSheet_() {
   const book = archivioPonte_();
-  if (!/archivio test prestazioni/i.test(book.getName())) {
-    throw new Error('Protezione attiva: collegare soltanto la copia di test.');
+  if (book.getName()!=='Marianna – archivio operativo') {
+    throw new Error('Archivio operativo non autorizzato.');
   }
   const sheet = book.getSheetByName(ADMIN_TEST.sheet);
   if (!sheet) throw new Error('Scheda Prestazioni mancante.');

@@ -14,13 +14,14 @@ const PONTE_PRIVATO_TEST = Object.freeze({
 });
 
 function doGet(){
-  return ContentService.createTextOutput('Servizio privato di prova. Nessun dato disponibile.')
+  return ContentService.createTextOutput('Servizio privato. Nessun dato disponibile.')
     .setMimeType(ContentService.MimeType.TEXT);
 }
 function doPost(e){
   try{
     const req=JSON.parse(String(e&&e.postData&&e.postData.contents||''));
     const p=verificaFirmaPonte_(req);
+    archivioPonte_(); // controllo archivio prima di qualsiasi operazione
     let response;
     if(req.action==='adminNotificheTest')response=notifAdminActionTest_(p,req.email);
     else if(req.action==='notificheMariannaTest')response=notifMariannaActionTest_(p,req.email);
@@ -60,7 +61,7 @@ function doPost(e){
     else if(req.action==='adminImpostaForfaitTest')
       response=impostaForfaitAccompagnamentoPonteTest_(p,req.email);
     else throw new Error('Operazione non disponibile.');
-    return rispostaPonte_({ok:true,data:response,test:true});
+    return rispostaPonte_({ok:true,data:response,test:true,environment:'PROD'});
   }catch(err){
     // Mai esporre stack, segreti, nomi di proprietà o dati protetti nel messaggio.
     const raw=String(e&&e.postData&&e.postData.contents||'');
@@ -77,13 +78,14 @@ function verificaFirmaPonte_(req){
   if(!req||typeof req!=='object'||Array.isArray(req))
     throw new Error('Messaggio malformato.');
   const props=PropertiesService.getScriptProperties();
+  if(props.getProperty('ENVIRONMENT')!=='PROD')throw Error('Ambiente operativo non configurato.');
   const secret=String(props.getProperty('BRIDGE_SECRET')||'');
   const adminAction=String(req.action||'').startsWith('admin');
   const expectedEmail=String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();
   const email=String(req.email||'').trim().toLowerCase();
   if(secret.length<64||!(adminAction?adminEmailConsentitaMulti_(props,email):expectedEmail&&email===expectedEmail))
     throw new Error('Configurazione o identità non valida.');
-  if(req.version!==1||PONTE_PRIVATO_TEST.actions.indexOf(req.action)<0)
+  if(req.version!==2||PONTE_PRIVATO_TEST.actions.indexOf(req.action)<0)
     throw new Error('Azione non consentita.');
   if(!Number.isSafeInteger(req.timestamp)||
     Math.abs(Date.now()-req.timestamp)>PONTE_PRIVATO_TEST.maxAgeMs)
@@ -97,7 +99,7 @@ function verificaFirmaPonte_(req){
   const body=JSON.stringify(payload);
   if(body.length>2000)throw new Error('Messaggio troppo grande.');
   const sig=String(req.signature||'');
-  const signed=String(req.timestamp)+'\n'+nonce+'\n'+email+'\n'+req.action+'\n'+body;
+  const signed='PROD\n'+String(req.timestamp)+'\n'+nonce+'\n'+email+'\n'+req.action+'\n'+body;
   const expected=Utilities.computeHmacSha256Signature(signed,secret).map(function(x){
     return ('0'+(x&255).toString(16)).slice(-2);
   }).join('');
@@ -118,11 +120,13 @@ function confrontoHexPonte_(a,b){
   return diff===0;
 }
 function archivioPonte_(){
-  const id=PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if(!id)throw new Error('Archivio non impostato.');
+  const props=PropertiesService.getScriptProperties();
+  if(props.getProperty('ENVIRONMENT')!=='PROD')throw Error('Ambiente operativo non configurato.');
+  const id=String(props.getProperty('SPREADSHEET_ID')||'');
+  const expected=String(props.getProperty('PROD_ARCHIVE_ID')||'');
+  if(!id||id!==expected||id==='1JFQe0cWCl1ZOqbFTdcpelgO_-AuzmrNX8tWEYgy4Ilo')throw Error('Archivio operativo non autorizzato.');
   const book=SpreadsheetApp.openById(id);
-  if(!/archivio test prestazioni/i.test(book.getName()))
-    throw new Error('Collegare solo il foglio test.');
+  if(book.getId()!==expected||book.getName()!=='Marianna – archivio operativo')throw Error('Archivio operativo non autorizzato.');
   return book;
 }
 function controlloDatePonte_(p){
@@ -569,9 +573,9 @@ function diagnosticaMonteOreTest(){
     const secret=String(props.getProperty('BRIDGE_SECRET')||'');
     if(secret.length<64)throw new Error('Configurazione firma non valida');
     const action='adminMonteOreTest',timestamp=Date.now(),nonce=Utilities.getUuid();
-    const signed=String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
+    const signed='PROD\n'+String(timestamp)+'\n'+nonce+'\n'+email+'\n'+action+'\n'+JSON.stringify(data);
     const signature=Utilities.computeHmacSha256Signature(signed,secret).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
-    const req={version:1,email,action,data,timestamp,nonce,signature};
+    const req={version:2,email,action,data,timestamp,nonce,signature};
     const r=JSON.parse(doPost({postData:{contents:JSON.stringify(req)}}).getContent());
     result.richiestaFirmataLocale=r.ok===true&&r.test===true?'OK':'Rifiutata (vedere eventuale errore precedente nel log)';
   }catch(e){result.richiestaFirmataLocale=erroreSicuro(e);}

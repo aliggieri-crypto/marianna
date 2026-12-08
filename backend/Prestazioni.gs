@@ -3,30 +3,41 @@ const MARIANNA = Object.freeze({
   sheet: 'Prestazioni',
   // Blocco di sicurezza: questo backend può usare SOLO lo spreadsheet di prova.
   // Non rimuovere per una pubblicazione definitiva: predisporre un backend separato.
-  testSpreadsheetId: '1JFQe0cWCl1ZOqbFTdcpelgO_-AuzmrNX8tWEYgy4Ilo',
+
   allowedPeople: ['Sara', 'Sonia'],
   allowedActivities: ['Pulizie', 'Assistenza', 'Accompagnamento', 'Altro']
 });
 
 
-const STAFF_URL_TEST='https://script.google.com/macros/s/AKfycbyBauQmRiHP0C4v4Q_SV4t41sCDb8JguTL8i2_T4Em7ktI9zA89t1x_MiTEiZ_qyCHb/exec';
+function prodArchiveId_(){
+ const props=PropertiesService.getScriptProperties();
+ if(props.getProperty('ENVIRONMENT')!=='PROD')throw Error('Ambiente operativo non configurato.');
+ const id=String(props.getProperty('PROD_ARCHIVE_ID')||'');
+ if(!id||id==='1JFQe0cWCl1ZOqbFTdcpelgO_-AuzmrNX8tWEYgy4Ilo')throw Error('Archivio operativo non autorizzato.');
+ return id;
+}
+function staffUrlProd_(){
+ const url=String(PropertiesService.getScriptProperties().getProperty('STAFF_URL')||'').trim();
+ if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||url==='https://script.google.com/macros/s/AKfycbyBauQmRiHP0C4v4Q_SV4t41sCDb8JguTL8i2_T4Em7ktI9zA89t1x_MiTEiZ_qyCHb/exec')throw Error('Configurare il collegamento operativo del personale.');
+ return url;
+}
 function archivioPersonaleTest_(){
  const id=PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
- if(id!==MARIANNA.testSpreadsheetId)throw Error('Solo archivio TEST autorizzato.');
+ if(id!==prodArchiveId_())throw Error('Archivio operativo non autorizzato.');
  const book=SpreadsheetApp.openById(id);
- if(!/archivio test prestazioni/i.test(book.getName()))throw Error('Archivio non autorizzato.');
+ if(book.getId()!==prodArchiveId_()||book.getName()!=='Marianna – archivio operativo')throw Error('Archivio non autorizzato.');
  return book;
 }
 function verificaEditorPersonale_(){
  const book=SpreadsheetApp.getActiveSpreadsheet();
  const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
  const effective=String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase();
- if(!book||book.getId()!==MARIANNA.testSpreadsheetId||!active||active!==effective||!book.getOwner()||String(book.getOwner().getEmail()).trim().toLowerCase()!==active)
-  throw Error('Eseguire esclusivamente nell’editor del proprietario dell’archivio TEST.');
+ if(!book||book.getId()!==prodArchiveId_()||book.getName()!=='Marianna – archivio operativo'||!active||active!==effective||!book.getOwner()||String(book.getOwner().getEmail()).trim().toLowerCase()!==active)
+  throw Error('Eseguire esclusivamente nell’editor del proprietario dell’archivio operativo.');
  return book;
 }
 function creaLinkPersonale_(people,initial){
- const book=verificaEditorPersonale_(),props=PropertiesService.getScriptProperties();
+ const book=verificaEditorPersonale_(),props=PropertiesService.getScriptProperties(),staffUrl=staffUrlProd_();
  const lock=LockService.getScriptLock();lock.waitLock(15000);
  try{
   if(initial&&people.some(p=>props.getProperty('STAFF_LINK_'+p.toUpperCase())))throw Error('Link già configurati. Per sostituirli usa la funzione di rigenerazione individuale.');
@@ -36,7 +47,7 @@ function creaLinkPersonale_(people,initial){
   people.forEach(p=>{
    const token=(Utilities.getUuid()+Utilities.getUuid()).replace(/-/g,'').toLowerCase();
    props.setProperty('STAFF_LINK_'+p.toUpperCase(),digestHex_(salt+':'+token));
-   console.log(p+': '+STAFF_URL_TEST+'#accesso='+token);
+   console.log(p+': '+staffUrl+'#accesso='+token);
   });
   props.deleteProperty('ALLOW_SHORT_TEST_PINS');props.deleteProperty('SARA_CODE_HASH');props.deleteProperty('SONIA_CODE_HASH');
  }finally{lock.releaseLock();}
@@ -51,6 +62,7 @@ function revocaLinkPersonale_(person){
 function revocaLinkSaraTest(){revocaLinkPersonale_('Sara');}
 function revocaLinkSoniaTest(){revocaLinkPersonale_('Sonia');}
 function identitaLinkPersonale_(token){
+ if(PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID')!==prodArchiveId_())throw Error('Archivio operativo non autorizzato.');
  if(typeof token!=='string'||! /^[a-f0-9]{64}$/.test(token))throw Error('Collegamento non valido o revocato.');
  const props=PropertiesService.getScriptProperties(),salt=props.getProperty('STAFF_LINK_SALT');
  if(!salt||salt.length<32)throw Error('Collegamento non valido o revocato.');
@@ -60,7 +72,8 @@ function identitaLinkPersonale_(token){
  return found[0];
 }
 function doGet(){
- return HtmlService.createHtmlOutputFromFile('AreaPersonale').setTitle('Marianna · area personale TEST').addMetaTag('viewport','width=device-width, initial-scale=1');
+ prodArchiveId_();
+ return HtmlService.createHtmlOutputFromFile('AreaPersonale').setTitle('Marianna · area personale').addMetaTag('viewport','width=device-width, initial-scale=1');
 }
 function doPost(){return ContentService.createTextOutput('Usa esclusivamente il nuovo collegamento personale.');}
 function verificaLinkPersonaleTest(token){
@@ -108,7 +121,7 @@ function registraPersonaleInterno_(token,p) {
       return pageResult_(false, 'Servizio non ancora configurato.');
     }
     // Fail-closed: nessuna registrazione se l'ID del foglio cambia.
-    if (sheetId !== MARIANNA.testSpreadsheetId) {
+    if (sheetId !== prodArchiveId_()) {
       return pageResult_(false, 'Archivio non autorizzato. Registrazione bloccata.');
     }
 
@@ -145,9 +158,9 @@ function registraPersonaleInterno_(token,p) {
     }
     try {
       if(identitaLinkPersonale_(token)!==person)throw Error('Accesso revocato.');
-      const book = SpreadsheetApp.openById(sheetId);
-      if (book.getId() !== MARIANNA.testSpreadsheetId ||
-          !/archivio test prestazioni/i.test(book.getName())) {
+      const book = archivioPersonaleTest_();
+      if (book.getId() !== prodArchiveId_() ||
+          book.getName()!=='Marianna – archivio operativo') {
         return pageResult_(false, 'Archivio non autorizzato. Registrazione bloccata.');
       }
       const sheet = book.getSheetByName(MARIANNA.sheet);
@@ -525,7 +538,7 @@ function htmlReportPrestazioniPonteTest_(report){
  totals.push(['Totale',euro(p.total),euro(d.total),euro(p.total+d.total)]);
  return '<!doctype html><html lang="it"><head><meta charset="UTF-8"><style>'+
  '@page{size:A4 landscape;margin:12mm}body{font-family:Arial,sans-serif;font-size:10px;color:#322a2b}h1{font-size:23px;margin:6px 0;color:#54121e}h2{font-size:14px;color:#54121e;margin:12px 0 5px}p{margin:5px 0;line-height:1.4}table{width:100%;border-collapse:collapse;table-layout:fixed;margin:8px 0 12px}thead{display:table-header-group}tr{page-break-inside:avoid}th,td{border:1px solid #e3d6cf;padding:5px;text-align:left;overflow-wrap:break-word;vertical-align:top}th{background:#fceacc;color:#54121e}.test{color:#8e1f2f;font-weight:bold}.note{font-size:9px;color:#675358}.totals tr:last-child td{font-weight:bold;background:#fff1c8}.totals{page-break-inside:avoid}</style></head><body>'+
- '<p class="test">AMBIENTE DI PROVA – DATI FITTIZI</p><h1>Riepilogo delle prestazioni</h1><h2>'+esc(report.name)+'</h2>'+
+ '<p class="test">Documento riservato</p><h1>Riepilogo delle prestazioni</h1><h2>'+esc(report.name)+'</h2>'+
  '<p>Periodo: '+esc(date(report.from))+' – '+esc(date(report.to))+' | Selezione: '+esc(labels[report.filter])+' | Prestazioni: '+report.rows.length+'</p>'+
  '<h2>Riepilogo economico</h2><table class="totals"><thead><tr><th style="width:40%">Voce</th><th>Saldato</th><th>Approvato da saldare (stima)</th><th>Totale</th></tr></thead><tbody>'+
  totals.map(r=>'<tr>'+r.map(td).join('')+'</tr>').join('')+'</tbody></table>'+
@@ -537,7 +550,7 @@ function htmlReportPrestazioniPonteTest_(report){
  '<p class="note">Inf. = durata informativa, non retribuita a ore. n.d. = dato non disponibile o dettaglio non riconciliato. Le prestazioni in attesa, rifiutate o con anomalie non rientrano nei totali economici; gli importi delle prestazioni non saldate sono indicativi. Il documento non è una ricevuta di pagamento.</p></body></html>';
 }
 function blobReportPrestazioniPonteTest_(report){
- const filename='Prestazioni_'+(report.person==='sara'?'Sara':'Sonia')+'_'+report.from+'_'+report.to+'_TEST.pdf';
+ const filename='Prestazioni_'+(report.person==='sara'?'Sara':'Sonia')+'_'+report.from+'_'+report.to+'.pdf';
  return HtmlService.createHtmlOutput(htmlReportPrestazioniPonteTest_(report)).getAs('application/pdf').setName(filename);
 }
 
@@ -547,7 +560,7 @@ function testoReportPrestazioniPonteTest_(report){
  const date=s=>String(s).split('-').reverse().join('/');
  const hours=m=>m===null?'n.d.':Math.floor(m/60)+' h '+(m%60)+' min';
  const labels={all:'Tutte',approved:'Approvate',pending:'In attesa o da verificare',paid:'Saldate',unpaid:'Non saldate',rejected:'Rifiutate'};
- const lines=['AMBIENTE DI PROVA – DATI FITTIZI','Ciao '+report.name+',','Riepilogo prestazioni dal '+date(report.from)+' al '+date(report.to)+'.','Selezione: '+labels[report.filter],''];
+ const lines=['Documento riservato','Ciao '+report.name+',','Riepilogo prestazioni dal '+date(report.from)+' al '+date(report.to)+'.','Selezione: '+labels[report.filter],''];
  const sum={work:0,forfait:0,refund:0,unknown:0,paid:0,due:0,service:0,accomp:0,unquantified:0,pending:0};
  report.rows.forEach(r=>{
   const valid=Number.isSafeInteger(r.workCents)&&Number.isSafeInteger(r.forfaitCents)&&Number.isSafeInteger(r.refunds)&&r.workCents+r.forfaitCents+r.refunds===r.total;
@@ -567,8 +580,8 @@ function testoReportPrestazioniPonteTest_(report){
  lines.push('Totale: '+euro(sum.paid+sum.due),'Già saldato: '+euro(sum.paid),'Da saldare (stima): '+euro(sum.due));
  if(sum.unquantified)lines.push('Prestazioni approvate da verificare: '+sum.unquantified);
  if(sum.pending)lines.push('Prestazioni in attesa o da verificare escluse dal totale: '+sum.pending);
- lines.push('','Grazie!','Report di prova, non è una ricevuta di pagamento.');
- return {subject:'Riepilogo prestazioni TEST – '+report.name+' – '+date(report.from)+' - '+date(report.to),body:lines.join('\n')};
+ lines.push('','Grazie!','Il riepilogo non è una ricevuta di pagamento.');
+ return {subject:'Riepilogo prestazioni – '+report.name+' – '+date(report.from)+' - '+date(report.to),body:lines.join('\n')};
 }
 
 function generaReportPrestazioniPonteTest_(p){
@@ -689,7 +702,7 @@ function mailReportSecret_(){
  try{let s=props.getProperty('REPORT_MAIL_SIGNING_TEST');if(!s){s=Utilities.getUuid()+Utilities.getUuid();props.setProperty('REPORT_MAIL_SIGNING_TEST',s);}return s;}finally{lock.releaseLock();}
 }
 function mailReportEqual_(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
-function mailReportPdfValido_(r){return r&&r.test===true&&r.mimeType==='application/pdf'&&typeof r.filename==='string'&&/^(Prestazioni_(Sara|Sonia)|Pressione_Marianna)_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)&&typeof r.base64==='string'&&r.base64.length<=10666668&&r.base64.startsWith('JVBERi0');}
+function mailReportPdfValido_(r){return r&&r.test===true&&r.mimeType==='application/pdf'&&typeof r.filename==='string'&&/^(Prestazioni_(Sara|Sonia)|Pressione_Marianna)_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.pdf$/.test(r.filename)&&typeof r.base64==='string'&&r.base64.length<=10666668&&r.base64.startsWith('JVBERi0');}
 function mailReportFirma_(data,key){return mailReportHex_(Utilities.computeHmacSha256Signature(JSON.stringify([data.scope,data.filename,data.digest,data.expires,data.nonce]),key));}
 function mailReportAutorizza_(report,scope){
  if(!mailReportPdfValido_(report))throw Error('PDF non valido.');
@@ -709,12 +722,12 @@ function mailReportInvia_(scope,recipient,filename,base64,ticket,verify){
   const entries=Array.isArray(stored.entries)?stored.entries.filter(x=>x.day===day||Number.isSafeInteger(x.expires)&&x.expires>=Date.now()):[];
   const todayEntries=entries.filter(x=>x.day===day);
   if(entries.some(x=>x.nonce===t.nonce))throw Error('Invio già richiesto. Verifica la posta prima di preparare un altro PDF.');
-  if(todayEntries.filter(x=>x.scope===scope).length>=5||todayEntries.length>=20)throw Error('Limite giornaliero TEST raggiunto.');
+  if(todayEntries.filter(x=>x.scope===scope).length>=5||todayEntries.length>=20)throw Error('Limite giornaliero di invio raggiunto.');
   if(MailApp.getRemainingDailyQuota()<1)throw Error('Quota email esaurita.');
-  const subject='[TEST] Documento riservato – '+(filename.startsWith('Pressione_')?'diario pressione':'report prestazioni');
-  const body='Documento di prova con dati fittizi, in allegato. Non è un documento sanitario o contabile definitivo. Non inoltrare senza autorizzazione.';
+  const subject='Documento riservato – '+(filename.startsWith('Pressione_')?'diario pressione':'report prestazioni');
+  const body='Documento riservato in allegato. Non inoltrare senza autorizzazione.';
   entries.push({scope,nonce:t.nonce,day,expires:t.expires});props.setProperty('REPORT_MAIL_STATE_TEST',JSON.stringify({day,entries}));
-  MailApp.sendEmail({to:recipient,subject,body,attachments:[Utilities.newBlob(bytes,'application/pdf',filename)],name:'Marianna – ambiente TEST'});
+  MailApp.sendEmail({to:recipient,subject,body,attachments:[Utilities.newBlob(bytes,'application/pdf',filename)],name:'Gestionale Marianna'});
   return {test:true,sent:true};
  }finally{lock.releaseLock();}
 }

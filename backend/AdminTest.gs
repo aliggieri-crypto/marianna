@@ -5,7 +5,7 @@ function verificaAdminTest(){return chiamaArchivioAdminMultiTest_('verificaAdmin
 function doGet() {
   checkAdmin_();
   return HtmlService.createHtmlOutputFromFile('Admin')
-    .setTitle('Marianna · approvazioni TEST')
+    .setTitle('Marianna · amministrazione')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 function aggiornaStatoTest(id,status) {
@@ -22,7 +22,7 @@ function adminEmailConsentitaMulti_(props,email){
  return adminEmailValidaMulti_(email)&&(email===owner||additional.includes(email));
 }
 
-function checkAdmin_(){const props=PropertiesService.getScriptProperties();const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase(),effective=String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase();if(!active||active!==effective||!adminEmailConsentitaMulti_(props,active))throw Error('Accesso non autorizzato. Accedi con il tuo account Google autorizzato.');return active;}
+function checkAdmin_(){const props=PropertiesService.getScriptProperties();if(props.getProperty('ENVIRONMENT')!=='PROD')throw Error('Ambiente operativo non configurato.');const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase(),effective=String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase();if(!active||active!==effective||!adminEmailConsentitaMulti_(props,active))throw Error('Accesso non autorizzato. Accedi con il tuo account Google autorizzato.');return active;}
 function checkAdminOwner_(){const who=checkAdmin_();if(who!==String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase())throw Error('Operazione riservata al proprietario.');return who;}
 function identitaAdminTest(){
  const who=checkAdmin_(),result={test:true,user:who,name:'',photo:''};

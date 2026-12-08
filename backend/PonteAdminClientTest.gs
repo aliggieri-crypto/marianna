@@ -15,13 +15,13 @@ function chiamaPonteAdminTest_(action,data){
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
      key.length<64)throw new Error('Servizio pagamenti admin non configurato.');
   const timestamp=Date.now(),nonce=Utilities.getUuid();
-  const signed=String(timestamp)+'\n'+nonce+'\n'+who+'\n'+action+'\n'+JSON.stringify(data);
+  const signed='PROD\n'+String(timestamp)+'\n'+nonce+'\n'+who+'\n'+action+'\n'+JSON.stringify(data);
   const signature=Utilities.computeHmacSha256Signature(signed,key).map(function(x){
     return ('0'+(x&255).toString(16)).slice(-2);
   }).join('');
   const response=UrlFetchApp.fetch(url,{
     method:'post',contentType:'application/json',muteHttpExceptions:true,
-    payload:JSON.stringify({version:1,email:who,action:action,data:data,
+    payload:JSON.stringify({version:2,email:who,action:action,data:data,
       timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
   });
   if(response.getResponseCode()!==200)
@@ -29,7 +29,7 @@ function chiamaPonteAdminTest_(action,data){
   let obj;
   try{obj=JSON.parse(response.getContentText());}
   catch(e){throw new Error('Risposta servizio centrale non leggibile.');}
-  if(!obj||obj.ok!==true||obj.test!==true)
+  if(!obj||obj.ok!==true||obj.environment!=='PROD'||obj.test!==true)
     throw new Error('Operazione rifiutata dal servizio centrale. Controlla il registro prima di riprovare.');
   return obj.data;
 }
@@ -57,16 +57,7 @@ function verificaConfigurazionePonteAdminTest(){
  * Riparazione una tantum della URL nel SOLO progetto amministrativo TEST.
  * Non stampa indirizzi/chiavi e non modifica il segreto.
  */
-function ripristinaUrlPonteAdminTest(){
-  checkAdminOwner_();
-  const url='https://script.google.com/macros/s/AKfycbwBk7nT0NKw06LStBExjnO_D7n8Q_Kwl9Y0ygktSH5GpMczKTAyJuwKS8dEF0EG-7g/exec';
-  PropertiesService.getScriptProperties().setProperty('ADMIN_BRIDGE_URL',url);
-  const check=verificaConfigurazionePonteAdminTest();
-  if(!check.urlPresente||!check.urlFormatoCorretto)
-    throw new Error('Impostazione indirizzo non riuscita.');
-  console.log('Indirizzo del ponte configurato correttamente.');
-  return {ok:true};
-}
+
 
 /** Budget amministrativo: stessa base del portale personale, compensi in sola lettura. */
 function leggiBudgetAdminTest(from,to){
@@ -146,7 +137,7 @@ function generaReportAdminTest(person,from,to,filter){
     !['all','approved','pending','paid','unpaid','rejected'].includes(filter))
     throw new Error('Seleziona assistente, periodo (massimo un anno) e stato validi.');
   const report=chiamaPonteAdminTest_('adminReportPrestazioniTest',{person:person,from:from,to:to,filter:filter});
-  const filename='Prestazioni_'+(person==='sara'?'Sara':'Sonia')+'_'+from+'_'+to+'_TEST.pdf';
+  const filename='Prestazioni_'+(person==='sara'?'Sara':'Sonia')+'_'+from+'_'+to+'.pdf';
   if(!report||report.test!==true||report.person!==person||report.filename!==filename||
     report.mimeType!=='application/pdf'||typeof report.base64!=='string'||
     !report.base64.startsWith('JVBERi0')||report.base64.length>10666668||
@@ -229,7 +220,7 @@ function mailReportSecret_(){
  try{let s=props.getProperty('REPORT_MAIL_SIGNING_TEST');if(!s){s=Utilities.getUuid()+Utilities.getUuid();props.setProperty('REPORT_MAIL_SIGNING_TEST',s);}return s;}finally{lock.releaseLock();}
 }
 function mailReportEqual_(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0;}
-function mailReportPdfValido_(r){return r&&r.test===true&&r.mimeType==='application/pdf'&&typeof r.filename==='string'&&/^(Prestazioni_(Sara|Sonia)|Pressione_Marianna)_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)&&typeof r.base64==='string'&&r.base64.length<=10666668&&r.base64.startsWith('JVBERi0');}
+function mailReportPdfValido_(r){return r&&r.test===true&&r.mimeType==='application/pdf'&&typeof r.filename==='string'&&/^(Prestazioni_(Sara|Sonia)|Pressione_Marianna)_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}\.pdf$/.test(r.filename)&&typeof r.base64==='string'&&r.base64.length<=10666668&&r.base64.startsWith('JVBERi0');}
 function mailReportFirma_(data,key){return mailReportHex_(Utilities.computeHmacSha256Signature(JSON.stringify([data.scope,data.filename,data.digest,data.expires,data.nonce]),key));}
 function mailReportAutorizza_(report,scope){
  if(!mailReportPdfValido_(report))throw Error('PDF non valido.');
@@ -250,12 +241,12 @@ function mailReportInvia_(scope,recipient,filename,base64,ticket,verify,draft){
   const entries=Array.isArray(stored.entries)?stored.entries.filter(x=>x.day===day||Number.isSafeInteger(x.expires)&&x.expires>=Date.now()):[];
   const todayEntries=entries.filter(x=>x.day===day);
   if(entries.some(x=>x.nonce===t.nonce))throw Error('Invio già richiesto. Verifica la posta prima di preparare un altro PDF.');
-  if(todayEntries.filter(x=>x.scope===scope).length>=5||todayEntries.length>=20)throw Error('Limite giornaliero TEST raggiunto.');
+  if(todayEntries.filter(x=>x.scope===scope).length>=5||todayEntries.length>=20)throw Error('Limite giornaliero di invio raggiunto.');
   if(MailApp.getRemainingDailyQuota()<1)throw Error('Quota email esaurita.');
-  const subject='[TEST] '+draft.subject.trim().replace(/^\[TEST\]\s*/i,'');
-  const body=draft.body+'\n\nDocumento di prova con dati fittizi. Non è un documento sanitario o contabile definitivo. Non inoltrare senza autorizzazione.';
+  const subject=draft.subject.trim();
+  const body=draft.body+'\n\nDocumento riservato. Non inoltrare senza autorizzazione.';
   entries.push({scope,nonce:t.nonce,day,expires:t.expires});props.setProperty('REPORT_MAIL_STATE_TEST',JSON.stringify({day,entries}));
-  MailApp.sendEmail({to:recipient,subject,body,attachments:[Utilities.newBlob(bytes,'application/pdf',filename)],name:'Marianna – ambiente TEST'});
+  MailApp.sendEmail({to:recipient,subject,body,attachments:[Utilities.newBlob(bytes,'application/pdf',filename)],name:'Gestionale Marianna'});
   return {test:true,sent:true};
  }finally{lock.releaseLock();}
 }
