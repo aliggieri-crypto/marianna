@@ -888,6 +888,7 @@ function ecoShowForm(mode){
  }else if(mode==='entrata'){
   area.append(ecoField('Tipologia (es. pensione)','ecoTipologia','text'));
   area.append(ecoField('Importo ricevuto (€)','ecoImporto','text'));
+  area.append(ecoField('Accreditato su','ecoDestinazione','select',[{id:'',name:'Seleziona'},{id:'Poste',name:'Libretto postale'},{id:'Postepay',name:'Postepay'},{id:'Contanti',name:'Contanti'}]));
   area.append(ecoField('Periodo di riferimento (facoltativo)','ecoPeriodo','text'));
   area.append(ecoField('Di cui arretrati (€; facoltativo)','ecoArretrati','text'));
  }
@@ -926,7 +927,7 @@ function ecoShow(result){
  const combined=[
   ...result.expenses.map(p=>({date:p.date,label:'Spesa · '+p.category+' · '+p.description,cents:-p.cents,source:p.source,actor:p.actor})),
   ...result.payments.map(p=>({date:p.date,label:'Compensi assistenti · '+p.person,cents:-p.cents,source:p.source,actor:p.actor})),
-  ...result.income.map(p=>({date:p.date,label:'Entrata · '+p.kind,cents:p.cents,actor:p.actor}))
+  ...result.income.map(p=>({date:p.date,label:'Entrata · '+p.kind,cents:p.cents,source:p.destination,actor:p.actor}))
  ].sort((a,b)=>b.date.localeCompare(a.date));
  if(!combined.length)lines.append(node('p','','Nessun movimento nel periodo.'));
  combined.slice(0,30).forEach(function(p){
@@ -967,8 +968,10 @@ async function ecoSave(){
   method='registraSpesaTest';
   args=[id,day,$('#ecoCategoria').value,$('#ecoDescrizione').value,amount,notes,$('#ecoFonte').value];
  }else if(ecoMode==='entrata'){
+  const destination=$('#ecoDestinazione').value;
+  if(!['Poste','Postepay','Contanti'].includes(destination)){$('#ecoEsito').textContent='Seleziona la destinazione dell’entrata.';return;}
   method='registraEntrataTest';
-  args=[id,day,$('#ecoTipologia').value,amount,$('#ecoPeriodo').value,$('#ecoArretrati').value,notes];
+  args=[id,day,$('#ecoTipologia').value,amount,$('#ecoPeriodo').value,$('#ecoArretrati').value,notes,destination];
  }else{return;}
  if(!await confermaInterna_('Confermi la registrazione fittizia di '+amount+' € nel solo archivio TEST?'))return;
  if(ecoSaving)return;
@@ -1301,6 +1304,7 @@ function liqRender(d){
    if(!flow)return;
    const area=node('div','line');
    area.append(node('strong','',name));
+   area.append(node('div','','Entrate: '+eur(flow.incomeCents)));
    area.append(node('div','','Spese: '+eur(flow.expenseCents)+
      ' · Compensi: '+eur(flow.personnelCents)));
    area.append(node('div','','Trasferimenti in entrata: '+eur(flow.transferInCents)+
@@ -1314,7 +1318,8 @@ function liqRender(d){
   unknown.append(node('div','','Spese: '+eur(d.unidentified.expenseCents)+
     ' ('+d.unidentified.expenseCount+') · Compensi: '+
     eur(d.unidentified.personnelCents)+' ('+d.unidentified.personnelCount+')'));
-  unknown.append(node('div','','Totale da chiarire: '+eur(d.unidentified.totalCents)));
+  unknown.append(node('div','','Uscite da chiarire: '+eur(d.unidentified.totalCents)));
+  unknown.append(node('div','','Entrate senza destinazione: '+eur(d.unidentified.incomeCents)+' ('+d.unidentified.incomeCount+')'));
   movements.append(unknown);
   const transfers=Object.values(d.transferSummary);
   movements.append(node('h3','','Trasferimenti interni'));
