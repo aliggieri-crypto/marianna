@@ -873,7 +873,7 @@ function refresh(embedded){
        const button=document.createElement('button');button.type='button';
        button.textContent='Ho pagato '+data.name;
        button.className='pay-button';button.disabled=true;
-       box.append(button);
+       const paidDateLabel=document.createElement('label'),paidDate=document.createElement('input');paidDate.type='date';paidDate.value=monteToday();paidDate.max=monteToday();paidDateLabel.textContent='Quando hai pagato?';paidDateLabel.append(paidDate);box.append(paidDateLabel,button);
        const notice=document.createElement('p');
        notice.className='simple-note';notice.textContent='Premi il pulsante solo dopo aver dato i soldi a '+data.name+'. Questa pagina non fa bonifici.';
        box.append(notice);
@@ -881,12 +881,14 @@ function refresh(embedded){
          if(!['Postepay','Contanti'].includes(source.value)){
            $('#status').textContent='Seleziona Postepay oppure contanti.';return;
          }
-         const currentKey=[data.person,data.from,data.to,data.totalCents,
+         const paymentDate=paidDate.value;
+         if(!paymentDate||paymentDate>monteToday()||data.items.some(x=>x.date>paymentDate)){$('#status').textContent='Controlla la data del pagamento.';return;}
+         const currentKey=[data.person,data.from,data.to,data.totalCents,paymentDate,
            data.items.map(x=>x.id).join(','),source.value].join('|');
          if(paymentRequest&&paymentRequest.key!==currentKey)paymentRequest=null;
-         const message='Hai già dato '+eur(data.totalCents)+' a '+data.name+' con '+source.value+'? Se sì, salva il pagamento di prova.';
-         button.disabled=true;sourceButtons.forEach(b=>b.disabled=true);
-         const restore=()=>{button.disabled=false;sourceButtons.forEach(b=>b.disabled=false);};
+         const message='Hai già dato '+eur(data.totalCents)+' a '+data.name+' con '+source.value+' il '+displayDate(paymentDate)+'? Se sì, salva il pagamento di prova.';
+         button.disabled=true;paidDate.disabled=true;sourceButtons.forEach(b=>b.disabled=true);
+         const restore=()=>{button.disabled=false;paidDate.disabled=false;sourceButtons.forEach(b=>b.disabled=false);};
          if(!await chiediConfermaPagamento(message)){restore();return;}
          if(currentRequest!==requestSequence||!['pagamenti','review'].includes(tab)||$('#person').value!==data.person||$('#start').value!==data.from||$('#end').value!==data.to){restore();return;}
          if(!paymentRequest){
@@ -907,7 +909,7 @@ function refresh(embedded){
              ' Premi Aggiorna e chiedi aiuto prima di riprovare.';
          }).confermaPagamentoMariannaPonteTest(paymentRequest.id,data.person,
            data.from,data.to,data.items.map(function(x){return x.id;}),
-           data.totalCents,source.value);
+           data.totalCents,source.value,paymentDate);
        });
        $('#list').append(box);
      }else{
@@ -1711,24 +1713,27 @@ function simplePayControls(card,r,items,name,seq,label){
  const total=items.reduce((sum,p)=>sum+p.cents,0),ids=items.map(p=>p.id),panel=simpleNode('div',undefined,'simple-pay-source');panel.hidden=true;
  const open=simpleButton(label,()=>{if(simplePayBusy||simpleReviewBusy)return;panel.hidden=false;open.hidden=true;},'simple-primary');card.append(open,panel);
  const select=simpleNode('select');select.setAttribute('aria-label','Come hai pagato '+name+'?');select.append(new Option('Scegli come hai pagato',''),new Option('Con la Postepay','Postepay'),new Option('In contanti','Contanti'));
+ const paidDate=simpleNode('input');paidDate.type='date';paidDate.value=monteToday();paidDate.max=monteToday();const paidDateLabel=simpleNode('label','Quando hai pagato?');paidDateLabel.append(paidDate);
  const confirm=simpleButton('Conferma pagamento di '+eur(total),async()=>{
   if(simplePayBusy||simpleReviewBusy||simplePayNeedsRefresh||seq!==simpleSeq||tab!=='review'||!['Postepay','Contanti'].includes(select.value))return;
-  simplePayBusy=true;confirm.disabled=true;cancel.disabled=true;select.disabled=true;
-  const source=select.value,status=$('#simplePayStatus'),key=JSON.stringify([r.person,r.from,r.to,ids.slice().sort(),total,source]);
-  const release=()=>{simplePayBusy=false;confirm.disabled=false;cancel.disabled=false;select.disabled=false;};
-  if(!await chiediConfermaPagamento('Hai già dato '+eur(total)+' a '+name+' '+(source==='Postepay'?'con la Postepay':'in contanti')+'?')){release();return;}
+  const paymentDate=paidDate.value;
+  if(!paymentDate||paymentDate>monteToday()||items.some(x=>x.date>paymentDate)){$('#simplePayStatus').textContent='Controlla la data del pagamento.';return;}
+  simplePayBusy=true;confirm.disabled=true;cancel.disabled=true;select.disabled=true;paidDate.disabled=true;
+  const source=select.value,status=$('#simplePayStatus'),key=JSON.stringify([r.person,r.from,r.to,ids.slice().sort(),total,source,paymentDate]);
+  const release=()=>{simplePayBusy=false;confirm.disabled=false;cancel.disabled=false;select.disabled=false;paidDate.disabled=false;};
+  if(!await chiediConfermaPagamento('Hai già dato '+eur(total)+' a '+name+' '+(source==='Postepay'?'con la Postepay':'in contanti')+' il '+displayDate(paymentDate)+'?')){release();return;}
   if(seq!==simpleSeq||tab!=='review'){release();return;}
   if(!window.crypto||typeof crypto.randomUUID!=='function'){release();status.textContent='Non riesco a registrare il pagamento. Chiedi aiuto.';return;}
   if(!simplePayRequests.has(key))simplePayRequests.set(key,'mpay-'+crypto.randomUUID());
   const requestId=simplePayRequests.get(key);status.textContent='Registro il pagamento…';
   google.script.run.withSuccessHandler(result=>{
-   release();if(!result||result.test!==true||result.paymentId!==requestId||result.totalCents!==total||result.count!==ids.length||result.source!==source){simplePayNeedsRefresh=true;confirm.disabled=true;if(tab==='review'&&seq===simpleSeq)status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';return;}
+   release();if(!result||result.test!==true||result.paymentId!==requestId||result.totalCents!==total||result.count!==ids.length||result.source!==source||result.paymentDate!==paymentDate){simplePayNeedsRefresh=true;confirm.disabled=true;if(tab==='review'&&seq===simpleSeq)status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';return;}
    simplePayRequests.delete(key);if(tab!=='review'||seq!==simpleSeq)return;simpleApprovalNotice=null;simpleFeedback_('Hai registrato '+eur(total)+' pagati a '+name+'.');simpleReviewFilter=null;simpleLoad();
-  }).withFailureHandler(()=>{release();simplePayNeedsRefresh=true;if(tab==='review'&&seq===simpleSeq){status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';confirm.disabled=true;}}).confermaPagamentoMariannaPonteTest(requestId,r.person,r.from,r.to,ids,total,source);
+  }).withFailureHandler(()=>{release();simplePayNeedsRefresh=true;if(tab==='review'&&seq===simpleSeq){status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';confirm.disabled=true;}}).confermaPagamentoMariannaPonteTest(requestId,r.person,r.from,r.to,ids,total,source,paymentDate);
  },'simple-approve');confirm.disabled=true;
  select.addEventListener('change',()=>{confirm.disabled=!select.value||simplePayBusy||simplePayNeedsRefresh;});
- const cancel=simpleButton('Annulla',()=>{if(simplePayBusy)return;panel.hidden=true;open.hidden=false;select.value='';confirm.disabled=true;},'simple-defer');
- panel.append(simpleNode('p','Come hai pagato '+name+'?'),select,confirm,cancel,simpleNode('p','Registra solo dopo aver dato i soldi. Il portale non fa bonifici.','simple-small'));
+ const cancel=simpleButton('Annulla',()=>{if(simplePayBusy)return;panel.hidden=true;open.hidden=false;select.value='';paidDate.value=monteToday();confirm.disabled=true;},'simple-defer');
+ panel.append(simpleNode('p','Come hai pagato '+name+'?'),select,paidDateLabel,confirm,cancel,simpleNode('p','Registra solo dopo aver dato i soldi. Il portale non fa bonifici.','simple-small'));
 }
 async function simpleDecision(p,decision,card){
  if(simpleReviewBusy||simplePayBusy||tab!=='review')return;simpleReviewBusy=true;
