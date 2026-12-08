@@ -44,7 +44,7 @@ function registraSpesaPonteTest_(p,email,role){
   if(!/^mexp-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(id)||
      !categoryId||categoryId.length>100||
      description.length<1||description.length>180||notes.length>400||
-     !['Poste','Contanti'].includes(source)||
+     !['Postepay','Contanti'].includes(source)||
      !Number.isSafeInteger(cents)||cents<=0||cents>100000000)
     throw new Error('Dati spesa non validi.');
   controlloDatePonte_({from:date,to:date});
