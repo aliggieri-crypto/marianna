@@ -30,3 +30,5 @@ function registraSpesaTest(id, date, categoryId, description, amount, notes, sou
   });
   return {id:result.id,duplicate:result.duplicate===true};
 }
+
+function registraMovimentoEsternoTest(id,date,direction,account,person,channel,reason,amount,notes){return chiamaArchivioAdminMultiTest_('registraMovimentoEsternoTest',[id,date,direction,account,person,channel,reason,amount,notes]);}
