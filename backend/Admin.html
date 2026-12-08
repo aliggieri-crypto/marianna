@@ -294,6 +294,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 .audit-actor{color:#675358;font-size:13px;margin:6px 0;overflow-wrap:anywhere}.audit-entry{border:1px solid #e8dcd5;border-radius:12px;padding:12px;margin:10px 0;background:#fff;overflow-wrap:anywhere}.audit-entry p{margin:6px 0}.audit-entry small{color:#675358}
 
 #portalConfirmDialog::backdrop{background:rgba(38,25,28,.58)}
+.notif-bell{position:relative;display:inline-flex!important;align-items:center;justify-content:center;flex:none;width:48px!important;height:48px;padding:8px!important;margin-left:auto;border:1px solid #d5c3c0;border-radius:12px;background:white;color:#8e1f2f}.notif-bell[hidden],.notif-count[hidden]{display:none!important}.notif-count{position:absolute;top:-5px;right:-5px;background:#a51830;color:white;border-radius:20px;min-width:22px;padding:3px;font-size:12px;font-weight:bold}#notifDialog{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 28px);margin:auto;padding:18px;border:1px solid #dfcfca;border-radius:18px;background:#fcfaf5;color:#35282b;overflow:auto}#notifDialog::backdrop{background:#29101666}.notif-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.notif-head h2{margin:0;color:#8e1f2f}.notif-head button{width:auto;min-width:44px;min-height:44px}.notif-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.notif-actions button{flex:1;min-height:44px}.notif-entry{border:1px solid #e4d6ce;border-radius:12px;margin:8px 0;background:white;overflow:hidden}.notif-entry button{width:100%;text-align:left;background:transparent;color:#322a2b;border:0;padding:14px;min-height:64px;display:block}.notif-entry.unread{border-left:5px solid #8e1f2f;background:#fff8f5}.notif-entry strong,.notif-entry span,.notif-entry small{display:block;overflow-wrap:anywhere}.notif-entry strong{font-size:17px;color:#8e1f2f}.notif-entry span{margin:5px 0;font-size:16px;line-height:1.45}.notif-entry small{color:#675358;font-size:13px}.notif-pref{border:1px solid #e4d6ce;padding:12px;border-radius:12px;margin-top:12px}.notif-pref label{display:flex;gap:10px;align-items:center;margin:7px 0}.notif-pref input[type=checkbox]{width:20px;min-width:20px;height:20px;margin:0}.notif-pref select{width:100%}
 </style>
 </head>
 <body>
@@ -310,7 +311,8 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
       <option value="phone">Smartphone</option>
     </select>
   </label>
-</header>
+<button type="button" class="notif-bell" id="notifBell" aria-label="Notifiche" hidden><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notifCount" class="notif-count" hidden></span></button>
+</header><dialog id="notifDialog" aria-labelledby="notifTitle"><div class="notif-head"><h2 id="notifTitle">Notifiche</h2><button type="button" id="notifClose" aria-label="Chiudi notifiche">×</button></div><div class="notif-actions"><button type="button" id="notifAll">Segna tutte come lette</button><button type="button" id="notifRefresh">Aggiorna</button></div><p id="notifStatus" role="status" aria-live="polite"></p><div id="notifEntries"></div><details class="notif-pref" id="notifPrefs"><summary>Preferenze email personali</summary><p>Le impostazioni valgono soltanto per il tuo account.</p><label>Frequenza<select id="notifMode"><option value="immediate">Dopo ogni operazione</option><option value="daily">Riepilogo giornaliero (dalle 19:00)</option><option value="off">Nessuna email</option></select></label><h3>Ricevi email da</h3><div id="notifActors"></div><h3>Tipologie di operazione</h3><div id="notifCategories"></div><button type="button" id="notifSavePrefs">Salva preferenze</button><p id="notifPrefStatus" role="status"></p></details></dialog>
 <div id="menuBackdrop" class="menu-backdrop" hidden></div>
 <aside id="appSidebar" class="app-sidebar" aria-label="Menu laterale">
   <div class="sidebar-head"><strong>Menu</strong><button type="button" id="closeMenu" aria-label="Chiudi menu laterale">×</button></div>
@@ -2204,6 +2206,51 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
   try{dialog.showModal();no.focus();}catch(e){finish(false);}
  });
 }
+
+
+(function(){
+ const el=id=>document.getElementById(id),bell=el('notifBell'),dialog=el('notifDialog'),status=el('notifStatus'),entries=el('notifEntries');
+ let busy=false,version=0,dirty=false;
+ const ready=()=>(true);
+ const send=(kind,id,all,success,failure,prefs)=>{const s=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(kind==='list')s.notificheAdminTest();else if(kind==='mark')s.leggiNotificaAdminTest(id,all);else s.preferenzeNotificheAdminTest(prefs);};
+ function clear(){version++;busy=false;bell.hidden=true;el('notifCount').hidden=true;entries.replaceChildren();if(dialog.open)dialog.close();}
+ function render(r){
+  if(!r||r.test!==true||!Array.isArray(r.entries)||!Number.isSafeInteger(r.unread))throw Error('Risposta notifiche non valida.');
+  const count=el('notifCount');count.textContent=r.unread>99?'99+':String(r.unread);count.hidden=r.unread===0;bell.hidden=false;bell.setAttribute('aria-label','Notifiche, '+r.unread+' non lette');
+  entries.replaceChildren();status.textContent=r.total?r.unread+' da leggere'+(r.extra?' · Mostrate le prime '+r.entries.length:''):'Non ci sono notifiche.';
+  el('notifAll').disabled=r.unread===0;
+  r.entries.forEach(e=>{
+   const wrap=document.createElement('div'),b=document.createElement('button'),title=document.createElement('strong'),detail=document.createElement('span'),time=document.createElement('small');
+   wrap.className='notif-entry'+(e.read?'':' unread');b.type='button';title.textContent=(e.read?'':'• ')+e.title;detail.textContent=e.detail;const d=new Date(e.at);time.textContent=Number.isNaN(d.getTime())?'':d.toLocaleString('it-IT',{timeZone:'Europe/Rome',dateStyle:'medium',timeStyle:'short'});
+   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;if(e.read){dialog.close();navigateApp(e.section);return;}request('mark',e.id,false,()=>{dialog.close();navigateApp(e.section);});});
+  });
+  if(r.prefs&&!dirty)fillPrefs(r.prefs);
+ }
+ function request(kind='list',id='',all=false,done){
+  if(!ready()){clear();return;}if(busy)return;busy=true;const v=++version;
+  if(dialog.open)status.textContent=kind==='mark'?'Salvataggio…':'Aggiornamento…';
+  send(kind,id,all,r=>{if(v!==version||!ready())return;busy=false;try{render(r);if(done)done();}catch(e){status.textContent='Notifiche non disponibili.';}},()=>{if(v!==version)return;busy=false;if(!ready()){clear();return;}bell.hidden=false;status.textContent='Notifiche non disponibili. Riprova.';});
+ }
+ bell.addEventListener('click',()=>{if(!ready())return;if(!dialog.open)dialog.showModal();request();});
+ el('notifClose').addEventListener('click',()=>dialog.close());el('notifRefresh').addEventListener('click',()=>request());el('notifAll').addEventListener('click',()=>request('mark','',true));
+ 
+ const actorLabels={marianna:'Marianna',sara:'Sara',sonia:'Sonia',amministratore:'Altro amministratore'},categoryLabels={prestazioni:'Prestazioni e accompagnamenti',approvazioni:'Approvazioni',pagamenti:'Pagamenti e spese',movimenti:'Movimenti di denaro',pressione:'Registrazioni della pressione',gestione:'Altre modifiche di gestione'};
+ function fillChecks(id,labels,selected){
+  const area=el(id);area.replaceChildren();Object.entries(labels).forEach(([key,name])=>{const label=document.createElement('label'),check=document.createElement('input');check.type='checkbox';check.value=key;check.checked=selected.includes(key);check.addEventListener('change',()=>dirty=true);label.append(check,document.createTextNode(name));area.append(label);});
+ }
+ function fillPrefs(p){el('notifMode').value=p.mode;fillChecks('notifActors',actorLabels,p.actors);fillChecks('notifCategories',categoryLabels,p.categories);}
+ el('notifMode').addEventListener('change',()=>dirty=true);
+ el('notifSavePrefs').addEventListener('click',()=>{
+  if(busy)return;const prefs={mode:el('notifMode').value,actors:[...el('notifActors').querySelectorAll('input:checked')].map(e=>e.value),categories:[...el('notifCategories').querySelectorAll('input:checked')].map(e=>e.value)};
+  busy=true;el('notifSavePrefs').disabled=true;el('notifPrefStatus').textContent='Salvataggio…';
+  send('prefs','',false,r=>{busy=false;el('notifSavePrefs').disabled=false;if(r&&r.test===true&&r.prefs){dirty=false;fillPrefs(r.prefs);el('notifPrefStatus').textContent='Preferenze salvate.';}else el('notifPrefStatus').textContent='Salvataggio non confermato.';},()=>{busy=false;el('notifSavePrefs').disabled=false;el('notifPrefStatus').textContent='Salvataggio non confermato.';},prefs);
+ });
+
+ function tick(){if(!ready()){if(!bell.hidden)clear();return;}bell.hidden=false;if(!document.hidden&&!dialog.open)request();}
+ window.addEventListener('focus',()=>{if(ready()&&!busy&&!dialog.open)request();});document.addEventListener('visibilitychange',tick);
+ setInterval(tick,60000);setTimeout(tick,500);
+ window.notifichePortalRefresh=()=>{if(ready())request();};window.notifichePortalClear=clear;
+})();
 
 </script>
 </body></html>
