@@ -106,6 +106,8 @@ body[data-preview="phone"] .grid>*{min-width:0;max-width:100%}
 body[data-preview="phone"] .header-left{gap:8px;min-width:0}
 body[data-preview="phone"] .header-left strong{overflow-wrap:anywhere}
 
+
+#portalConfirmDialog::backdrop{background:rgba(38,25,28,.58)}
 </style></head>
 <body><header class="app-header"><div class="header-left"><button type="button" id="menuToggle" aria-label="Apri o chiudi menu" aria-controls="sidebar" aria-expanded="false" hidden>☰</button><div><strong>Marianna · Area personale</strong><p id="headerName">Area personale delle assistenti</p></div></div></header>
 <button type="button" id="menuBackdrop" aria-label="Chiudi menu" tabindex="-1" hidden></button>
@@ -248,12 +250,15 @@ function updateTransport(){
  $('refundText').textContent=t.value==='Automobile'?'Rimborso benzina (€)':'Rimborso biglietti (€)';if(!show)$('refund').value='';
 }
 $('activity').addEventListener('change',updateTransport);$('transport').addEventListener('change',()=>{$('refund').value='';updateTransport();});
-$('workForm').addEventListener('submit',e=>{
+$('workForm').addEventListener('submit',async e=>{
  e.preventDefault();if(!token||registerBusy)return;
  const d=new FormData(e.target),p={data:String(d.get('data')||''),ingresso:String(d.get('ingresso')||''),uscita:String(d.get('uscita')||''),attivita:String(d.get('attivita')||''),mezzo:String(d.get('mezzo')||''),rimborso:String(d.get('rimborso')||''),note:String(d.get('note')||'')};
  if(!p.ingresso||!p.uscita||p.ingresso>=p.uscita){$('workStatus').textContent='L’orario finale deve essere successivo a quello iniziale.';return;}
  if(p.attivita==='Accompagnamento'&&(!/^[0-9]{1,4}(?:[.,][0-9]{1,2})?$/.test(p.rimborso.trim())||Number(p.rimborso.replace(',','.'))>1000)){ $('workStatus').textContent='Inserisci un rimborso valido, anche 0.';return;}
- if(!confirm('Confermi la registrazione del '+dateIt(p.data)+' dalle '+p.ingresso+' alle '+p.uscita+'?'))return;
+ $('workStatus').textContent='';
+ const activeToken=token;
+ if(!await confermaInterna_('Confermi la registrazione del '+dateIt(p.data)+' dalle '+p.ingresso+' alle '+p.uscita+'?', 'Conferma la prestazione'))return;
+ if(!token||token!==activeToken||registerBusy)return;
  registerBusy=true;$('workFields').disabled=true;$('workStatus').textContent='Invio in corso…';
  const release=()=>{registerBusy=false;$('workFields').disabled=false;};
  google.script.run.withSuccessHandler(r=>{release();if(!r||r.test!==true){$('workStatus').textContent='Esito non verificato. Controlla il riepilogo prima di riprovare.';return;}
@@ -448,6 +453,33 @@ function mailConfirmOpen_(button,filename,recipient,isValid,send,status){
  no.addEventListener('click',()=>{mailConfirmClose_();status('Invio annullato.');button.focus();});
  yes.addEventListener('click',()=>{if(!isValid()){mailConfirmClose_();status('Report o destinatario cambiato. Prepara nuovamente il PDF.');return;}yes.disabled=true;mailConfirmClose_();try{send();}catch(e){status('Impossibile avviare l’invio. Controlla il servizio e la posta prima di riprovare.');}});
  status('Controlla i dati e premi Conferma e invia.');yes.focus();
+}
+
+
+/* Conferma interna: nessuna finestra confirm/alert del browser. */
+function confermaInterna_(message,title='Confermi questa operazione?'){
+ if(document.getElementById('portalConfirmDialog'))return Promise.resolve(false);
+ const dialog=document.createElement('dialog');
+ dialog.id='portalConfirmDialog';
+ dialog.setAttribute('aria-labelledby','portalConfirmTitle');
+ dialog.setAttribute('aria-describedby','portalConfirmMessage');
+ dialog.style.cssText='box-sizing:border-box;position:fixed;inset:0;margin:auto;width:min(440px,calc(100% - 32px));max-width:calc(100% - 32px);max-height:calc(100% - 32px);overflow:auto;border:1px solid #eadfd8;border-radius:20px;padding:24px;background:#fcfaf5;color:#322a2b;box-shadow:0 12px 48px rgba(50,20,25,.28)';
+ const heading=document.createElement('h2');heading.id='portalConfirmTitle';heading.textContent=title;heading.style.cssText='margin:0 0 12px;font-size:21px;color:#8e1f2f';
+ const description=document.createElement('p');description.id='portalConfirmMessage';description.textContent=String(message);description.style.cssText='white-space:pre-line;overflow-wrap:anywhere;margin:0 0 20px;font-size:16px;line-height:1.55';
+ const form=document.createElement('form');form.method='dialog';form.style.cssText='display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:0';
+ const no=document.createElement('button');no.type='button';no.textContent='Annulla';no.autofocus=true;no.style.cssText='flex:1 1 125px;width:auto;min-height:48px;border:1px solid #8e1f2f;border-radius:12px;background:white;color:#8e1f2f;font:inherit;font-weight:650;padding:10px';
+ const yes=document.createElement('button');yes.type='button';yes.textContent='Conferma';yes.style.cssText='flex:1 1 125px;width:auto;min-height:48px;border:1px solid #8e1f2f;border-radius:12px;background:#8e1f2f;color:white;font:inherit;font-weight:650;padding:10px';
+ form.append(no,yes);dialog.append(heading,description,form);document.body.append(dialog);
+ return new Promise(resolve=>{
+  let finished=false;
+  const finish=value=>{if(finished)return;finished=true;dialog.remove();resolve(value);};
+  no.addEventListener('click',()=>dialog.close('cancel'));
+  yes.addEventListener('click',()=>dialog.close('confirm'));
+  form.addEventListener('submit',e=>e.preventDefault());
+  dialog.addEventListener('cancel',e=>{e.preventDefault();dialog.close('cancel');});
+  dialog.addEventListener('close',()=>finish(dialog.returnValue==='confirm'),{once:true});
+  try{dialog.showModal();no.focus();}catch(e){finish(false);}
+ });
 }
 
 </script></body></html>
