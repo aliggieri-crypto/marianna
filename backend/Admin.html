@@ -321,7 +321,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
     <button type="button" data-tab="prestazioni" aria-pressed="false"><span aria-hidden="true">◷</span> Prestazioni</button>
     <button type="button" data-tab="pagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
     <button type="button" data-tab="spese" aria-pressed="false"><span aria-hidden="true">≡</span> Spese ed entrate</button>
-    <button type="button" data-tab="liquidita" aria-pressed="false"><span aria-hidden="true">⇄</span> Poste e contanti</button>
+    <button type="button" data-tab="liquidita" aria-pressed="false"><span aria-hidden="true">⇄</span> Disponibilità economiche</button>
     <button type="button" data-tab="pressione" aria-pressed="false"><span aria-hidden="true">♡</span> Pressione arteriosa</button>
     <button type="button" data-tab="monte" aria-pressed="false"><span aria-hidden="true">◷</span> Monte ore assistenti</button>
     <button type="button" data-tab="audit" aria-pressed="false"><span aria-hidden="true">≡</span> Registro operazioni</button>
@@ -330,7 +330,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
   <p class="sidebar-caption">Solo archivio di prova</p>
 </aside>
 <main id="appMain">
-<div class="notice"><strong>Ambiente di prova.</strong> Tutte le operazioni modificano soltanto il foglio Google di test. I saldi Poste sono rilevazioni manuali, non trasferimenti bancari.</div>
+<div class="notice"><strong>Ambiente di prova.</strong> Tutte le operazioni modificano soltanto il foglio Google di test. I saldi del libretto sono rilevazioni manuali, non trasferimenti bancari.</div>
 
 
 <section data-view="prestazioni" aria-label="Prestazioni registrate">
@@ -403,8 +403,8 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div class="settlement-form">
 <label>Persona incaricata<select id="saldoPersona"><option value="">Caricamento…</option></select></label>
 <label>Visualizza<select id="saldoModo"><option value="due">Prestazioni da saldare</option><option value="paid">Prestazioni già saldate</option><option value="all">Tutti i pagamenti</option></select></label>
-<label>Fonte dei pagamenti saldati<select id="saldoFiltroFonte" disabled><option value="all">Tutte le fonti</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option><option value="unknown">Non specificato</option></select></label>
-<label id="saldoFonteLabel">Fonte per il nuovo pagamento<select id="saldoFonte"><option value="">Seleziona</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option></select></label>
+<label>Fonte dei pagamenti saldati<select id="saldoFiltroFonte" disabled><option value="all">Tutte le fonti</option><option value="Postepay">Postepay</option><option value="Contanti">Contanti</option><option value="Poste">Libretto postale (storico)</option><option value="unknown">Non specificato</option></select></label>
+<label id="saldoFonteLabel">Fonte per il nuovo pagamento<select id="saldoFonte"><option value="">Seleziona</option><option value="Postepay">Postepay</option><option value="Contanti">Contanti</option></select></label>
 <label>Dal<input id="saldoDal" type="date"></label>
 <label>Al<input id="saldoAl" type="date"></label>
 </div>
@@ -418,7 +418,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 </section>
 
 <section class="eco-section" data-view="spese" aria-labelledby="economiaTitolo">
-<h2 id="economiaTitolo">Spese, entrate e conto Poste</h2>
+<h2 id="economiaTitolo">Spese ed entrate</h2>
 <p class="status">Archivio economico di prova. Registra soltanto operazioni fittizie fino alla messa in produzione.</p>
 <div class="card">
 <div class="eco-form">
@@ -434,20 +434,19 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div class="eco-tabs" role="group" aria-label="Tipo di operazione">
 <button type="button" id="ecoTabSpesa" aria-pressed="true">Spesa</button>
 <button type="button" id="ecoTabEntrata" aria-pressed="false">Entrata ricevuta</button>
-<button type="button" id="ecoTabPoste" aria-pressed="false">Saldo Poste rilevato</button>
 </div>
 <div class="eco-form" id="ecoCampi"></div>
 <button type="button" class="primary" id="ecoSalva">Registra operazione di test</button>
 <p class="status" id="ecoEsito" role="status" aria-live="polite"></p>
-<p class="eco-caution">Un prelievo di contanti dal conto non è una spesa in sé: registra le spese effettive una sola volta. Le pensioni previste non sono entrate ricevute. Gli importi degli arretrati sono compresi nel totale accreditato, non aggiunti una seconda volta. Il saldo Poste è quello rilevato manualmente e non viene ricavato da questi movimenti.</p>
+<p class="eco-caution">I trasferimenti tra disponibilità non sono spese. Gli arretrati sono compresi nell’importo ricevuto. Le pensioni previste non sono accrediti.</p>
 </div>
 </section>
 
 
 
 <section class="eco-section" data-view="liquidita" id="liquidita" aria-labelledby="liqTitolo">
-<h2 id="liqTitolo">Contanti e trasferimenti da Poste</h2>
-<p class="status">Un prelievo sposta denaro tra Poste e contanti: non costituisce una spesa. I saldi effettivi vengono rilevati separatamente.</p>
+<h2 id="liqTitolo">Disponibilità economiche</h2>
+<p class="status">Libretto postale, Postepay e contanti: i trasferimenti non sono spese.</p>
 <div class="card">
 <div class="eco-form">
 <label>Dal<input id="liqDal" type="date" value="2026-12-01"></label>
@@ -460,13 +459,15 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div class="card" style="margin-top:14px">
 <h3>Nuova registrazione di test</h3>
 <div class="eco-tabs" role="group" aria-label="Tipo movimento">
-<button type="button" id="liqTabTrasferimento" aria-pressed="true">Prelievo o versamento</button>
+<button type="button" id="liqTabTrasferimento" aria-pressed="true">Trasferimento</button>
+<button type="button" id="liqTabPoste" aria-pressed="false">Saldo libretto</button>
+<button type="button" id="liqTabPostepay" aria-pressed="false">Saldo librettopay</button>
 <button type="button" id="liqTabContanti" aria-pressed="false">Contanti rilevati</button>
 </div>
 <div class="eco-form" id="liqCampi"></div>
 <button type="button" class="primary" id="liqSalva">Registra operazione di test</button>
 <p id="liqEsito" class="status" role="status" aria-live="polite"></p>
-<p class="eco-caution">Un prelievo non va inserito anche come spesa. Il saldo Poste già rilevato non viene modificato automaticamente; per i contanti si può inserire una rilevazione reale della cassa. Quando le osservazioni non sono della stessa data, non viene presentato un patrimonio totale attendibile.</p>
+<p class="eco-caution">Registra solo trasferimenti già effettuati. I saldi sono rilevazioni manuali; eventuali commissioni sono spese separate.</p>
 </div>
 
 <div class="card" style="margin-top:14px">
@@ -480,7 +481,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 
 <section class="eco-section" data-view="quadro" id="quadro" aria-labelledby="quadroTitolo">
 <h2 id="quadroTitolo">Quadro economico di Marianna</h2>
-<p class="status">Situazione di prova: previsioni, movimenti registrati e saldo Poste rilevato sono dati distinti.</p>
+<p class="status">Situazione di prova: previsioni, movimenti registrati e saldo libretto rilevato sono dati distinti.</p>
 <div class="card">
 <div class="eco-form">
 <label>Dal<input id="quadroDal" type="date" value="2026-10-01"></label>
@@ -519,7 +520,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 </div>
 <button type="button" class="primary" id="penSalva">Registra pensione di test</button>
 <p class="status" id="penEsito" role="status" aria-live="polite"></p>
-<p class="eco-caution">Questi sono soltanto importi mensili <strong>previsti</strong>. Non vengono aggiunti alle entrate ricevute né al saldo Poste. Per verificare gli accrediti effettivi si usa la sezione «Entrata ricevuta». Gli arretrati sono gestiti separatamente.</p>
+<p class="eco-caution">Questi sono soltanto importi mensili <strong>previsti</strong>. Non vengono aggiunti alle entrate ricevute né al saldo libretto. Per verificare gli accrediti effettivi si usa la sezione «Entrata ricevuta». Gli arretrati sono gestiti separatamente.</p>
 </div>
 </section>
 <section class="eco-section" data-view="budget" aria-labelledby="budgetAdminTitolo" hidden>
@@ -686,12 +687,13 @@ function dettaglioRigaPagamento(p){return p.activity+(p.mezzo?' in '+p.mezzo.toL
  ' · '+(p.mezzo==='Automobile'?'Benzina ':'Rimborso ')+eur(p.refundCents)+' · Totale '+eur(p.cents);}
 
 
+function nomeFonteLiquidita(k){return k==='Poste'?'Libretto postale':k;}
 function validaStoricoPagamenti(data,person,from,to,source){
  if(!data||data.test!==true||data.person!==person||data.from!==from||data.to!==to||data.source!==source||!Array.isArray(data.entries)||!Number.isSafeInteger(data.totalCents)||data.totalCents<0)throw Error('Storico non valido.');
  const seen=new Set();
  data.entries.forEach(e=>{
   if(!e||!e.id||seen.has(e.id)||!['sara','sonia'].includes(e.person)||person!=='all'&&e.person!==person||e.date<from||e.date>to||
-   !['Poste','Contanti','Non specificato'].includes(e.source)||source!=='all'&&e.source!==(source==='unknown'?'Non specificato':source)||!Number.isSafeInteger(e.cents)||e.cents<0||typeof e.breakdownValid!=='boolean'||!Array.isArray(e.items))throw Error('Movimento storico non valido.');
+   !['Poste','Postepay','Contanti','Non specificato'].includes(e.source)||source!=='all'&&e.source!==(source==='unknown'?'Non specificato':source)||!Number.isSafeInteger(e.cents)||e.cents<0||typeof e.breakdownValid!=='boolean'||!Array.isArray(e.items))throw Error('Movimento storico non valido.');
   seen.add(e.id);
  });
  if(data.entries.reduce((a,e)=>a+e.cents,0)!==data.totalCents)throw Error('Totale storico non coerente.');
@@ -718,7 +720,7 @@ function righeStoricoPagamenti(entries){
  return ['Compensi orari saldati: '+eur(s.work),'Forfait saldati: '+eur(s.forfait),'Rimborsi saldati: '+eur(s.refund),
  'Ore retribuite: '+durataPagamento(s.serviceMinutes),'Durata informativa accompagnamenti: '+durataPagamento(s.accompMinutes),
  ...(s.unknownCount?['Importi senza dettaglio riconciliato: '+eur(s.unknown)+' ('+s.unknownCount+' pagamenti). Le voci sopra includono solo i dettagli disponibili.']:[]),
- ...['Poste','Contanti','Non specificato'].map(k=>k+': '+eur(entries.filter(e=>e.source===k).reduce((a,e)=>a+e.cents,0))),
+ ...['Poste','Postepay','Contanti','Non specificato'].map(k=>nomeFonteLiquidita(k)+': '+eur(entries.filter(e=>e.source===k).reduce((a,e)=>a+e.cents,0))),
  s.count+' pagamenti confermati'];
 }
 
@@ -740,7 +742,7 @@ function disegnaStoricoSaldo(data){
   box.append(node('h3','',id==='sara'?'Sara':'Sonia'),node('strong','',eur(entries.reduce((a,e)=>a+e.cents,0))));
   righeStoricoPagamenti(entries).forEach(s=>box.append(node('div','',s)));
   entries.forEach(e=>{
-   const line=node('div','line',e.date+' · '+e.source+' · '+eur(e.cents)+' · periodo servizi '+e.from+' / '+e.to);
+   const line=node('div','line',e.date+' · '+nomeFonteLiquidita(e.source)+' · '+eur(e.cents)+' · periodo servizi '+e.from+' / '+e.to);
    auditActorUi_(line,'Saldato da',e.actor);if(e.breakdownValid)e.items.forEach(p=>line.append(node('div','meta',p.date+' · '+p.activity+(p.mezzo?' in '+p.mezzo.toLowerCase():'')+' · '+eur(p.cents))));
    else line.append(node('div','meta','Dettaglio prestazioni non disponibile o da riconciliare.'));
    box.append(line);
@@ -830,8 +832,8 @@ async function confermaSaldo(){
  const d=saldoPreview;
  if($('#saldoModo').value==='paid'||saldoWriting||!d||!d.items.length||d.blocked.length||d.personId!==$('#saldoPersona').value||d.from!==$('#saldoDal').value||d.to!==$('#saldoAl').value)return;
  const fonte=$('#saldoFonte').value;
- if(!['Poste','Contanti'].includes(fonte)){
-  statusSaldo('Seleziona prima Poste o Contanti.',true);return;
+ if(!['Postepay','Contanti'].includes(fonte)){
+  statusSaldo('Seleziona Postepay oppure contanti.',true);return;
  }
  if(!await confermaInterna_('ATTENZIONE: registrare il pagamento DI PROVA di '+eur(d.totalCents)+
    ' a '+d.person+' da '+fonte+'? Le prestazioni verranno contrassegnate come saldate.'))return;
@@ -869,7 +871,7 @@ const ecoField=(title,id,type,options,full=false)=>{
 };
 function ecoShowForm(mode){
  ecoMode=mode;ecoRequestId=null;
- ['spesa','entrata','poste'].forEach(function(k){
+ ['spesa','entrata'].forEach(function(k){
   $('#ecoTab'+k[0].toUpperCase()+k.slice(1)).setAttribute('aria-pressed',String(k===mode));
  });
  const area=$('#ecoCampi');area.replaceChildren();
@@ -880,7 +882,7 @@ function ecoShowForm(mode){
   area.append(ecoField('Importo (€)','ecoImporto','text'));
   area.append(ecoField('Pagato con','ecoFonte','select',[
     {id:'',name:'Seleziona la fonte del pagamento'},
-    {id:'Poste',name:'Conto Poste'},
+    {id:'Postepay',name:'Postepay'},
     {id:'Contanti',name:'Contanti'}
   ]));
  }else if(mode==='entrata'){
@@ -888,8 +890,6 @@ function ecoShowForm(mode){
   area.append(ecoField('Importo ricevuto (€)','ecoImporto','text'));
   area.append(ecoField('Periodo di riferimento (facoltativo)','ecoPeriodo','text'));
   area.append(ecoField('Di cui arretrati (€; facoltativo)','ecoArretrati','text'));
- }else{
-  area.append(ecoField('Saldo Poste effettivo (€)','ecoImporto','text',null,true));
  }
  area.append(ecoField('Note (facoltative)','ecoNote','textarea',null,true));
  $('#ecoData').value=new Date().toLocaleDateString('sv-SE');
@@ -911,11 +911,7 @@ function ecoShow(result){
   ['Compensi pagati',result.paidCents],['Totale uscite',result.outgoingCents]].forEach(function(pair){
   const b=node('div');b.append(node('span','',pair[0]),node('strong','',eur(pair[1])));stats.append(b);
  });
- const last=node('div');
- last.append(node('span','','Ultimo saldo Poste rilevato'));
- last.append(node('strong','',result.lastPoste?eur(result.lastPoste.cents):'Non registrato'));
- if(result.lastPoste)last.append(node('div','meta','Al '+result.lastPoste.date));
- stats.append(last);target.append(stats);
+ target.append(stats);
  const detail=node('div','summary');
  detail.append(node('h3','','Compensi pagati alle assistenti'));
  if(!result.paidByPerson.length)detail.append(node('p','','Nessun compenso pagato nel periodo.'));
@@ -923,7 +919,7 @@ function ecoShow(result){
   detail.append(node('div','line','Compensi pagati a '+p.person+': '+eur(p.cents)));
  });
  target.append(detail);
- const x=node('div','eco-caution','Il totale delle uscite comprende le spese registrate e i compensi confermati, conteggiati una sola volta. I prelievi non sono spese. Questo riepilogo non è un estratto conto e il saldo Poste è una rilevazione manuale.');
+ const x=node('div','eco-caution','Le uscite comprendono spese e compensi confermati. I trasferimenti interni non sono spese.');
  target.append(x);
  const lines=node('div','summary');
  lines.append(node('h3','','Movimenti del periodo'));
@@ -934,7 +930,7 @@ function ecoShow(result){
  ].sort((a,b)=>b.date.localeCompare(a.date));
  if(!combined.length)lines.append(node('p','','Nessun movimento nel periodo.'));
  combined.slice(0,30).forEach(function(p){
-  const line=node('div','line',p.date+' · '+p.label+' · '+eur(p.cents)+(p.source?' · '+p.source:''));auditActorUi_(line,'Registrato da',p.actor);lines.append(line);
+  const line=node('div','line',p.date+' · '+p.label+' · '+eur(p.cents)+(p.source?' · '+nomeFonteLiquidita(p.source):''));auditActorUi_(line,'Registrato da',p.actor);lines.append(line);
  });
  if(combined.length>30)lines.append(node('p','','Altri movimenti non mostrati: '+(combined.length-30)));
  target.append(lines);
@@ -957,8 +953,8 @@ async function ecoSave(){
  if(ecoSaving)return;
  const day=$('#ecoData').value, amount=$('#ecoImporto').value;
  if(!day||!amount.trim()){$('#ecoEsito').textContent='Indica data e importo.';return;}
- if(ecoMode==='spesa'&&!['Poste','Contanti'].includes($('#ecoFonte').value)){
-  $('#ecoEsito').textContent='Seleziona Poste oppure Contanti.';return;
+ if(ecoMode==='spesa'&&!['Postepay','Contanti'].includes($('#ecoFonte').value)){
+  $('#ecoEsito').textContent='Seleziona Postepay oppure contanti.';return;
  }
  if(!window.crypto||typeof crypto.randomUUID!=='function'){
   $('#ecoEsito').textContent='Identificativo sicuro non disponibile.';return;
@@ -973,9 +969,7 @@ async function ecoSave(){
  }else if(ecoMode==='entrata'){
   method='registraEntrataTest';
   args=[id,day,$('#ecoTipologia').value,amount,$('#ecoPeriodo').value,$('#ecoArretrati').value,notes];
- }else{
-  method='registraSaldoPosteTest';args=[id,day,amount,notes];
- }
+ }else{return;}
  if(!await confermaInterna_('Confermi la registrazione fittizia di '+amount+' € nel solo archivio TEST?'))return;
  if(ecoSaving)return;
  ecoSaving=true;$('#ecoSalva').disabled=true;$('#ecoEsito').textContent='Salvataggio in corso…';
@@ -989,14 +983,12 @@ async function ecoSave(){
   $('#ecoEsito').textContent='Operazione non confermata: '+(e.message||e)+'. Non reinserire senza controllare.';
  });
  if(method==='registraSpesaTest')service.registraSpesaTest(...args);
- else if(method==='registraEntrataTest')service.registraEntrataTest(...args);
- else service.registraSaldoPosteTest(...args);
+ else service.registraEntrataTest(...args);
 }
 $('#ecoAggiorna').addEventListener('click',ecoLoad);
 $('#ecoSalva').addEventListener('click',ecoSave);
 $('#ecoTabSpesa').addEventListener('click',()=>ecoShowForm('spesa'));
 $('#ecoTabEntrata').addEventListener('click',()=>ecoShowForm('entrata'));
-$('#ecoTabPoste').addEventListener('click',()=>ecoShowForm('poste'));
 ecoShowForm('spesa');
 
 let penMode='nuova',penBusy=false,penRequestId=null,penNames=[];
@@ -1096,8 +1088,10 @@ function quadroRender(data){
  summary.append(
   quadroBox('Pensioni previste',data.pensioniPrevisteCents,'Non sono accrediti verificati'),
   quadroBox('Risultato dei movimenti registrati',data.netRecordedCents,'Entrate ricevute meno uscite registrate'),
-  quadroBox('Ultimo saldo Poste rilevato',data.poste?data.poste.cents:null,
+  quadroBox('Saldo libretto postale',data.poste?data.poste.cents:null,
    data.poste?'Rilevato il '+data.poste.date+(data.posteBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione'),
+  quadroBox('Saldo librettopay',data.postepay?data.postepay.cents:null,
+   data.postepay?'Rilevato il '+data.postepay.date+(data.postepayBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione'),
   quadroBox('Ultimi contanti rilevati',data.contanti?data.contanti.cents:null,
    data.contanti?'Rilevati il '+data.contanti.date+(data.contantiBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione')
  );
@@ -1140,11 +1134,11 @@ function quadroRender(data){
  // Distinzione esplicita tra saldi osservati e movimenti senza fonte.
  const distinction=node('div','summary');
  distinction.append(node('h3','','Saldi rilevati e movimenti da chiarire'));
- distinction.append(node('p','meta','I saldi di Poste e contanti sono rilevazioni manuali: nessuna uscita viene sottratta automaticamente.'));
- if(data.poste&&data.contanti){
-  distinction.append(node('div','line',data.bothObservedSameDate?
-   'Le due rilevazioni si riferiscono allo stesso giorno ('+data.poste.date+'), ma non costituiscono un saldo riconciliato.':
-   'Attenzione: le rilevazioni di Poste e contanti hanno date diverse. Non è attendibile sommarle come disponibilità attuale.'));
+ distinction.append(node('p','meta','I saldi di libretto, Postepay e contanti sono rilevazioni manuali: nessuna uscita viene sottratta automaticamente.'));
+ if(data.poste&&data.postepay&&data.contanti){
+  distinction.append(node('div','line',data.allObservedSameDate?
+   'Totale rilevato al '+data.poste.date+': '+eur(data.poste.cents+data.postepay.cents+data.contanti.cents)+'. Non è un saldo riconciliato.':
+   'Le tre rilevazioni hanno date diverse: nessun totale complessivo disponibile.'));
  }else{
   distinction.append(node('div','line','Manca almeno una rilevazione: nessun totale complessivo disponibile.'));
  }
@@ -1157,7 +1151,7 @@ function quadroRender(data){
   title.append(node('div','meta','Questi importi sono già compresi nelle uscite registrate; non vanno conteggiati una seconda volta.'));
   distinction.append(title);
  }
- distinction.append(node('div','meta','Per analizzare i trasferimenti e verificare la coerenza dei saldi, apri «Poste e contanti».'));
+ distinction.append(node('div','meta','Per analizzare i trasferimenti e verificare la coerenza dei saldi, apri «Disponibilità economiche».'));
  output.append(distinction);
  // Collegamenti alle funzioni esistenti: nessuna scrittura o dato simulato.
  const shortcuts=node('div','summary');
@@ -1167,7 +1161,7 @@ function quadroRender(data){
  [
   {label:'Spese ed entrate',tab:'spese'},
   {label:'Controlla i pagamenti',tab:'pagamenti'},
-  {label:'Poste e contanti',tab:'liquidita'},
+  {label:'Disponibilità economiche',tab:'liquidita'},
   {label:'Pensioni previste',tab:'pensioni'}
  ].forEach(function(action){
   const button=node('button','',action.label);
@@ -1252,17 +1246,23 @@ let liqMode='trasferimento',liqSaving=false,liqRequestId=null;
 function liqForm(mode){
  liqMode=mode;liqRequestId=null;
  $('#liqTabTrasferimento').setAttribute('aria-pressed',String(mode==='trasferimento'));
+ $('#liqTabPoste').setAttribute('aria-pressed',String(mode==='poste'));
+ $('#liqTabPostepay').setAttribute('aria-pressed',String(mode==='postepay'));
  $('#liqTabContanti').setAttribute('aria-pressed',String(mode==='contanti'));
  const area=$('#liqCampi');area.replaceChildren();
  area.append(ecoField('Data','liqData','date'));
  if(mode==='trasferimento'){
   area.append(ecoField('Direzione','liqDirezione','select',[
-   {id:'prelievo',name:'Prelievo: Poste → Contanti'},
-   {id:'versamento',name:'Versamento: Contanti → Poste'}
+   {id:'',name:'Seleziona il trasferimento'},
+   {id:'Poste>Postepay',name:'Ricarica: libretto → Postepay'},
+   {id:'Postepay>Contanti',name:'Prelievo: Postepay → Contanti'},
+   {id:'Poste>Contanti',name:'Prelievo diretto: libretto → Contanti'},
+   {id:'Contanti>Poste',name:'Versamento: Contanti → libretto'},
+   {id:'Contanti>Postepay',name:'Ricarica: Contanti → Postepay'}
   ]));
   area.append(ecoField('Importo trasferito (€)','liqImporto','text'));
  }else{
-  area.append(ecoField('Contanti contati (€)','liqImporto','text'));
+  area.append(ecoField(mode==='poste'?'Saldo libretto (€)':mode==='postepay'?'Saldo librettopay (€)':'Contanti contati (€)','liqImporto','text'));
  }
  area.append(ecoField('Note facoltative','liqNote','textarea',null,true));
  $('#liqData').value=new Date().toLocaleDateString('sv-SE');
@@ -1275,20 +1275,18 @@ function liqRender(d){
   const el=node('div','q-stat');el.append(node('span','',label),node('strong','',info));return el;
  };
  boxes.append(
-  box('Saldo Poste rilevato',d.poste?eur(d.poste.cents)+' · '+d.poste.date:'Non rilevato'),
+  box('Saldo libretto postale',d.poste?eur(d.poste.cents)+' · '+d.poste.date:'Non rilevato'),
+  box('Saldo librettopay',d.postepay?eur(d.postepay.cents)+' · '+d.postepay.date:'Non rilevato'),
   box('Contanti rilevati',d.cash?eur(d.cash.cents)+' · '+d.cash.date:'Non rilevati'),
-  box('Prelievi e versamenti',d.transfers.length+' movimenti')
+  box('Trasferimenti',d.transfers.length+' movimenti')
  );
  output.append(boxes);
  if(d.combinedObservedCents!==null)
-  output.append(node('div','summary','Somma delle due rilevazioni dello stesso giorno: '+eur(d.combinedObservedCents)+'. Non è una riconciliazione automatica.'));
+  output.append(node('div','summary','Somma delle tre rilevazioni dello stesso giorno: '+eur(d.combinedObservedCents)+'. Non è una riconciliazione automatica.'));
  const stat=node('div','q-flows');
- [['Spese pagate con Poste',d.expensesBySource.Poste],
-  ['Spese pagate in contanti',d.expensesBySource.Contanti],
-  ['Compensi pagati con Poste',d.compensiBySource.Poste],
-  ['Compensi pagati in contanti',d.compensiBySource.Contanti],
-  ['Totale uscite registrate da Poste',d.usciteBySource.Poste],
-  ['Totale uscite registrate in contanti',d.usciteBySource.Contanti],
+ [...['Poste','Postepay','Contanti'].map(k=>['Spese · '+nomeFonteLiquidita(k),d.expensesBySource[k]]),
+  ...['Poste','Postepay','Contanti'].map(k=>['Compensi · '+nomeFonteLiquidita(k),d.compensiBySource[k]]),
+  ...['Poste','Postepay','Contanti'].map(k=>['Totale uscite · '+nomeFonteLiquidita(k),d.usciteBySource[k]]),
   ['Uscite con fonte non specificata',d.usciteBySource['Non specificato']]
  ].forEach(function(pair){
   const e=node('div','q-item');e.append(node('div','',pair[0]),node('strong','',eur(pair[1])));stat.append(e);
@@ -1298,7 +1296,7 @@ function liqRender(d){
   const movements=node('div','summary');
   movements.append(node('h3','','Movimenti attribuiti nel periodo'));
   movements.append(node('p','meta','Questi sono movimenti registrati, non saldi disponibili né previsioni del saldo attuale.'));
-  [['Poste',d.recordedMovement.Poste],['Contanti',d.recordedMovement.Contanti]].forEach(function(pair){
+  ['Poste','Postepay','Contanti'].map(k=>[nomeFonteLiquidita(k),d.recordedMovement[k]]).forEach(function(pair){
    const name=pair[0],flow=pair[1];
    if(!flow)return;
    const area=node('div','line');
@@ -1318,11 +1316,10 @@ function liqRender(d){
     eur(d.unidentified.personnelCents)+' ('+d.unidentified.personnelCount+')'));
   unknown.append(node('div','','Totale da chiarire: '+eur(d.unidentified.totalCents)));
   movements.append(unknown);
-  const transfers=d.transferSummary;
-  movements.append(node('div','line','Trasferimenti interni: Poste → Contanti '+
-   eur(transfers.posteToCashCents)+' ('+transfers.posteToCashCount+
-   '), Contanti → Poste '+eur(transfers.cashToPosteCents)+
-   ' ('+transfers.cashToPosteCount+'). Non sono spese.'));
+  const transfers=Object.values(d.transferSummary);
+  movements.append(node('h3','','Trasferimenti interni'));
+  if(!transfers.length)movements.append(node('p','','Nessun trasferimento nel periodo.'));
+  transfers.forEach(t=>movements.append(node('div','line',nomeFonteLiquidita(t.from)+' → '+nomeFonteLiquidita(t.to)+' · '+eur(t.cents)+' ('+t.count+')')));
   if(Array.isArray(d.warnings)&&d.warnings.length){
    const alerts=node('div','line');alerts.append(node('strong','','Segnalazioni'));
    d.warnings.forEach(function(message){alerts.append(node('div','',message));});
@@ -1333,7 +1330,7 @@ function liqRender(d){
  const lines=node('div','summary');lines.append(node('h3','','Trasferimenti registrati nel periodo'));
  if(!d.transfers.length)lines.append(node('p','','Nessun trasferimento registrato.'));
  d.transfers.forEach(function(t){
-  const line=node('div','line',t.date+' · '+t.from+' → '+t.to+' · '+eur(t.cents));auditActorUi_(line,'Registrato da',t.actor);lines.append(line);
+  const line=node('div','line',t.date+' · '+nomeFonteLiquidita(t.from)+' → '+nomeFonteLiquidita(t.to)+' · '+eur(t.cents));auditActorUi_(line,'Registrato da',t.actor);lines.append(line);
  });
  output.append(lines);
  $('#liqStato').textContent='Riepilogo aggiornato. Saldi rilevati, non calcolati.';
@@ -1350,16 +1347,24 @@ async function liqSave(){
  if(liqSaving)return;
  const date=$('#liqData').value,amount=$('#liqImporto').value,note=$('#liqNote').value;
  if(!date||!amount.trim()){$('#liqEsito').textContent='Inserisci data e importo.';return;}
- const id=liqRequestId||('eco-'+crypto.randomUUID());liqRequestId=id;
- let fn,args;
+ if(!window.crypto||typeof crypto.randomUUID!=='function'){$('#liqEsito').textContent='Identificativo sicuro non disponibile.';return;}
+ let direction='';
  if(liqMode==='trasferimento'){
-  const prelievo=$('#liqDirezione').value==='prelievo';
-  fn='registraTrasferimentoTest';
-  args=[id,date,prelievo?'Poste':'Contanti',prelievo?'Contanti':'Poste',amount,note];
- }else{
-  fn='registraSaldoContantiTest';args=[id,date,amount,note];
+  direction=$('#liqDirezione').value;
+  if(!['Poste>Postepay','Postepay>Contanti','Poste>Contanti','Contanti>Poste','Contanti>Postepay'].includes(direction)){$('#liqEsito').textContent='Seleziona il trasferimento.';return;}
  }
- if(!await confermaInterna_('Confermi la registrazione fittizia di '+amount+' € nell’archivio di TEST?'))return;
+ const id=liqRequestId||('eco-'+crypto.randomUUID());liqRequestId=id;
+ let fn,args,detail;
+ if(liqMode==='trasferimento'){
+  const [from,to]=direction.split('>');
+  fn='registraTrasferimentoTest';args=[id,date,from,to,amount,note];
+  detail=nomeFonteLiquidita(from)+' → '+nomeFonteLiquidita(to);
+ }else{
+  fn=liqMode==='poste'?'registraSaldoPosteTest':liqMode==='postepay'?'registraSaldoPostepayTest':'registraSaldoContantiTest';
+  args=[id,date,amount,note];
+  detail='Saldo '+(liqMode==='poste'?'libretto':liqMode==='postepay'?'Postepay':'contanti');
+ }
+ if(!await confermaInterna_('Registrazione TEST: '+detail+' · '+amount+' € · '+date+'. Confermi?'))return;
  if(liqSaving)return;
  liqSaving=true;$('#liqSalva').disabled=true;$('#liqEsito').textContent='Registrazione in corso…';
  const service=google.script.run.withSuccessHandler(function(result){
@@ -1372,12 +1377,16 @@ async function liqSave(){
   $('#liqEsito').textContent='Operazione non confermata: '+(e.message||e)+'. Controlla prima di riprovare.';
  });
  if(fn==='registraTrasferimentoTest')service.registraTrasferimentoTest(...args);
+ else if(fn==='registraSaldoPosteTest')service.registraSaldoPosteTest(...args);
+ else if(fn==='registraSaldoPostepayTest')service.registraSaldoPostepayTest(...args);
  else service.registraSaldoContantiTest(...args);
 }
 $('#liqAggiorna').addEventListener('click',liqLoad);
 $('#liqSalva').addEventListener('click',liqSave);
 $('#liqTabTrasferimento').addEventListener('click',()=>liqForm('trasferimento'));
-$('#liqTabContanti').addEventListener('click',()=>liqForm('contanti'));
+$('#liqTabPoste').addEventListener('click',()=>liqForm('poste'));
+ $('#liqTabPostepay').addEventListener('click',()=>liqForm('postepay'));
+ $('#liqTabContanti').addEventListener('click',()=>liqForm('contanti'));
 liqForm('trasferimento');
 
 let budgetAdminRequest=0;
@@ -1430,7 +1439,7 @@ function budgetAdminRender(data){
   if(isCurrent)card.append(node('p','meta','La proiezione include tutti i compensi approvati e non saldati maturati fino a oggi.'));
   output.append(card);
  });
- output.append(node('p','eco-caution','Il budget è una previsione, non il saldo Poste. Sono esclusi gli arretrati, le spese non registrate e le prestazioni non approvate. Nessun movimento contabile viene creato.'));
+ output.append(node('p','eco-caution','Il budget è una previsione, non il saldo libretto. Sono esclusi gli arretrati, le spese non registrate e le prestazioni non approvate. Nessun movimento contabile viene creato.'));
  $('#budgetAdminStato').textContent='Budget aggiornato dai dati di prova.';
 }
 function budgetAdminLoad(){
@@ -1499,7 +1508,7 @@ function ricRender(data){
  const output=$('#ricRisultato');output.replaceChildren();
  data.entries.forEach(function(r){
   const card=node('div','summary');
-  card.append(node('h3','',r.source));
+  card.append(node('h3','',nomeFonteLiquidita(r.source)));
   const statusText=r.status==='insufficient'?'Dati insufficienti':
     r.status==='partial'?'Verifica parziale':r.status==='matched'?'Coerente':'Differenza da verificare';
   card.append(node('strong','',statusText));
@@ -2025,7 +2034,7 @@ function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#audi
  if(!from.value)from.value=date.slice(0,7)+'-01';if(!to.value)to.value=date;
  const seq=++auditSeq;out.replaceChildren();status.textContent='Caricamento…';btn.disabled=true;
  google.script.run.withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida.';return;}
- const labels={REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo Poste'};
+ const labels={REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo libretto',RILEVA_SALDO_POSTEPAY_TEST:'Rilevazione saldo librettopay',RILEVA_CONTANTI_TEST:'Rilevazione contanti',TRASFERIMENTO_LIQUIDITA_TEST:'Trasferimento interno'};
  r.entries.forEach(e=>{const card=document.createElement('article');card.className='audit-entry';const title=document.createElement('strong');title.textContent=labels[e.operation]||String(e.operation||'').replace(/_TEST$/,'').replace(/_/g,' ').toLowerCase();card.append(title);auditActorUi_(card,'Autore',{name:e.name,at:e.at});const detail=document.createElement('p');detail.textContent=e.detail||'';card.append(detail);const id=document.createElement('small');id.textContent=e.id?'Riferimento: '+e.id:'';card.append(id);out.append(card);});
  status.textContent=r.total===0?'Nessuna operazione nel periodo.':'Mostrate '+r.entries.length+' di '+r.total+' operazioni. '+(r.total>r.entries.length?'Riduci il periodo per vedere le altre.':'');
  }).withFailureHandler(()=>{if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditAdminTest(from.value,to.value);
