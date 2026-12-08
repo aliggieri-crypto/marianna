@@ -4,7 +4,7 @@ function riepilogoSaldoTest(personId,from,to){return chiamaArchivioAdminMultiTes
 
 function confermaPagamentoTest(personId,from,to,ids,expectedCents,source){
   checkAdmin_();
-  if(!['Poste','Contanti'].includes(source))
+  if(!['Postepay','Contanti'].includes(source))
     throw new Error('Indica la fonte del pagamento.');
   const requestId='mpay-'+Utilities.getUuid();
   const data={requestId:requestId,person:String(personId||''),
