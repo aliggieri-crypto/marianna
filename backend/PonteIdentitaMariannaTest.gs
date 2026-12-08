@@ -181,7 +181,7 @@ function confermaPagamentoMariannaPonteTest(requestId,person,from,to,ids,cents,s
 function chiamaSpeseMariannaPonteTest_(action,data){
   const email=verificaIdentitaPonte_();
   const registration=['opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action);
-  if(!['elencoCategorieSpeseTest','registraSpesaTest','registraEntrataEsternaMariannaTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action))
+  if(!['elencoCategorieSpeseTest','registraSpesaTest','registraEntrataEsternaMariannaTest','registraSpostamentoMariannaTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest'].includes(action))
     throw new Error('Operazione non autorizzata.');
   const props=PropertiesService.getScriptProperties();
   const url=String(props.getProperty('BRIDGE_URL')||'').trim();
@@ -475,4 +475,12 @@ function registraEntrataEsternaMariannaTest(id,date,person,channel,reason,amount
   if(!/^eco-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(data.id)||!data.person||data.person.length>120||data.notes.length>400||!['Contanti','Bonifico','Ricarica Postepay'].includes(data.channel))throw Error('Controlla i dati dei soldi ricevuti.');
   const r=chiamaSpeseMariannaPonteTest_('registraEntrataEsternaMariannaTest',data);
   if(!r||r.test!==true||r.id!==data.id||typeof r.duplicate!=='boolean')throw Error('Esito non confermato.');return r;
+}
+
+function registraSpostamentoMariannaTest(id,date,kind,amount,person,reason,notes){
+ verificaIdentitaPonte_();
+ const data={id:String(id||''),date:String(date||''),kind:String(kind||''),amount:String(amount||''),person:String(person||'').trim(),reason:String(reason||''),notes:String(notes||'').trim()};
+ if(!['ricarica','prelievo','prelievo_libretto','bonifico'].includes(data.kind))throw Error('Operazione non valida.');
+ const r=chiamaSpeseMariannaPonteTest_('registraSpostamentoMariannaTest',data);
+ if(!r||r.test!==true||r.id!==data.id||typeof r.duplicate!=='boolean')throw Error('Esito non confermato.');return r;
 }
