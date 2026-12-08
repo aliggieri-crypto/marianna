@@ -485,7 +485,7 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div class="eco-form" id="liqCampi"></div>
 <button type="button" class="primary" id="liqSalva">Registra operazione di test</button>
 <p id="liqEsito" class="status" role="status" aria-live="polite"></p>
-<p class="eco-caution">Registra solo trasferimenti già effettuati. I saldi sono rilevazioni manuali; eventuali commissioni sono spese separate.</p>
+<p class="eco-caution">Registra solo trasferimenti già effettuati. Quando rilevi un saldo oggi, includi le operazioni già registrate; per una data passata indica il saldo di fine giornata. Registra eventuali commissioni come spese separate.</p>
 </div>
 
 <div class="card" style="margin-top:14px">
@@ -1107,15 +1107,38 @@ function quadroBox(label,cents,subtitle){
  if(subtitle)el.append(node('small','',subtitle));
  return el;
 }
+
+function saldiCalcolatiUi(d){
+ const panel=node('div','summary');
+ panel.append(node('h3','','Disponibilità calcolate'));
+ if(!d||!d.accounts){panel.append(node('p','warning','Calcolo non disponibile.'));return panel;}
+ panel.append(node('p','meta','Aggiornate dai movimenti registrati fino al '+d.asOf+'. Non sono saldi bancari in tempo reale.'));
+ const grid=node('div','q-stats');
+ ['Poste','Postepay','Contanti'].forEach(k=>{
+  const a=d.accounts[k];if(!a)return;
+  const title=nomeFonteLiquidita(k)+(a.status==='partial'?' · stima parziale':'');
+  const subtitle=a.observed?'Ultimo saldo rilevato: '+eur(a.observed.cents)+' · '+a.observed.date+' · Variazione: '+eur(a.movementCents):'Registra il saldo iniziale';
+  const card=quadroBox(title,a.cents,subtitle);
+  (a.blockers||[]).forEach(s=>card.append(node('div','warning',s)));
+  grid.append(card);
+ });
+ panel.append(grid);
+ if(d.totalCents!==null)panel.append(node('div','line',(d.partial?'Totale calcolato parziale: ':'Totale calcolato: ')+eur(d.totalCents)));
+ else panel.append(node('p','meta','Totale non disponibile: manca almeno un saldo iniziale.'));
+ if(d.partial)panel.append(node('p','warning','I valori parziali potrebbero non corrispondere alle disponibilità effettive.'));
+ panel.append(node('p','meta',d.note));return panel;
+}
+
 function quadroRender(data){
  const output=$('#quadroRisultato');output.replaceChildren();
+ output.append(saldiCalcolatiUi(data.calculated));
  const summary=node('div','q-stats');
  summary.append(
   quadroBox('Pensioni previste',data.pensioniPrevisteCents,'Non sono accrediti verificati'),
   quadroBox('Risultato dei movimenti registrati',data.netRecordedCents,'Entrate ricevute meno uscite registrate'),
-  quadroBox('Saldo libretto postale',data.poste?data.poste.cents:null,
+  quadroBox('Saldo rilevato libretto',data.poste?data.poste.cents:null,
    data.poste?'Rilevato il '+data.poste.date+(data.posteBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione'),
-  quadroBox('Saldo Postepay',data.postepay?data.postepay.cents:null,
+  quadroBox('Saldo rilevato Postepay',data.postepay?data.postepay.cents:null,
    data.postepay?'Rilevato il '+data.postepay.date+(data.postepayBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione'),
   quadroBox('Ultimi contanti rilevati',data.contanti?data.contanti.cents:null,
    data.contanti?'Rilevati il '+data.contanti.date+(data.contantiBeforePeriod?' (prima del periodo)':''):'Nessuna rilevazione')
@@ -1159,11 +1182,11 @@ function quadroRender(data){
  // Distinzione esplicita tra saldi osservati e movimenti senza fonte.
  const distinction=node('div','summary');
  distinction.append(node('h3','','Saldi rilevati e movimenti da chiarire'));
- distinction.append(node('p','meta','I saldi di libretto, Postepay e contanti sono rilevazioni manuali: nessuna uscita viene sottratta automaticamente.'));
+ distinction.append(node('p','meta','Le rilevazioni manuali restano immutate; i saldi calcolati sopra includono i movimenti registrati successivamente.'));
  if(data.poste&&data.postepay&&data.contanti){
   distinction.append(node('div','line',data.allObservedSameDate?
    'Totale rilevato al '+data.poste.date+': '+eur(data.poste.cents+data.postepay.cents+data.contanti.cents)+'. Non è un saldo riconciliato.':
-   'Le tre rilevazioni hanno date diverse: nessun totale complessivo disponibile.'));
+   'Le tre rilevazioni hanno date diverse: nessun totale delle rilevazioni disponibile. Consulta il totale calcolato sopra.'));
  }else{
   distinction.append(node('div','line','Manca almeno una rilevazione: nessun totale complessivo disponibile.'));
  }
@@ -1360,13 +1383,14 @@ function liqForm(mode){
 }
 function liqRender(d){
  const output=$('#liqRisultato');output.replaceChildren();
+ output.append(saldiCalcolatiUi(d.calculated));
  const boxes=node('div','q-stats');
  const box=function(label,info){
   const el=node('div','q-stat');el.append(node('span','',label),node('strong','',info));return el;
  };
  boxes.append(
-  box('Saldo libretto postale',d.poste?eur(d.poste.cents)+' · '+d.poste.date:'Non rilevato'),
-  box('Saldo Postepay',d.postepay?eur(d.postepay.cents)+' · '+d.postepay.date:'Non rilevato'),
+  box('Saldo rilevato libretto',d.poste?eur(d.poste.cents)+' · '+d.poste.date:'Non rilevato'),
+  box('Saldo rilevato Postepay',d.postepay?eur(d.postepay.cents)+' · '+d.postepay.date:'Non rilevato'),
   box('Contanti rilevati',d.cash?eur(d.cash.cents)+' · '+d.cash.date:'Non rilevati'),
   box('Trasferimenti',d.transfers.length+' movimenti')
  );
@@ -1425,7 +1449,7 @@ function liqRender(d){
   const line=node('div','line',t.date+' · '+nomeFonteLiquidita(t.from)+' → '+nomeFonteLiquidita(t.to)+' · '+eur(t.cents));auditActorUi_(line,'Registrato da',t.actor);lines.append(line);
  });
  output.append(lines);
- $('#liqStato').textContent='Riepilogo aggiornato. Saldi rilevati, non calcolati.';
+ $('#liqStato').textContent='Riepilogo aggiornato. Saldi calcolati e rilevati distinti.';
 }
 function liqLoad(){
  const start=$('#liqDal').value,end=$('#liqAl').value;
