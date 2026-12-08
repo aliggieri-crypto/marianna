@@ -152,7 +152,7 @@ function calcolaBudgetPrevistoPonteTest_(plannedCents,outCents,future) {
 }
 
 /** Diagnostica temporanea: sola lettura, nessun importo o segreto nel log. */
-function diagnosticaBudgetTest() {
+function diagnosticaBudgetTest_() {
   try {
     const result = budgetMensilePonteTest_({from:'2026-12-01',to:'2026-12-31'});
     if (!result || result.test !== true || !Array.isArray(result.months) || result.months.length !== 1) {
