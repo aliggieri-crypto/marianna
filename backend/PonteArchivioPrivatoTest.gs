@@ -10,7 +10,7 @@
 const PONTE_PRIVATO_TEST = Object.freeze({
   sheets: {expenses:'Spese',shifts:'Prestazioni',people:'Persone'},
   maxAgeMs:120000,
-  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','auditLeggiTest','homeMariannaTest']
+  actions:['riepilogoSpese','turniDaVerificare','decidiTurnoTest','anteprimaPagamentoTest','confermaPagamentoTest','adminConfermaPagamentoTest','adminAggiornaStatoTest','elencoCategorieSpeseTest','registraSpesaTest','registraEntrataEsternaMariannaTest','adminRegistraSpesaTest','budgetMensileTest','adminBudgetMensileTest','reportPrestazioniTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','opzioniRegistrazionePrestazioneTest','registraPrestazioneTest','adminImpostaForfaitTest','storicoPagamentiTest','adminStoricoPagamentiTest','adminMonteOreTest','monteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','pressioneLeggiTest','pressioneSalvaTest','pressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','auditLeggiTest','homeMariannaTest']
 });
 
 function doGet(){
@@ -40,6 +40,7 @@ function doPost(e){
     else if(req.action==='adminAggiornaStatoTest')response=aggiornaStatoAdminCentralePonteTest_(p,req.email);
     else if(req.action==='elencoCategorieSpeseTest')response=elencoCategorieSpesePonteTest_();
     else if(req.action==='registraSpesaTest')response=registraSpesaPonteTest_(p,req.email,'marianna');
+    else if(req.action==='registraEntrataEsternaMariannaTest')response=registraEntrataEsternaMariannaPonteTest_(p,req.email);
     else if(req.action==='adminRegistraSpesaTest')response=registraSpesaPonteTest_(p,req.email,'amministratore');
     else if(req.action==='budgetMensileTest'||req.action==='adminBudgetMensileTest')
       response=budgetMensilePonteTest_(p);
@@ -158,6 +159,9 @@ function leggiSpesePonte_(input){
     const cents=denaroPonte_(r[5]);expenseCents+=cents;
     entries.push({kind:'expense',date:date,category:String(r[3]||''),description:String(r[4]||''),
       cents:cents,source:String(r[8]||'Non specificato'),actor:auditRecordTest_(r[6],r[1])});
+  });
+  leggiMovimentiEsterniTest_(book).filter(r=>r.reimbursement&&r.date>=d.from&&r.date<=d.to).forEach(r=>{
+    expenseCents+=r.cents;entries.push({kind:'expense',date:r.date,category:'Rimborso spesa anticipata',description:r.person+' · '+r.note,cents:r.cents,source:r.account,actor:auditRecordTest_(r.who,r.at)});
   });
   const pay=book.getSheetByName('Pagamenti');
   if(!pay)throw new Error('Scheda Pagamenti assente.');
