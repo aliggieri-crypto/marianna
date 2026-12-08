@@ -1341,32 +1341,7 @@ function verificaMovimentoContoTest(conto,day,key,fingerprint,checked){
   }finally{lock.releaseLock();}
 }
 
-function registraMovimentoEsternoTest(id,date,direction,account,person,channel,reason,amount,notes){
-  const who=checkAdmin_();
-  validaIdEconomico_(id);validaGiornoEconomico_(date);
-  if(date>Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd'))throw Error('La data non può essere futura.');
-  const p=testoEconomico_(person,120,true),n=testoEconomico_(notes,400,false);
-  if(!p||/^[=+@-]|[\u0000-\u001f]/.test(p)||/^[=+@-]|[\u0000-\u001f]/.test(n))throw Error('Indica la persona e usa testo semplice.');
-  if(!validaMovimentoEsternoTest_(direction,account,channel,reason))throw Error('Operazione, disponibilità o causale non valida.');
-  if(reason==='Rimborso spesa anticipata'&&!n)throw Error('Indica la spesa e il riferimento alla ricevuta nelle note. Non registrare anche una spesa ordinaria.');
-  const cents=parseImportoEconomico_(amount,false);
-  const lock=LockService.getScriptLock();
-  if(!lock.tryLock(15000))throw Error('Archivio occupato.');
-  try{
-    const book=ensureLiquiditaTest_(),sh=book.getSheetByName('Movimenti esterni');
-    const all=leggiMovimentiEsterniTest_(book);
-    const old=all.find(x=>x.id===id);
-    if(old){
-      if(JSON.stringify([old.date,old.direction,old.account,old.person,old.channel,old.reason,old.cents,old.note])!==JSON.stringify([date,direction,account,p,channel,reason,cents,n]))throw Error('ID già utilizzato per dati differenti.');
-      return {id,duplicate:true,test:true};
-    }
-    if(reason==='Rimborso spesa anticipata'&&all.some(x=>x.reason===reason&&x.person.toLowerCase()===p.toLowerCase()&&x.note.toLowerCase()===n.toLowerCase()&&x.cents===cents))throw Error('Rimborso simile già presente: controlla lo storico prima di registrarlo.');
-    const now=new Date();
-    sh.appendRow([id,date,direction,account,p,channel,reason,cents/100,n,who,now]);
-    book.getSheetByName('Audit').appendRow([now,'MOVIMENTO_ESTERNO_TEST',who,'amministratore',id,direction+' · '+account+' · '+channel+' · '+reason+' · '+(cents/100).toFixed(2)+' euro']);
-    return {id,duplicate:false,test:true};
-  }finally{lock.releaseLock();}
-}
+function registraMovimentoEsternoTest(id,date,direction,account,person,channel,reason,amount,notes){return scriviMovimentoEsternoPonteTest_(id,date,direction,account,person,channel,reason,amount,notes,checkAdmin_(),'amministratore');}
 
  switch(payload.operation){
  case 'registraMovimentoEsternoTest': if(args.length!==9)throw Error('Parametri non validi.');return registraMovimentoEsternoTest(...args);
@@ -1420,3 +1395,44 @@ function leggiMovimentiEsterniTest_(book){
   });
 }
 function descrizioneMovimentoEsternoTest_(r){return r.channel+' · '+(r.direction==='Entrata'?'Da ':'A ')+r.person+' · '+r.reason+(r.note?' · '+r.note:'');}
+
+function scriviMovimentoEsternoPonteTest_(id,date,direction,account,person,channel,reason,amount,notes,who,role){
+  const props=PropertiesService.getScriptProperties();
+  if(role==='amministratore'){if(!adminEmailConsentitaMulti_(props,who))throw Error('Accesso non autorizzato.');}
+  else if(role==='marianna'){if(!who||who!==String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase()||direction!=='Entrata'||!['Postepay','Contanti'].includes(account))throw Error('Accesso non autorizzato.');}
+  else throw Error('Accesso non autorizzato.');
+  if(!/^eco-[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(String(id||'')))throw Error('ID non valido.');
+  controlloDatePonte_({from:date,to:date});
+  if(date>Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd'))throw Error('La data non può essere futura.');
+  const p=String(person||'').trim(),n=String(notes||'').trim();
+  if(p.length>120||n.length>400)throw Error('Testo troppo lungo.');
+  if(!p||/^[=+@-]|[\u0000-\u001f]/.test(p)||/^[=+@-]|[\u0000-\u001f]/.test(n))throw Error('Indica la persona e usa testo semplice.');
+  if(!validaMovimentoEsternoTest_(direction,account,channel,reason))throw Error('Operazione, disponibilità o causale non valida.');
+  if(reason==='Rimborso spesa anticipata'&&!n)throw Error('Indica la spesa e il riferimento alla ricevuta nelle note. Non registrare anche una spesa ordinaria.');
+  const money=String(amount||'').trim();
+  if(!/^\d{1,8}(?:[.,]\d{1,2})?$/.test(money))throw Error('Importo non valido.');
+  const cents=denaroPonte_(money);if(cents<=0||cents>100000000)throw Error('Importo fuori limite.');
+  const lock=LockService.getScriptLock();
+  if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+  try{
+    const book=archivioPonte_(),sh=book.getSheetByName('Movimenti esterni');
+    const all=leggiMovimentiEsterniTest_(book);
+    const old=all.find(x=>x.id===id);
+    if(old){
+      if(old.who!==who||JSON.stringify([old.date,old.direction,old.account,old.person,old.channel,old.reason,old.cents,old.note])!==JSON.stringify([date,direction,account,p,channel,reason,cents,n]))throw Error('ID già utilizzato per dati differenti.');
+      return {id,duplicate:true,test:true};
+    }
+    if(all.some(x=>x.date===date&&x.direction===direction&&x.account===account&&x.channel===channel&&x.cents===cents&&x.person.toLocaleLowerCase('it-IT')===p.toLocaleLowerCase('it-IT')&&x.reason===reason&&x.note===n))throw Error('Movimento identico già presente: controlla lo storico con l’amministratore.');
+    if(reason==='Rimborso spesa anticipata'&&all.some(x=>x.reason===reason&&x.person.toLowerCase()===p.toLowerCase()&&x.note.toLowerCase()===n.toLowerCase()&&x.cents===cents))throw Error('Rimborso simile già presente: controlla lo storico prima di registrarlo.');
+    const now=new Date();
+    sh.appendRow([id,date,direction,account,p,channel,reason,cents/100,n,who,now]);
+    book.getSheetByName('Audit').appendRow([now,'MOVIMENTO_ESTERNO_TEST',who,role,id,direction+' · '+account+' · '+channel+' · '+reason+' · '+(cents/100).toFixed(2)+' euro']);
+    return {id,duplicate:false,test:true};
+  }finally{lock.releaseLock();}
+}
+function registraEntrataEsternaMariannaPonteTest_(p,email){
+  if(!p||Object.keys(p).sort().join(',')!=='amount,channel,date,id,notes,person,reason')throw Error('Parametri non validi.');
+  const channel=String(p.channel||'');
+  const account=channel==='Contanti'?'Contanti':'Postepay';
+  return scriviMovimentoEsternoPonteTest_(String(p.id||''),String(p.date||''),'Entrata',account,String(p.person||''),channel,String(p.reason||''),String(p.amount||''),String(p.notes||''),email,'marianna');
+}
