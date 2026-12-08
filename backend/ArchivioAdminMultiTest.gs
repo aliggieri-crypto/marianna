@@ -202,11 +202,11 @@ function datiEconomiciTest(from, to) {
   const expenseCents=expenses.reduce(function(s,r){return s+r.cents;},0);
 
   const incomeAudit=new Map(auditRigheTest_(book,'Audit',6).filter(r=>r[1]==='REGISTRA_ENTRATA_TEST').map(r=>[String(r[4]),r]));
-  const income = leggiTabEconomica_(book, ECON_TEST.income, 7)
+  const income = leggiTabEconomica_(book, ECON_TEST.income, 8)
     .map(function(r) {return {
       id:String(r[0]),date:giornoEconomico_(r[1]),kind:String(r[2]),
       cents:centesimiLettura_(r[3]),period:String(r[4]||''),
-      arrearsCents:centesimiLettura_(r[5]),note:String(r[6]||''),actor:auditRecordTest_((incomeAudit.get(String(r[0]))||[])[2],(incomeAudit.get(String(r[0]))||[])[0])
+      arrearsCents:centesimiLettura_(r[5]),note:String(r[6]||''),destination:String(r[7]||'Non specificato'),actor:auditRecordTest_((incomeAudit.get(String(r[0]))||[])[2],(incomeAudit.get(String(r[0]))||[])[0])
     };}).filter(function(r) {return r.id && r.date >= from && r.date <= to;});
 
   const balances = leggiTabEconomica_(book, ECON_TEST.balances, 5)
@@ -233,11 +233,13 @@ function datiEconomiciTest(from, to) {
 
 
 
-function registraEntrataTest(id, date, kind, amount, period, arrears, notes) {
+function registraEntrataTest(id, date, kind, amount, period, arrears, notes, destination) {
   const who=checkAdmin_();
   validaIdEconomico_(id);validaGiornoEconomico_(date);
   const k=testoEconomico_(kind,100,true),p=testoEconomico_(period,80,false);
   const n=testoEconomico_(notes,400,false);
+  const dst=String(destination||'');
+  if(!LIQ_TEST.accounts.includes(dst))throw Error('Indica la destinazione dell’entrata.');
   if(!k) throw new Error('Indica la tipologia dell’entrata.');
   const cents=parseImportoEconomico_(amount,false);
   const arrearsCents=parseImportoEconomico_(arrears,true);
@@ -247,18 +249,19 @@ function registraEntrataTest(id, date, kind, amount, period, arrears, notes) {
   try{
     const book=getPrestazioniSheet_().getParent();
     const sheet=book.getSheetByName(ECON_TEST.income);
+    if(sheet.getRange(1,8).getDisplayValue()!=='Destinazione entrata')throw Error('Esegui prima configuraLiquiditaTest.');
     const prev=cercaIdEconomico_(sheet,id);
     if(prev){
       const same=giornoEconomico_(prev[1])===date&&String(prev[2])===k&&
         centesimiLettura_(prev[3])===cents&&String(prev[4]||'')===p&&
-        centesimiLettura_(prev[5])===arrearsCents&&String(prev[6]||'')===n;
+        centesimiLettura_(prev[5])===arrearsCents&&String(prev[6]||'')===n&&String(prev[7]||'')===dst;
       if(!same)throw new Error('Identificativo già usato per dati differenti.');
       return {id:id,duplicate:true};
     }
     const now=new Date();
-    sheet.appendRow([id,date,k,cents/100,p,arrearsCents/100,n]);
+    sheet.appendRow([id,date,k,cents/100,p,arrearsCents/100,n,dst]);
     book.getSheetByName(ECON_TEST.audit).appendRow([
-      now,'REGISTRA_ENTRATA_TEST',who,'amministratore',id,k+' · '+(cents/100).toFixed(2)+' euro'
+      now,'REGISTRA_ENTRATA_TEST',who,'amministratore',id,k+' · '+(cents/100).toFixed(2)+' euro · '+dst
     ]);
     return {id:id,duplicate:false};
   }finally{lock.releaseLock();}
@@ -741,7 +744,12 @@ function configuraLiquiditaTest(){
     if(!sh)throw new Error('Scheda Spese mancante.');
     const header=String(sh.getRange(1,9).getDisplayValue()||'').trim();
     if(header&&header!=='Fonte pagamento')throw new Error('Colonna I già utilizzata: modifica bloccata.');
+    const inc=book.getSheetByName(ECON_TEST.income);
+    if(!inc)throw Error('Scheda Entrate ricevute mancante.');
+    const ih=String(inc.getRange(1,8).getDisplayValue()||'').trim();
+    if(ih&&ih!=='Destinazione entrata')throw Error('Colonna H entrate già utilizzata: modifica bloccata.');
     if(!header)sh.getRange(1,9).setValue('Fonte pagamento');
+    if(!ih)inc.getRange(1,8).setValue('Destinazione entrata').setFontWeight('bold').setBackground('#e4ede6');
     return {ok:true,who:who};
   }finally{lock.releaseLock();}
 }
@@ -762,7 +770,8 @@ function creaSchedaLiq_(book,name,headers){
 function ensureLiquiditaTest_(){
   const book=getPrestazioniSheet_().getParent();
   [LIQ_TEST.transfer,LIQ_TEST.cash,LIQ_TEST.card].forEach(function(n){if(!book.getSheetByName(n))throw new Error('Esegui prima configuraLiquiditaTest.');});
-  if(book.getSheetByName('Spese').getRange(1,9).getDisplayValue()!=='Fonte pagamento')
+  if(book.getSheetByName('Spese').getRange(1,9).getDisplayValue()!=='Fonte pagamento'||
+    !book.getSheetByName(ECON_TEST.income)||book.getSheetByName(ECON_TEST.income).getRange(1,8).getDisplayValue()!=='Destinazione entrata')
     throw new Error('Esegui prima configuraLiquiditaTest.');
   return book;
 }
@@ -788,6 +797,14 @@ function datiLiquiditaTest(from,to){
     return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
   }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});
   const paid={Poste:0,Postepay:0,Contanti:0,'Non specificato':0};
+  const incomeBySource={Poste:0,Postepay:0,Contanti:0,'Non specificato':0};
+  let unknownIncomeCount=0;
+  leggiTabEconomica_(book,ECON_TEST.income,8).forEach(function(r){
+    const day=isoDate_(r[1]);if(day<from||day>to)return;
+    const dst=LIQ_TEST.accounts.includes(String(r[7]))?String(r[7]):'Non specificato';
+    incomeBySource[dst]+=centesimiLettura_(r[3]);
+    if(dst==='Non specificato')unknownIncomeCount++;
+  });
   expenses.forEach(function(r){
     const src=LIQ_TEST.methods.indexOf(r.paymentSource)>=0?r.paymentSource:'Non specificato';
     paid[src]+=r.cents;
@@ -837,6 +854,7 @@ function datiLiquiditaTest(from,to){
     expenseCents:paid['Non specificato'],
     personnelCents:personnel['Non specificato'],
     totalCents:allOut['Non specificato'],
+    incomeCents:incomeBySource['Non specificato'],incomeCount:unknownIncomeCount,
     expenseCount:expenses.filter(function(r){
       return !LIQ_TEST.accounts.includes(r.paymentSource);
     }).length,
@@ -851,9 +869,9 @@ function datiLiquiditaTest(from,to){
   const recordedMovement={};
   LIQ_TEST.accounts.forEach(function(k){
     const f=flowByAccount[k];
-    recordedMovement[k]={expenseCents:paid[k],personnelCents:personnel[k],
+    recordedMovement[k]={expenseCents:paid[k],personnelCents:personnel[k],incomeCents:incomeBySource[k],
       transferInCents:f.inCents,transferOutCents:f.outCents,
-      netCents:f.inCents-f.outCents-allOut[k]};
+      netCents:incomeBySource[k]+f.inCents-f.outCents-allOut[k]};
   });
   const snapshots=[poste[poste.length-1],card[card.length-1],cash[cash.length-1]];
   const sameDate=snapshots.every(Boolean)&&snapshots.every(s=>s.date===snapshots[0].date);
@@ -861,7 +879,7 @@ function datiLiquiditaTest(from,to){
   return {test:true,from:from,to:to,transfers:transfers.sort(function(a,b){return b.date.localeCompare(a.date);}),
     transferredCents:shifted,transferSummary:transferSummary,
     unidentified:unidentified,recordedMovement:recordedMovement,
-    expensesBySource:paid,compensiBySource:personnel,usciteBySource:allOut,warnings:warnings,
+    expensesBySource:paid,compensiBySource:personnel,usciteBySource:allOut,incomeBySource:incomeBySource,warnings:warnings,
     cash:cash.length?cash[cash.length-1]:null,
     poste:snapshots[0]||null,postepay:snapshots[1]||null,
     // Non sommare tre rilevazioni effettuate in giorni diversi.
@@ -1069,7 +1087,7 @@ function riconciliaLiquiditaTest(from,to) {
   const cardRaw=leggiTabEconomica_(book,LIQ_TEST.card,5);
   const transferRaw=leggiTabEconomica_(book,'Trasferimenti liquidità',7);
   const expenseRaw=leggiTabEconomica_(book,'Spese',9);
-  const incomeRaw=leggiTabEconomica_(book,'Entrate ricevute',7);
+  const incomeRaw=leggiTabEconomica_(book,'Entrate ricevute',8);
   const paidRaw=leggiTabEconomica_(book,'Pagamenti',11);
   const snapshots=function(rows,kind){
     return rows.map(function(r){
@@ -1091,7 +1109,7 @@ function riconciliaLiquiditaTest(from,to) {
     return {date:isoDate_(r[1]),cents:centesimiLettura_(r[4]),src:String(r[2]),dst:String(r[3])};
   });
   const income=incomeRaw.map(function(r){
-    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[3])};
+    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[3]),destination:String(r[7]||'Non specificato')};
   });
   // Si può riconciliare in maniera attendibile solo in assenza di movimenti
   // non attribuiti e con due rilevazioni distinte per ciascuna fonte.
@@ -1128,7 +1146,7 @@ function riconciliaLiquiditaTest(from,to) {
     const incompletePays=paymentsWithin.filter(function(x){
       return x.status!=='CONFERMATO_TEST';
     });
-    const unknownIncome=income.filter(within);
+    const unknownIncome=income.filter(x=>within(x)&&!LIQ_TEST.accounts.includes(x.destination));
     const other=expenses.filter(function(x){
       return within(x)&&!LIQ_TEST.methods.includes(x.source);
     });
@@ -1153,11 +1171,12 @@ function riconciliaLiquiditaTest(from,to) {
     const paidPersonnel=paymentsWithin.filter(function(x){
       return x.status==='CONFERMATO_TEST'&&x.source===type;
     }).reduce(function(sum,x){return sum+x.cents;},0);
-    const expected=a.cents+inTransfer-outTransfer-out-paidPersonnel;
+    const incomeAttributed=income.filter(x=>within(x)&&x.destination===type).reduce((sum,x)=>sum+x.cents,0);
+    const expected=a.cents+incomeAttributed+inTransfer-outTransfer-out-paidPersonnel;
     const diff=b.cents-expected;
     entries.push({source:type,status:blockers.length?'partial':diff===0?'matched':'difference',
       start:a,end:b,expectedCents:expected,differenceCents:diff,
-      knownExpenseCents:out,knownPersonnelCents:paidPersonnel,
+      knownExpenseCents:out,knownPersonnelCents:paidPersonnel,knownIncomeCents:incomeAttributed,
       transferInCents:inTransfer,transferOutCents:outTransfer,
       blockers:blockers,reason:blockers.length?'Confronto parziale: mancano attribuzioni.':(diff===0?'Rilevazioni coerenti con i movimenti registrati.':'Differenza da verificare.')});
   });
@@ -1175,7 +1194,7 @@ function riconciliaLiquiditaTest(from,to) {
  case 'getPrestazioniTest': if(args.length!==0)throw Error('Parametri non validi.');return getPrestazioniTest(...args);
 case 'verificaAdminTest': if(args.length!==0)throw Error('Parametri non validi.');return verificaAdminTest(...args);
 case 'datiEconomiciTest': if(args.length!==2)throw Error('Parametri non validi.');return datiEconomiciTest(...args);
-case 'registraEntrataTest': if(args.length!==7)throw Error('Parametri non validi.');return registraEntrataTest(...args);
+case 'registraEntrataTest': if(args.length!==8)throw Error('Parametri non validi.');return registraEntrataTest(...args);
 case 'registraSaldoPosteTest': if(args.length!==4)throw Error('Parametri non validi.');return registraSaldoPosteTest(...args);
 case 'elencoPersoneSaldoTest': if(args.length!==0)throw Error('Parametri non validi.');return elencoPersoneSaldoTest(...args);
 case 'riepilogoSaldoTest': if(args.length!==3)throw Error('Parametri non validi.');return riepilogoSaldoTest(...args);
