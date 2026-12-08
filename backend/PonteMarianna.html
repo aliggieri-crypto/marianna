@@ -293,6 +293,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <button type="button" id="tabNewWork" data-simple-tab="newwork" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">＋</span><span class="simple-nav-label">Aggiungi ore o accompagnamenti<small>Segna quello che hanno fatto</small></span></button>
 <button type="button" id="tabNewExpense" data-simple-tab="newexpense" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">＋</span><span class="simple-nav-label">Segna una spesa<small>Aggiungi una spesa fatta</small></span></button>
 <button type="button" id="tabNewIncome" data-simple-tab="newincome" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">＋</span><span class="simple-nav-label">Segna soldi ricevuti<small>Contanti, bonifici e ricariche</small></span></button>
+ <button type="button" id="tabMoveMoney" data-simple-tab="movemoney" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">€</span><span class="simple-nav-label">Sposta o preleva soldi<small>Ricarica, prelievo o bonifico</small></span></button>
  <button type="button" id="tabBudget" data-simple-tab="budget" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">€</span><span class="simple-nav-label">La tua pensione<small>Quanto posso spendere</small></span></button>
 <button type="button" id="tabPress" data-simple-tab="pressione" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">♡</span><span class="simple-nav-label">La tua pressione<small>Scrivi i valori</small></span></button>
 </nav>
@@ -337,6 +338,32 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
   </form>
  </section>
  
+<section class="expense-form" id="moveMoneySection" hidden>
+<h2>Cosa hai fatto?</h2>
+<p class="expense-help">Segna solo i movimenti che hai già fatto.</p>
+<div id="movePick" class="simple-pick" style="grid-template-columns:1fr">
+<button type="button" data-money-kind="ricarica">Ho ricaricato la Postepay</button>
+<button type="button" data-money-kind="prelievo">Ho prelevato dei contanti</button>
+<button type="button" data-money-kind="bonifico">Ho fatto un bonifico</button>
+</div>
+<div id="moveSource" hidden><h3>Da dove hai prelevato?</h3><div class="simple-pick"><button type="button" data-money-source="prelievo">Dalla Postepay</button><button type="button" data-money-source="prelievo_libretto">Dal libretto</button></div></div>
+<form id="moveForm" hidden>
+<h3 id="moveTitle"></h3>
+<fieldset id="moveFields" style="border:0;padding:0;margin:0;min-width:0"><div class="expense-grid">
+<label>Quanti euro?<input id="moveAmount" type="number" min="0.01" max="1000000" step="0.01" required></label>
+<label>Quando?<input id="moveDate" type="date" required></label>
+<div id="moveRecipient" class="wide" hidden>
+<label>A chi hai mandato i soldi?<input id="movePerson" maxlength="120"></label>
+<label>Perché?<select id="moveReason"><option value="">Scegli</option><option>Restituzione di un anticipo</option><option>Rimborso spesa anticipata</option><option>Contributo o regalo</option><option>Altro movimento</option></select></label>
+<label id="moveNoteLabel">Note (facoltative)<textarea id="moveNotes" maxlength="400"></textarea></label>
+</div>
+</div></fieldset>
+<button type="submit" class="simple-primary" id="moveSave">Salva</button>
+<button type="button" id="moveBack">Cambia scelta</button>
+</form>
+<div id="moveSaved" class="simple-success-card" hidden><h3>Hai salvato!</h3><p id="moveSavedText"></p><button type="button" id="moveAgain">Segna un altro movimento</button><button type="button" data-simple-go="home">Torna alla pagina iniziale</button></div>
+<p id="moveStatus" role="status" aria-live="polite"></p>
+</section>
 <section class="expense-form" id="externalIncomeSection" aria-labelledby="externalIncomeTitle" hidden>
 <h2 id="externalIncomeTitle">Hai ricevuto dei soldi?</h2>
 <p class="expense-help">Scrivili solo quando li hai ricevuti davvero. Se qualcuno li ha già segnati, non farlo di nuovo.</p>
@@ -669,20 +696,50 @@ async function salvaEntrataEsternaMarianna(e){
 }
 $('#externalIncomeForm').addEventListener('submit',salvaEntrataEsternaMarianna);
 
+
+let moveKind='',moveBusy=false,moveRequest=null;
+const moveLabels={ricarica:'Ricarica dal libretto alla Postepay',prelievo:'Prelievo dalla Postepay',prelievo_libretto:'Prelievo dal libretto',bonifico:'Bonifico dalla Postepay'};
+function resetMoveMoney(){
+ if(moveBusy||moveRequest)return;moveKind='';$('#moveForm').reset();$('#moveDate').value=monteToday();$('#moveDate').max=monteToday();$('#movePick').hidden=false;$('#moveSource').hidden=true;$('#moveForm').hidden=true;$('#moveSaved').hidden=true;$('#moveStatus').textContent='';
+}
+function pickMoveMoney(kind){
+ if(moveBusy||moveRequest)return;
+ moveKind=kind;$('#movePick').hidden=true;$('#moveSource').hidden=true;$('#moveForm').hidden=false;$('#moveTitle').textContent=moveLabels[kind];
+ const isWire=kind==='bonifico';$('#moveRecipient').hidden=!isWire;$('#movePerson').required=isWire;$('#moveReason').required=isWire;$('#moveDate').value=monteToday();$('#moveDate').max=monteToday();$('#moveAmount').focus();
+}
+document.querySelectorAll('[data-money-kind]').forEach(b=>b.addEventListener('click',()=>{if(b.dataset.moneyKind==='prelievo'){$('#movePick').hidden=true;$('#moveSource').hidden=false;}else pickMoveMoney(b.dataset.moneyKind);}));
+document.querySelectorAll('[data-money-source]').forEach(b=>b.addEventListener('click',()=>pickMoveMoney(b.dataset.moneySource)));
+$('#moveBack').addEventListener('click',resetMoveMoney);$('#moveAgain').addEventListener('click',resetMoveMoney);
+$('#moveForm').addEventListener('submit',async e=>{
+ e.preventDefault();if(moveBusy)return;const kind=moveKind,date=$('#moveDate').value,amount=$('#moveAmount').value,cents=expenseCents(amount),person=kind==='bonifico'?$('#movePerson').value.trim():'',reason=kind==='bonifico'?$('#moveReason').value:'',notes=kind==='bonifico'?$('#moveNotes').value.trim():'',status=$('#moveStatus');
+ if(!moveLabels[kind]||!date||date>monteToday()||!Number.isSafeInteger(cents)||cents<=0||kind==='bonifico'&&(!person||!reason||reason==='Rimborso spesa anticipata'&&!notes)){status.textContent='Controlla i dati. Per un rimborso scrivi quale spesa è stata anticipata.';return;}
+ const key=JSON.stringify([kind,date,amount,person,reason,notes]);if(moveRequest&&moveRequest.key!==key){status.textContent='Chiedi aiuto prima di cambiare i dati della registrazione non confermata.';return;}
+ if(!window.crypto||typeof crypto.randomUUID!=='function'){status.textContent='Non riesco a salvare. Chiedi aiuto.';return;}
+ moveBusy=true;$('#moveFields').disabled=true;$('#moveSave').disabled=true;$('#moveBack').disabled=true;
+ const release=()=>{moveBusy=false;$('#moveFields').disabled=false;$('#moveSave').disabled=false;$('#moveBack').disabled=!!moveRequest;};
+ if(!await chiediConfermaPagamento(moveLabels[kind]+' di '+eur(cents)+(person?' a '+person:'')+' il '+displayDate(date)+'. Confermi?')){release();return;}
+ if(!moveRequest)moveRequest={key,id:'eco-'+crypto.randomUUID()};
+ const id=moveRequest.id;status.textContent='Salvataggio…';
+ google.script.run.withSuccessHandler(r=>{
+  if(!r||r.test!==true||r.id!==id){release();status.textContent='Salvataggio non confermato. Chiedi aiuto.';return;}
+  moveRequest=null;release();$('#moveForm').hidden=true;$('#moveSaved').hidden=false;$('#moveSavedText').textContent=moveLabels[kind]+' di '+eur(cents)+' registrato.';status.textContent='';
+ }).withFailureHandler(()=>{release();status.textContent='Potrebbe essere già salvato. Chiedi ad Alessandro o Valentina prima di riprovare.';}).registraSpostamentoMariannaTest(id,date,kind,amount,person,reason,notes);
+});
+
 function changeTab(next,options){
- if(simplePayBusy||simpleReviewBusy||manualShiftSaving||pressBusy||externalIncomeBusy)return;
- const allowed=['home','review','newwork','newexpense','newincome','budget','pressione']; if(next==='pagamenti'||next==='monte')next='review';
+ if(simplePayBusy||simpleReviewBusy||manualShiftSaving||pressBusy||externalIncomeBusy||moveBusy)return;
+ const allowed=['home','review','newwork','newexpense','newincome','movemoney','budget','pressione']; if(next==='pagamenti'||next==='monte')next='review';
  if(!allowed.includes(next))return;
  tab=next;requestSequence++;simpleSeq++;paymentRequest=null;$('#simpleFeedback').hidden=true;
  $('#refresh').disabled=false;
  if(window.innerWidth<=980||['phone','tablet'].includes(document.body.dataset.preview))closeMenu();
  document.querySelectorAll('[data-simple-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.simpleTab===tab)));
- const titles={home:'Ciao Marianna!',review:'Controlla Sara e Sonia',newwork:'Aggiungi ore o accompagnamenti',newexpense:'Segna una spesa',newincome:'Segna soldi ricevuti',report:'Riepiloghi da inviare',budget:'La tua pensione',spese:'Le mie spese',turni:'Tutti i lavori',pagamenti:'Paga Sara e Sonia',monte:'Le ore di Sara e Sonia',pressione:'La tua pressione',audit:'Cosa è stato fatto'};
- const help={home:'Qui trovi quello che devi fare e i soldi che puoi ancora spendere.',review:'Controlla le ore fatte e gli accompagnamenti. Approva solo se è tutto giusto.',newwork:'Scegli chi ha lavorato, quando e che cosa ha fatto. Poi salva.',newexpense:'Scrivi i soldi che hai già speso. Non è un pagamento dal portale.',newincome:'Scrivi i soldi che qualcuno ti ha dato o versato sulla Postepay.',report:'Scegli una persona e un periodo. Prepara il documento da inviare.',budget:'Vedi quanto hai speso e quanto ti rimane.',spese:'Qui trovi le spese e i soldi già dati a Sara e Sonia.',turni:'Qui trovi tutti i lavori registrati. Per approvare usa la pagina Approva i lavori.',pagamenti:'Guarda a chi devi dare dei soldi. Registra il pagamento solo dopo aver pagato.',monte:'Controlla quante ore hanno lavorato Sara e Sonia. Le ore di accompagnamento non contano qui.',pressione:'Copia i numeri che vedi sul misuratore della pressione.',audit:'Qui puoi vedere chi ha registrato, approvato o pagato qualcosa.'};
+ const titles={home:'Ciao Marianna!',review:'Controlla Sara e Sonia',newwork:'Aggiungi ore o accompagnamenti',newexpense:'Segna una spesa',newincome:'Segna soldi ricevuti',movemoney:'Sposta o preleva soldi',report:'Riepiloghi da inviare',budget:'La tua pensione',spese:'Le mie spese',turni:'Tutti i lavori',pagamenti:'Paga Sara e Sonia',monte:'Le ore di Sara e Sonia',pressione:'La tua pressione',audit:'Cosa è stato fatto'};
+ const help={home:'Qui trovi quello che devi fare e i soldi che puoi ancora spendere.',review:'Controlla le ore fatte e gli accompagnamenti. Approva solo se è tutto giusto.',newwork:'Scegli chi ha lavorato, quando e che cosa ha fatto. Poi salva.',newexpense:'Scrivi i soldi che hai già speso. Non è un pagamento dal portale.',newincome:'Scrivi i soldi che qualcuno ti ha dato o versato sulla Postepay.',movemoney:'Segna quello che hai già fatto. Non sposti denaro da qui.',report:'Scegli una persona e un periodo. Prepara il documento da inviare.',budget:'Vedi quanto hai speso e quanto ti rimane.',spese:'Qui trovi le spese e i soldi già dati a Sara e Sonia.',turni:'Qui trovi tutti i lavori registrati. Per approvare usa la pagina Approva i lavori.',pagamenti:'Guarda a chi devi dare dei soldi. Registra il pagamento solo dopo aver pagato.',monte:'Controlla quante ore hanno lavorato Sara e Sonia. Le ore di accompagnamento non contano qui.',pressione:'Copia i numeri che vedi sul misuratore della pressione.',audit:'Qui puoi vedere chi ha registrato, approvato o pagato qualcosa.'};
  $('#heading').textContent=titles[tab];$('#simplePageHelp').textContent=help[tab];document.querySelector('.simple-test').textContent=tab==='pressione'?'È una prova. Inserisci solo valori inventati.':'È una prova. Il portale non sposta soldi veri.';$('#simpleHomeBack').hidden=tab==='home';
  $('#simpleHome').hidden=tab!=='home';$('#simpleReview').hidden=tab!=='review';
  $('#archiveDataPanel').hidden=true;$('#archiveFilters').hidden=tab==='review';$('#simpleAllPayments').hidden=true;$('#auditPanel').hidden=tab!=='audit';$('#montePanel').hidden=tab!=='monte';$('#pressPanel').hidden=tab!=='pressione';$('#personLabel').hidden=tab!=='pagamenti';
- $('#expenseFormSection').hidden=tab!=='newexpense';$('#externalIncomeSection').hidden=tab!=='newincome';$('#manualShiftSection').hidden=tab!=='newwork';$('#reportSection').hidden=tab!=='report';$('#budgetPanel').hidden=tab!=='budget';
+ $('#expenseFormSection').hidden=tab!=='newexpense';$('#externalIncomeSection').hidden=tab!=='newincome';$('#moveMoneySection').hidden=tab!=='movemoney';$('#manualShiftSection').hidden=tab!=='newwork';$('#reportSection').hidden=tab!=='report';$('#budgetPanel').hidden=tab!=='budget';
  reportReset();mailConfirmClose_();
  if(tab!=='pressione')pressInvalidate();
  if(['budget','spese','turni','pagamenti','review'].includes(tab)){
@@ -694,6 +751,7 @@ function changeTab(next,options){
  if(tab==='home'||tab==='review'){simpleReviewDeferred.clear();simpleReviewFilter=options&&options.reviewTarget||null;simplePayFocusId=null;simpleApprovalNotice=null;simpleLoad();}
  else if(tab==='newwork'){manualShiftUpdate();manualShiftLoad();}
  else if(tab==='newexpense')loadExpenseCategories();
+ else if(tab==='movemoney'){if(!moveRequest)resetMoveMoney();}
  else if(tab==='newincome'){const el=$('#externalIncomeDate');el.max=monteToday();if(!el.value)el.value=monteToday();}
  else if(tab==='audit')auditLoad();
  else if(tab==='pressione'){if(!pressRequest&&!pressEditing&&!Array.from($('#pressForm').querySelectorAll('input[type=number]')).some(x=>x.value))pressResetForm();pressLoad();}
