@@ -328,7 +328,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
     <label>Importo in euro<input type="number" id="expenseAmount" min="0.01" max="1000000" step="0.01" placeholder="Es. 12,50" required></label>
     <label class="wide">Che tipo di spesa?<select id="expenseCategory" required><option value="">Caricamento categorie…</option></select></label>
     <label class="wide">Che cosa hai comprato?<input id="expenseDescription" maxlength="180" required placeholder="Es. Farmacia"></label>
-    <label>Come hai pagato?<select id="expenseSource" required><option value="">Seleziona</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option></select></label>
+    <label>Come hai pagato?<select id="expenseSource" required><option value="">Seleziona</option><option value="Postepay">Postepay</option><option value="Contanti">Contanti</option></select></label>
     <label class="wide">Note (facoltative)<textarea id="expenseNotes" maxlength="400" placeholder="Eventuali dettagli"></textarea></label>
    </div>
    <button id="expenseSubmit" type="submit" disabled>Registrazione non ancora abilitata</button>
@@ -389,7 +389,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
     </select>
    </label>
    <label id="paymentModeLabel" hidden>Visualizza<select id="paymentMode"><option value="due">Prestazioni da saldare</option><option value="paid">Prestazioni già saldate</option><option value="all">Tutti i pagamenti</option></select></label>
-   <label id="paymentFilterLabel" hidden>Fonte dei pagamenti saldati<select id="paymentFilter" disabled><option value="all">Tutte le fonti</option><option value="Poste">Poste</option><option value="Contanti">Contanti</option><option value="unknown">Non specificato</option></select></label>
+   <label id="paymentFilterLabel" hidden>Fonte dei pagamenti saldati<select id="paymentFilter" disabled><option value="all">Tutte le fonti</option><option value="Postepay">Postepay</option><option value="Poste">Libretto postale</option><option value="Contanti">Contanti</option><option value="unknown">Non specificato</option></select></label>
    <label>Dal<input id="start" type="date"></label>
    <label>Al<input id="end" type="date"></label>
    <button type="button" id="refresh">Aggiorna</button>
@@ -544,7 +544,7 @@ $('#expenseForm').addEventListener('submit',async function(ev){
  const date=$('#expenseDate').value,categoryId=$('#expenseCategory').value,
  description=$('#expenseDescription').value.trim(),notes=$('#expenseNotes').value.trim(),
  source=$('#expenseSource').value,cents=expenseCents($('#expenseAmount').value);
- if(!date||!categoryId||!description||cents===null||!['Poste','Contanti'].includes(source)){
+ if(!date||!categoryId||!description||cents===null||!['Postepay','Contanti'].includes(source)){
   $('#expenseStatus').textContent='Compila data, importo, categoria, descrizione e fonte.';return;
  }
  if(!window.crypto||typeof window.crypto.randomUUID!=='function'){
@@ -616,7 +616,7 @@ function simpleBudgetExpenses(seq,snapshot,detail){
       expand.append(summary,list);expand.addEventListener('toggle',()=>{summary.textContent=expand.open?'Nascondi i dettagli':'Vedi i dettagli';});
       items.forEach(x=>{
        const row=simpleNode('article',undefined,'simple-expense-row'),label=kind==='payment'?'Pagamento a '+x.description:x.description||x.category||'Spesa';
-       row.append(monteLine(label,eur(x.cents)),simpleNode('p',displayDate(x.date)+' · '+(x.source==='Poste'?'Poste':x.source==='Contanti'?'Contanti':'Pagamento non specificato'),'simple-small'));
+       row.append(monteLine(label,eur(x.cents)),simpleNode('p',displayDate(x.date)+' · '+(x.source==='Poste'?'Libretto postale':x.source==='Postepay'?'Postepay':x.source==='Contanti'?'Contanti':'Pagamento non specificato'),'simple-small'));
        list.append(row);
       });group.append(expand);
      }else group.append(simpleNode('p',total===0?'Non ci sono ancora spese di questo tipo.':'Non ci sono dettagli visibili. Chiedi aiuto ad Alessandro o Valentina.','simple-small'));
@@ -722,7 +722,7 @@ function validaStoricoPagamenti(data,person,from,to,source){
  const seen=new Set();
  data.entries.forEach(e=>{
   if(!e||!e.id||seen.has(e.id)||!['sara','sonia'].includes(e.person)||person!=='all'&&e.person!==person||e.date<from||e.date>to||
-   !['Poste','Contanti','Non specificato'].includes(e.source)||source!=='all'&&e.source!==(source==='unknown'?'Non specificato':source)||!Number.isSafeInteger(e.cents)||e.cents<0||typeof e.breakdownValid!=='boolean'||!Array.isArray(e.items))throw Error('Movimento storico non valido.');
+   !['Poste','Postepay','Contanti','Non specificato'].includes(e.source)||source!=='all'&&e.source!==(source==='unknown'?'Non specificato':source)||!Number.isSafeInteger(e.cents)||e.cents<0||typeof e.breakdownValid!=='boolean'||!Array.isArray(e.items))throw Error('Movimento storico non valido.');
   seen.add(e.id);
  });
  if(data.entries.reduce((a,e)=>a+e.cents,0)!==data.totalCents)throw Error('Totale storico non coerente.');
@@ -749,7 +749,7 @@ function righeStoricoPagamenti(entries){
  return ['Compensi orari saldati: '+eur(s.work),'Forfait saldati: '+eur(s.forfait),'Rimborsi saldati: '+eur(s.refund),
  'Ore retribuite: '+durataPagamento(s.serviceMinutes),'Durata informativa accompagnamenti: '+durataPagamento(s.accompMinutes),
  ...(s.unknownCount?['Importi senza dettaglio riconciliato: '+eur(s.unknown)+' ('+s.unknownCount+' pagamenti). Le voci sopra includono solo i dettagli disponibili.']:[]),
- ...['Poste','Contanti','Non specificato'].map(k=>k+': '+eur(entries.filter(e=>e.source===k).reduce((a,e)=>a+e.cents,0))),
+ ...['Poste','Postepay','Contanti','Non specificato'].map(k=>k+': '+eur(entries.filter(e=>e.source===k).reduce((a,e)=>a+e.cents,0))),
  s.count+' pagamenti confermati'];
 }
 
@@ -774,7 +774,7 @@ function disegnaStoricoMarianna(data){
   box.append(create('h3',id==='sara'?'Sara':'Sonia'),create('strong',eur(entries.reduce((a,e)=>a+e.cents,0))));
   righeStoricoPagamenti(entries).forEach(s=>box.append(create('div',s)));
   entries.forEach(e=>{
-   const line=create('div',displayDate(e.date)+' · '+e.source+' · '+eur(e.cents)+' · periodo servizi '+displayDate(e.from)+' / '+displayDate(e.to),'line');
+   const line=create('div',displayDate(e.date)+' · '+(e.source==='Poste'?'Libretto postale':e.source)+' · '+eur(e.cents)+' · periodo servizi '+displayDate(e.from)+' / '+displayDate(e.to),'line');
    auditActorUi_(line,'Saldato da',e.actor);if(e.breakdownValid)e.items.forEach(p=>line.append(create('div',displayDate(p.date)+' · '+p.activity+(p.mezzo?' in '+p.mezzo.toLowerCase():'')+' · '+eur(p.cents),'page-subtitle')));
    else line.append(create('div','Dettaglio prestazioni non disponibile o da riconciliare.','page-subtitle'));
    box.append(line);
@@ -866,8 +866,8 @@ function refresh(embedded){
        const label=document.createElement('p');
        label.textContent='Come hai pagato '+data.name+'?';label.id='simpleSourceLabel';
        const source={value:''},choices=document.createElement('div');choices.className='simple-payment-sources';choices.setAttribute('role','group');choices.setAttribute('aria-labelledby',label.id);
-       const sourceButtons=['Poste','Contanti'].map(value=>{
-         const b=simpleButton(value==='Poste'?'Con Poste':'In contanti',()=>{source.value=value;sourceButtons.forEach((x,i)=>x.setAttribute('aria-pressed',String(['Poste','Contanti'][i]===value)));button.disabled=false;});
+       const sourceButtons=['Postepay','Contanti'].map(value=>{
+         const b=simpleButton(value==='Postepay'?'Con la Postepay':'In contanti',()=>{source.value=value;sourceButtons.forEach((x,i)=>x.setAttribute('aria-pressed',String(['Postepay','Contanti'][i]===value)));button.disabled=false;});
          b.setAttribute('aria-pressed','false');choices.append(b);return b;
        });box.append(label,choices);
        const button=document.createElement('button');button.type='button';
@@ -878,8 +878,8 @@ function refresh(embedded){
        notice.className='simple-note';notice.textContent='Premi il pulsante solo dopo aver dato i soldi a '+data.name+'. Questa pagina non fa bonifici.';
        box.append(notice);
        button.addEventListener('click',async function(){
-         if(!['Poste','Contanti'].includes(source.value)){
-           $('#status').textContent='Seleziona Poste oppure Contanti.';return;
+         if(!['Postepay','Contanti'].includes(source.value)){
+           $('#status').textContent='Seleziona Postepay oppure contanti.';return;
          }
          const currentKey=[data.person,data.from,data.to,data.totalCents,
            data.items.map(x=>x.id).join(','),source.value].join('|');
@@ -945,7 +945,7 @@ function refresh(embedded){
    $('#list').append(heading);
    data.entries.forEach(function(r){
     addLine(displayDate(r.date)+' · '+r.category+' · '+r.description+' · '+
-      eur(r.cents)+' · '+r.source+' · '+(r.kind==='payment'?'Saldato da: ':'Registrato da: ')+(r.actor&&r.actor.name||'Non disponibile')+(r.actor&&r.actor.at?' · '+r.actor.at:''));
+      eur(r.cents)+' · '+(r.source==='Poste'?'Libretto postale':r.source)+' · '+(r.kind==='payment'?'Saldato da: ':'Registrato da: ')+(r.actor&&r.actor.name||'Non disponibile')+(r.actor&&r.actor.at?' · '+r.actor.at:''));
    });
   }else{
    if(!data||!Array.isArray(data.entries)||!Number.isSafeInteger(data.count)){
@@ -1710,13 +1710,13 @@ function simpleLoadPayments(seq,snapshot){
 function simplePayControls(card,r,items,name,seq,label){
  const total=items.reduce((sum,p)=>sum+p.cents,0),ids=items.map(p=>p.id),panel=simpleNode('div',undefined,'simple-pay-source');panel.hidden=true;
  const open=simpleButton(label,()=>{if(simplePayBusy||simpleReviewBusy)return;panel.hidden=false;open.hidden=true;},'simple-primary');card.append(open,panel);
- const select=simpleNode('select');select.setAttribute('aria-label','Come hai pagato '+name+'?');select.append(new Option('Scegli come hai pagato',''),new Option('Con Poste','Poste'),new Option('In contanti','Contanti'));
+ const select=simpleNode('select');select.setAttribute('aria-label','Come hai pagato '+name+'?');select.append(new Option('Scegli come hai pagato',''),new Option('Con la Postepay','Postepay'),new Option('In contanti','Contanti'));
  const confirm=simpleButton('Conferma pagamento di '+eur(total),async()=>{
-  if(simplePayBusy||simpleReviewBusy||simplePayNeedsRefresh||seq!==simpleSeq||tab!=='review'||!['Poste','Contanti'].includes(select.value))return;
+  if(simplePayBusy||simpleReviewBusy||simplePayNeedsRefresh||seq!==simpleSeq||tab!=='review'||!['Postepay','Contanti'].includes(select.value))return;
   simplePayBusy=true;confirm.disabled=true;cancel.disabled=true;select.disabled=true;
   const source=select.value,status=$('#simplePayStatus'),key=JSON.stringify([r.person,r.from,r.to,ids.slice().sort(),total,source]);
   const release=()=>{simplePayBusy=false;confirm.disabled=false;cancel.disabled=false;select.disabled=false;};
-  if(!await chiediConfermaPagamento('Hai già dato '+eur(total)+' a '+name+' '+(source==='Poste'?'con Poste':'in contanti')+'?')){release();return;}
+  if(!await chiediConfermaPagamento('Hai già dato '+eur(total)+' a '+name+' '+(source==='Postepay'?'con la Postepay':'in contanti')+'?')){release();return;}
   if(seq!==simpleSeq||tab!=='review'){release();return;}
   if(!window.crypto||typeof crypto.randomUUID!=='function'){release();status.textContent='Non riesco a registrare il pagamento. Chiedi aiuto.';return;}
   if(!simplePayRequests.has(key))simplePayRequests.set(key,'mpay-'+crypto.randomUUID());
