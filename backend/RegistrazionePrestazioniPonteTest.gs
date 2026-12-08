@@ -131,7 +131,7 @@ function registraPrestazioneManualePonteTest_(p,email,role){
   }finally{lock.releaseLock();}
 }
 /** Test di sola lettura, nessuna prestazione fittizia aggiunta. */
-function diagnosticaRegistrazionePrestazioniAdminTest(){
+function diagnosticaRegistrazionePrestazioniAdminTest_(){
   const options=opzioniRegistrazionePrestazioneAdminPonteTest_();
   if(!options.test||!options.people.length)throw new Error('Nessuna assistente attiva.');
   const p={id:Utilities.getUuid(),person:options.people[0].id,date:'2026-01-15',start:'09:00',
