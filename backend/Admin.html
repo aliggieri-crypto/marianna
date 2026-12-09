@@ -1407,11 +1407,12 @@ function corrConfirmText(data,operation,edit){
  });
  return 'Confermi la modifica di questo movimento?\n\n'+summary+'\n\nModifiche:\n'+(changes.join('\n')||'Nessuna variazione');
 }
-function corrRenderHistory(entries){
+function corrRenderHistory(entries,openRequest=null){
  const out=$('#corrHistory');out.replaceChildren();out.append(node('h3','','Storico delle correzioni'));
- if(!entries.length){out.append(node('p','meta','Nessuna correzione nel periodo.'));return;}
+ if(!entries.length){out.append(node('p','meta',corrData?'Nessuna correzione registrata per questo movimento.':'Nessuna correzione nel periodo.'));return;}
  entries.forEach(h=>{
   const card=node('details','card'),summary=node('summary','',(corrNames[h.kind||corrData?.kind]||'Movimento')+' · '+(h.operation==='ANNULLA'?'Annullato':'Modificato')+' · '+String(h.at||''));
+  if(openRequest&&h.requestId===openRequest)card.open=true;
   card.append(summary,node('p','', 'Autore: '+String(h.actor||'')),node('p','','Motivo: '+String(h.reason||'')));
   const schema=corrSchemas[h.kind||corrData?.kind]||[];
   schema.forEach(([key,label,type,index])=>{
@@ -1501,7 +1502,25 @@ $('#corrForm').addEventListener('submit',async event=>{
  google.script.run.withSuccessHandler(r=>{
   finish();
   if(!r||r.test!==true||r.id!==data.id||r.operation!==operation){$('#corrStatus').textContent='Esito non confermato. Chiudi e controlla lo storico prima di riprovare.';return;}
-  $('#corrForm').hidden=true;$('#corrStatus').textContent='Correzione registrata. I movimenti saranno aggiornati.';movLoad();
+  $('#corrForm').hidden=true;
+  $('#corrTitle').textContent=operation==='ANNULLA'?'Movimento annullato':'Modifica registrata';
+  const originalHeading=$('#corrOriginal').querySelector('h3');
+  if(originalHeading)originalHeading.textContent='Dati prima della correzione';
+  const history=$('#corrHistory');history.replaceChildren(node('h3','','Storico delle correzioni'),node('p','meta','Aggiornamento dello storico…'));
+  $('#corrStatus').textContent='Correzione registrata. Aggiornamento dello storico…';
+  movLoad();
+  const active=()=>seq===corrSeq&&$('#corrDialog').open;
+  const historyFailed=()=>{
+   if(!active())return;
+   history.replaceChildren(node('h3','','Storico delle correzioni'),node('p','warning','Correzione salvata, ma storico non aggiornato. Chiudi la finestra e riapri lo storico. Non ripetere la correzione.'));
+   $('#corrStatus').textContent='Correzione registrata.';
+  };
+  google.script.run.withSuccessHandler(fresh=>{
+   if(!active())return;
+   if(!fresh||fresh.test!==true||fresh.kind!==data.kind||fresh.id!==data.id||!Array.isArray(fresh.history)||!fresh.history.some(h=>h.requestId===requestId&&h.operation===operation)){historyFailed();return;}
+   corrData=fresh;corrRenderHistory(fresh.history.slice().reverse(),requestId);
+   $('#corrStatus').textContent=operation==='ANNULLA'?'Annullamento registrato. Dati originali conservati nello storico.':'Correzione registrata. Storico aggiornato.';
+  }).withFailureHandler(historyFailed).correzioniLeggiTest(data.kind,data.id);
  }).withFailureHandler(()=>{finish();$('#corrStatus').textContent='Salvataggio non confermato. Chiudi e controlla lo storico prima di riprovare.';}).correzioniSalvaTest(data.kind,data.id,data.revision,requestId,operation,JSON.stringify(edit),why);
 });
 $('#corrClose').addEventListener('click',()=>{if(!corrSaving)$('#corrDialog').close();});
