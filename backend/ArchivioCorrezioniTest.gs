@@ -53,6 +53,8 @@ function correzioneRigaTest_(book,kind,id){
   values[0]=String(values[0]);
   const dateIndex=kind==='spesa'?2:1;
   values[dateIndex]=dataPonte_(values[dateIndex]);
+  // Un periodo storico convertito in data da Sheets resta leggibile e invariato se non corretto.
+  if(kind==='entrata'&&rows[index][4] instanceof Date)values[4]=range.getDisplayValues()[0][4];
   return {sh,index:index+1,values,rows,revision:correzioneDigestTest_(rows[index])};
 }
 function correzioniLeggiTest_(identity,kind,id){
@@ -90,7 +92,8 @@ function correzioneBatchTest_(row,plan,journal,marks,audit,entry){
     // Rimuove i soli valori della riga, senza spostare righe o formati.
     requests.push({updateCells:{range:{sheetId:row.sh.getSheetId(),startRowIndex:row.index,endRowIndex:row.index+1,startColumnIndex:0,endColumnIndex:row.values.length},rows:[{values:row.values.map(()=>({}))}],fields:'userEnteredValue'}});
   }else{
-    plan.editable.forEach(i=>{
+    // Non riscrivere i campi immutati: preserva tipi, formati e valori originali.
+    plan.editable.filter(i=>JSON.stringify(plan.before[i])!==JSON.stringify(plan.after[i])).forEach(i=>{
       requests.push({updateCells:{start:{sheetId:row.sh.getSheetId(),rowIndex:row.index,columnIndex:i},rows:[{values:[correzioneCellTest_(plan.after[i])]}],fields:'userEnteredValue'}});
     });
   }
