@@ -285,3 +285,8 @@ function auditAdminTest(from,to){return chiamaPonteAdminTest_('adminAuditLeggiTe
 function notificheAdminTest(){return chiamaPonteAdminTest_('adminNotificheTest',{action:'list'});}
 function leggiNotificaAdminTest(id,all){return chiamaPonteAdminTest_('adminNotificheTest',{action:'mark',id:String(id||''),all:all===true});}
 function preferenzeNotificheAdminTest(prefs){return chiamaPonteAdminTest_('adminNotificheTest',{action:'prefs',prefs});}
+
+/** Correzioni: accesso solo tramite il ponte amministrativo firmato. */
+function correzioniLeggiTest(kind,id){return chiamaArchivioAdminMultiTest_('correzioniLeggiTest',[kind,id]);}
+function correzioniSalvaTest(kind,id,revision,requestId,operation,json,reason){return chiamaArchivioAdminMultiTest_('correzioniSalvaTest',[kind,id,revision,requestId,operation,json,reason]);}
+function correzioniStoricoTest(from,to){return chiamaArchivioAdminMultiTest_('correzioniStoricoTest',[from,to]);}

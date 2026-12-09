@@ -254,6 +254,7 @@ function registraEntrataTest(id, date, kind, amount, period, arrears, notes, des
   try{
     const book=getPrestazioniSheet_().getParent();
     const sheet=book.getSheetByName(ECON_TEST.income);
+    correzioneBloccaIdTest_(book,'entrata',id);
     if(sheet.getRange(1,8).getDisplayValue()!=='Destinazione entrata')throw Error('Esegui prima configuraLiquiditaTest.');
     const prev=cercaIdEconomico_(sheet,id);
     if(prev){
@@ -1346,6 +1347,9 @@ function verificaMovimentoContoTest(conto,day,key,fingerprint,checked){
 function registraMovimentoEsternoTest(id,date,direction,account,person,channel,reason,amount,notes){return scriviMovimentoEsternoPonteTest_(id,date,direction,account,person,channel,reason,amount,notes,checkAdmin_(),'amministratore');}
 
  switch(payload.operation){
+ case 'correzioniLeggiTest': if(args.length!==2)throw Error('Parametri non validi.');return correzioniLeggiTest_(identity,...args);
+ case 'correzioniSalvaTest': if(args.length!==7)throw Error('Parametri non validi.');return correzioniSalvaTest_(identity,...args);
+ case 'correzioniStoricoTest': if(args.length!==2)throw Error('Parametri non validi.');return correzioniStoricoTest_(identity,...args);
  case 'registraMovimentoEsternoTest': if(args.length!==9)throw Error('Parametri non validi.');return registraMovimentoEsternoTest(...args);
  case 'movimentiContoTest': if(args.length!==3)throw Error('Parametri non validi.');return movimentiContoTest(...args);
  case 'verificaMovimentoContoTest': if(args.length!==5)throw Error('Parametri non validi.');return verificaMovimentoContoTest(...args);
@@ -1418,6 +1422,7 @@ function scriviMovimentoEsternoPonteTest_(id,date,direction,account,person,chann
   if(!lock.tryLock(15000))throw Error('Archivio occupato.');
   try{
     const book=archivioPonte_(),sh=book.getSheetByName('Movimenti esterni');
+    correzioneBloccaIdTest_(book,'esterno',id);
     const all=leggiMovimentiEsterniTest_(book);
     const old=all.find(x=>x.id===id);
     if(old){
@@ -1454,6 +1459,7 @@ function scriviTrasferimentoPonteTest_(id,date,src,dst,amount,note,who,role){
  const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Archivio occupato.');
  try{
   const book=archivioPonte_(),sh=book.getSheetByName('Trasferimenti liquidità');
+  correzioneBloccaIdTest_(book,'trasferimento',id);
   if(!sh)throw Error('Configurazione mancante.');
   const headers=['ID trasferimento','Data trasferimento','Da','A','Importo (€)','Registrato da','Note'];
   if(sh.getRange(1,1,1,7).getDisplayValues()[0].some((v,i)=>v!==headers[i]))throw Error('Struttura non conforme.');
