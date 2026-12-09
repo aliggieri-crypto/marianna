@@ -265,6 +265,10 @@ function registraEntrataTest(id, date, kind, amount, period, arrears, notes, des
       return {id:id,duplicate:true};
     }
     const now=new Date();
+    // Il periodo è testo libero, non una data da interpretare automaticamente.
+    const nextRow=sheet.getLastRow()+1;
+    if(nextRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+    sheet.getRange(nextRow,5).setNumberFormat('@');
     sheet.appendRow([id,date,k,cents/100,p,arrearsCents/100,n,dst]);
     book.getSheetByName(ECON_TEST.audit).appendRow([
       now,'REGISTRA_ENTRATA_TEST',who,'amministratore',id,k+' · '+(cents/100).toFixed(2)+' euro · '+dst
