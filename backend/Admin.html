@@ -310,6 +310,40 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 #portalPreviewFrame{display:block;height:100%;width:100%;border:0;background:white;margin:0 auto}
 #portalPreviewFrame[hidden]{display:none}
 @media(max-width:600px){#portalPreviewDialog{width:100vw;height:100dvh;max-height:100dvh;border-radius:0}.portal-preview-toolbar{gap:6px;padding:8px}.portal-preview-toolbar h2{flex-basis:100%}.portal-preview-toolbar label{flex-wrap:wrap}}
+/* Movimenti: riquadri e comandi circoscritti al singolo movimento. */
+#movResult .mov-list{display:grid;gap:12px;margin:12px 0 18px}
+#movResult .mov-card{min-width:0;background:#fff;border:1px solid #d9c9c4;border-radius:12px;padding:12px 14px;box-shadow:0 1px 3px #3120180a}
+#movResult .mov-card.is-selected{outline:2px solid #8e1f2f;outline-offset:2px;background:#fff9f5}
+#movResult .mov-label{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:start;gap:10px;cursor:pointer}
+#movResult .mov-label input{width:20px;height:20px;margin:2px 0 0;accent-color:#8e1f2f}
+#movResult .mov-description{font-size:15px;line-height:1.4;overflow-wrap:anywhere;display:block}
+#movResult .mov-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:5px;font-size:13px;color:#675358}
+#movResult .mov-state{border-radius:8px;padding:2px 7px;background:#f6eee0;color:#62420a;font-weight:600}
+#movResult .mov-state.is-verified{background:#e5f0e7;color:#235a36}
+#movResult .mov-amount{font-size:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#movResult .mov-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #eee4e0}
+#movResult .mov-actions button{width:auto;flex:0 1 auto;min-width:0;min-height:44px;padding:7px 12px;font-size:14px;font-weight:600;background:#fff;color:#35282b;border:1px solid #d9c9c4;border-radius:8px}
+#movResult .mov-actions button.mov-danger{color:#9e2433;border-color:#e4b7bc;background:#fff8f8}
+#movResult .mov-actions button:focus-visible,#corrDialog button:focus-visible{outline:2px solid #8e1f2f;outline-offset:3px}
+#movResult .mov-actions button span{margin-right:5px}
+#corrDialog{box-sizing:border-box;width:min(720px,94vw);max-height:88vh;overflow:auto;padding:20px;border:1px solid #d9c9c4;border-radius:16px;background:#fff;color:#35282b}
+#corrDialog::backdrop{background:#25151ac0}
+#corrDialog #corrOriginal{margin:12px 0 16px;padding:14px;border:1px solid #d9c9c4;border-left:4px solid #8e1f2f;border-radius:10px;background:#fcf8f3;overflow-wrap:anywhere}
+#corrDialog #corrOriginal[hidden]{display:none}
+#corrDialog .corr-original-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0 0}
+#corrDialog .corr-original-grid div{min-width:0}
+#corrDialog .corr-original-grid dt{font-size:12px;color:#675358}
+#corrDialog .corr-original-grid dd{font-weight:600;margin:2px 0 0;overflow-wrap:anywhere}
+#corrDialog #corrOriginal h3{margin:0 0 6px;font-size:15px}
+#corrDialog #corrOriginal p{margin:4px 0}
+#corrDialog #corrSave.corr-danger{background:#9e2433;color:#fff;border-color:#9e2433}
+#corrDialog #corrReason{width:100%;display:block;padding:10px;border:1px solid #d9c9c4;border-radius:8px;font:inherit}
+@media(max-width:600px){#movResult .mov-label{grid-template-columns:24px minmax(0,1fr)}#movResult .mov-amount{grid-column:2;justify-self:start}#movResult .mov-actions{justify-content:flex-start}#movResult .mov-actions button{flex:1 1 88px;padding:7px 8px}#corrDialog .corr-original-grid{grid-template-columns:1fr}}
+body[data-preview="phone"] #movResult .mov-label{grid-template-columns:24px minmax(0,1fr)}
+body[data-preview="phone"] #movResult .mov-amount{grid-column:2;justify-self:start}
+body[data-preview="phone"] #movResult .mov-actions{justify-content:flex-start}
+body[data-preview="phone"] #movResult .mov-actions button{flex:1 1 88px;padding:7px 8px}
+body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns:1fr}
 </style>
 </head>
 <body>
@@ -450,7 +484,13 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div class="actions"><button type="button" class="primary" id="movRefresh">Aggiorna</button><button type="button" id="movExport" disabled>Esporta per Excel (CSV)</button></div>
 <p id="movStatus" class="status" role="status" aria-live="polite"></p>
 <div id="movResult"></div>
+<button type="button" id="corrHistoryOpen">Storico delle correzioni</button>
 </div>
+<dialog id="corrDialog" aria-labelledby="corrTitle" style="width:min(720px,94vw);max-height:88vh;overflow:auto">
+<h2 id="corrTitle">Correzione movimento</h2><div id="corrOriginal" hidden></div><p id="corrStatus" role="status" aria-live="polite"></p>
+<form id="corrForm" hidden><div id="corrFields" class="eco-form"></div><label>Motivo della modifica (obbligatorio)<textarea id="corrReason" required maxlength="400" rows="3"></textarea></label><div class="actions"><button type="submit" class="primary" id="corrSave">Salva modifica</button></div></form>
+<div id="corrHistory"></div><div class="actions"><button type="button" id="corrClose">Chiudi</button></div>
+</dialog>
 </section>
 
 <section class="eco-section" data-view="spese" aria-labelledby="economiaTitolo">
@@ -1332,6 +1372,167 @@ let movState=null,movSeq=0,movBusy=false;
 function movInvalidate(){
  ++movSeq;movState=null;$('#movResult').replaceChildren();$('#movExport').disabled=true;$('#movStatus').textContent='Premi Aggiorna.';
 }
+
+let corrSeq=0,corrSaving=false,corrOp=null,corrData=null,corrLaunch=null;
+const corrNames={spesa:'Spesa',entrata:'Entrata',trasferimento:'Trasferimento',esterno:'Movimento esterno'};
+const corrAccounts=[['Poste','Libretto postale'],['Postepay','Postepay'],['Contanti','Contanti']];
+const corrSchemas={
+ spesa:[['date','Data della spesa','date',2],['category','Categoria','category',3],['description','Descrizione','text',4,180],['amountCents','Importo (€)','money',5],['notes','Note','area',7,400],['source','Modalità di pagamento','account',8]],
+ entrata:[['date','Data accredito','date',1],['kind','Tipologia','text',2,100],['amountCents','Importo (€)','money',3],['period','Periodo di riferimento','text',4,80],['arrearsCents','Arretrati compresi nel totale (€)','money',5],['notes','Note','area',6,400],['destination','Destinazione','account',7]],
+ trasferimento:[['date','Data trasferimento','date',1],['source','Da','account',2],['destination','A','account',3],['amountCents','Importo (€)','money',4],['notes','Note','area',6,400]],
+ esterno:[['date','Data movimento','date',1],['direction','Direzione','select',2,['Entrata','Uscita']],['account','Disponibilità','account',3],['person','Persona','text',4,120],['channel','Modalità','select',5,['Contanti','Bonifico','Ricarica Postepay']],['reason','Causale','select',6,['Contributo familiare o regalo','Anticipo ricevuto','Restituzione ricevuta','Rimborso ricevuto','Altro movimento','Restituzione di un anticipo','Rimborso spesa anticipata','Contributo o regalo']],['amountCents','Importo (€)','money',7],['notes','Note','area',8,400]]
+};
+function corrOriginal(e,data){
+ const out=$('#corrOriginal');out.replaceChildren();out.hidden=false;
+ out.append(node('h3','','Movimento selezionato'),node('p','',e.description));
+ const grid=node('dl','corr-original-grid');
+ const add=(label,value)=>{const item=node('div','');item.append(node('dt','',label),node('dd','',String(value??'—')));grid.append(item);};
+ add('Tipo',corrNames[e.kind]||'Movimento');
+ add('Disponibilità selezionata',nomeFonteLiquidita(e.account));
+ if(data&&Array.isArray(data.values)){
+  (corrSchemas[e.kind]||[]).filter(([key])=>['date','category','description','amountCents','source','destination','account','kind','person','channel','direction','reason'].includes(key)).forEach(([key,label,type,index])=>{
+   const v=data.values[index];add(label,type==='money'&&typeof v==='number'?eur(Math.round(v*100)):type==='account'?nomeFonteLiquidita(v):String(v??''));
+  });
+ }else{add('Data',e.date);add('Importo del movimento',(e.cents>0?'+':'')+eur(e.cents));}
+ out.append(grid);
+}
+function corrConfirmText(data,operation,edit){
+ const schema=corrSchemas[data.kind]||[];
+ const fmt=(v,type)=>type==='money'&&typeof v==='number'?eur(Math.round(v*100)):type==='account'?nomeFonteLiquidita(v):String(v??'');
+ const summary=schema.filter(([key])=>['date','description','category','amountCents','source','destination','account','kind','person','channel','direction','reason'].includes(key)).map(([key,label,type,index])=>label+': '+fmt(data.values[index],type)).join('\n');
+ if(operation==='ANNULLA')return 'Confermi l’annullamento di questo movimento?\n\n'+summary;
+ const changes=schema.flatMap(([key,label,type,index])=>{
+  const before=fmt(data.values[index],type),after=fmt(type==='money'?edit[key]/100:edit[key],type);
+  return before===after?[]:[label+': '+before+' → '+after];
+ });
+ return 'Confermi la modifica di questo movimento?\n\n'+summary+'\n\nModifiche:\n'+(changes.join('\n')||'Nessuna variazione');
+}
+function corrHistoryDate(value){
+ const raw=String(value??''),d=new Date(raw);
+ if(!raw||!Number.isFinite(d.getTime()))return raw||'Data non disponibile';
+ return new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'numeric',month:'long',year:'numeric'}).format(d)+' · ore '+new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(d);
+}
+function corrRenderHistory(entries,openRequest=null){
+ const out=$('#corrHistory');out.replaceChildren();out.append(node('h3','','Storico delle correzioni'));
+ if(!entries.length){out.append(node('p','meta',corrData?'Nessuna correzione registrata per questo movimento.':'Nessuna correzione nel periodo.'));return;}
+ entries.forEach(h=>{
+  const card=node('details','card'),summary=node('summary','',(corrNames[h.kind||corrData?.kind]||'Movimento')+' · '+(h.operation==='ANNULLA'?'Annullato':'Modificato')+' · '+corrHistoryDate(h.at));
+  if(openRequest&&h.requestId===openRequest)card.open=true;
+  card.append(summary,node('p','', 'Autore: '+String(h.actor||'')),node('p','','Motivo: '+String(h.reason||'')));
+  const schema=corrSchemas[h.kind||corrData?.kind]||[];
+  schema.forEach(([key,label,type,index])=>{
+   const fmt=v=>type==='money'&&typeof v==='number'?eur(Math.round(v*100)):type==='account'?nomeFonteLiquidita(v):String(v??'');
+   const old=fmt(h.before?.[index]),next=h.after?fmt(h.after[index]):'Annullato';
+   if(!h.after||old!==next)card.append(node('p','meta',label+': '+old+' → '+next));
+  });out.append(card);
+ });
+}
+function corrFields(data){
+ const out=$('#corrFields');out.replaceChildren();
+ if(corrOp==='ANNULLA'){out.append(node('p','warning','La registrazione sarà esclusa dai conteggi. I dati originali resteranno nello storico.'));return;}
+ corrSchemas[data.kind].forEach(([key,label,type,index,extra])=>{
+  const wrapper=node('label','',label),v=data.values[index];let input;
+  if(['account','category','select'].includes(type)){
+   input=document.createElement('select');
+   const items=type==='account'?corrAccounts:type==='category'?data.categories.map(c=>[c.name,c.name]):extra.map(x=>[x,x]);
+   const choices=items.slice();
+   if(!choices.some(x=>x[0]===String(v??'')))choices.unshift([String(v??''),String(v||'Seleziona')+' (valore originario)']);
+   choices.forEach(([value,text])=>{const o=node('option','',text);o.value=value;input.append(o);});input.value=String(v??'');
+  }else{
+   input=document.createElement(type==='area'?'textarea':'input');
+   if(type==='date'){input.type='date';input.max=monteToday();}
+   if(type==='money'){input.type='text';input.inputMode='decimal';}
+   if(extra)input.maxLength=extra;
+   input.value=type==='money'&&typeof v==='number'?v.toFixed(2).replace('.',','):String(v??'');
+  }
+  input.dataset.corrField=key;input.dataset.corrType=type;
+  if(!['notes','period'].includes(key))input.required=true;
+  wrapper.append(input);out.append(wrapper);
+ });
+}
+function corrBegin(button,title){
+ if(corrSaving||$('#corrDialog').open)return false;
+ corrLaunch=button;corrData=null;corrOp=null;corrSeq++;
+ $('#corrTitle').textContent=title;$('#corrStatus').textContent='Caricamento…';
+ $('#corrForm').hidden=true;$('#corrFields').replaceChildren();$('#corrHistory').replaceChildren();$('#corrReason').value='';
+ $('#corrOriginal').hidden=true;$('#corrOriginal').replaceChildren();$('#corrSave').classList.remove('corr-danger');$('#corrSave').disabled=false;$('#corrDialog').showModal();return true;
+}
+function corrOpen(button,e,operation){
+ const kind=e.kind,id=e.key.slice(kind.length+1,-(e.account.length+1));
+ if(!corrSchemas[kind]||!id||!corrBegin(button,operation==='ANNULLA'?'Annulla movimento':operation==='STORICO'?'Storico movimento':'Modifica movimento'))return;
+ corrOp=operation;button.closest('.mov-card')?.classList.add('is-selected');corrOriginal(e);const seq=corrSeq;
+ google.script.run.withSuccessHandler(r=>{
+  if(seq!==corrSeq||!$('#corrDialog').open)return;
+  if(!r||r.test!==true||r.id!==id||r.kind!==kind||!Array.isArray(r.history)){ $('#corrStatus').textContent='Risposta non valida.';return;}
+  corrData=r;corrOriginal(e,r);corrRenderHistory(r.history);
+  if(r.cancelled||operation==='STORICO'){ $('#corrStatus').textContent=r.cancelled?'Movimento annullato.':'Storico aggiornato.';return;}
+  if(!Array.isArray(r.values)||!r.revision||!Array.isArray(r.categories)){ $('#corrStatus').textContent='Dati non validi.';return;}
+  corrFields(r);$('#corrForm').hidden=false;$('#corrSave').textContent=operation==='ANNULLA'?'Conferma annullamento':'Salva modifica';$('#corrSave').classList.toggle('corr-danger',operation==='ANNULLA');
+  $('#corrStatus').textContent='Controlla i dati e indica il motivo.';
+ }).withFailureHandler(()=>{if(seq===corrSeq)$('#corrStatus').textContent='Funzione non disponibile o movimento cambiato. Aggiorna i movimenti.';}).correzioniLeggiTest(kind,id);
+}
+function corrOpenAll(){
+ if(!corrBegin($('#corrHistoryOpen'),'Storico delle correzioni'))return;
+ const seq=corrSeq;
+ google.script.run.withSuccessHandler(r=>{
+  if(seq!==corrSeq||!$('#corrDialog').open)return;
+  if(!r||r.test!==true||!Array.isArray(r.entries)){ $('#corrStatus').textContent='Risposta non valida.';return;}
+  corrRenderHistory(r.entries);$('#corrStatus').textContent='Correzioni effettuate nel periodo selezionato.';
+ }).withFailureHandler(()=>{if(seq===corrSeq)$('#corrStatus').textContent='Storico non disponibile.';}).correzioniStoricoTest($('#movFrom').value,$('#movTo').value);
+}
+$('#corrForm').addEventListener('submit',async event=>{
+ event.preventDefault();if(corrSaving||!corrData||!['MODIFICA','ANNULLA'].includes(corrOp))return;
+ const edit={};
+ for(const input of $('#corrFields').querySelectorAll('[data-corr-field]')){
+  let v=input.value.trim();
+  if(input.dataset.corrType==='money'){
+   if(!/^\d{1,8}(?:[.,]\d{1,2})?$/.test(v)){ $('#corrStatus').textContent='Importo non valido.';input.focus();return;}
+   v=Math.round(Number(v.replace(',','.'))*100);
+  }
+  edit[input.dataset.corrField]=v;
+ }
+ const why=$('#corrReason').value.trim();if(!why){$('#corrStatus').textContent='Indica il motivo.';return;}
+ const data=corrData,operation=corrOp,seq=corrSeq;
+ corrSaving=true;$('#corrSave').disabled=true;$('#corrClose').disabled=true;
+ let confirmed=false;
+ try{
+  confirmed=await confermaInterna_(corrConfirmText(data,operation,edit),operation==='ANNULLA'?'Conferma annullamento':'Conferma modifica');
+ }catch(e){confirmed=false;}
+ if(!confirmed||seq!==corrSeq||data!==corrData||operation!==corrOp||!$('#corrDialog').open){
+  corrSaving=false;$('#corrSave').disabled=false;$('#corrClose').disabled=false;return;
+ }
+ const requestId='corr-'+pressUuid();
+ $('#corrStatus').textContent='Salvataggio…';
+ const finish=()=>{corrSaving=false;$('#corrClose').disabled=false;};
+ google.script.run.withSuccessHandler(r=>{
+  finish();
+  if(!r||r.test!==true||r.id!==data.id||r.operation!==operation){$('#corrStatus').textContent='Esito non confermato. Chiudi e controlla lo storico prima di riprovare.';return;}
+  $('#corrForm').hidden=true;
+  $('#corrTitle').textContent=operation==='ANNULLA'?'Movimento annullato':'Modifica registrata';
+  const originalHeading=$('#corrOriginal').querySelector('h3');
+  if(originalHeading)originalHeading.textContent='Dati prima della correzione';
+  const history=$('#corrHistory');history.replaceChildren(node('h3','','Storico delle correzioni'),node('p','meta','Aggiornamento dello storico…'));
+  $('#corrStatus').textContent='Correzione registrata. Aggiornamento dello storico…';
+  movLoad();
+  const active=()=>seq===corrSeq&&$('#corrDialog').open;
+  const historyFailed=()=>{
+   if(!active())return;
+   history.replaceChildren(node('h3','','Storico delle correzioni'),node('p','warning','Correzione salvata, ma storico non aggiornato. Chiudi la finestra e riapri lo storico. Non ripetere la correzione.'));
+   $('#corrStatus').textContent='Correzione registrata.';
+  };
+  google.script.run.withSuccessHandler(fresh=>{
+   if(!active())return;
+   if(!fresh||fresh.test!==true||fresh.kind!==data.kind||fresh.id!==data.id||!Array.isArray(fresh.history)||!fresh.history.some(h=>h.requestId===requestId&&h.operation===operation)){historyFailed();return;}
+   corrData=fresh;corrRenderHistory(fresh.history.slice().reverse(),requestId);
+   $('#corrStatus').textContent=operation==='ANNULLA'?'Annullamento registrato. Dati originali conservati nello storico.':'Correzione registrata. Storico aggiornato.';
+  }).withFailureHandler(historyFailed).correzioniLeggiTest(data.kind,data.id);
+ }).withFailureHandler(()=>{finish();$('#corrStatus').textContent='Salvataggio non confermato. Chiudi e controlla lo storico prima di riprovare.';}).correzioniSalvaTest(data.kind,data.id,data.revision,requestId,operation,JSON.stringify(edit),why);
+});
+$('#corrClose').addEventListener('click',()=>{if(!corrSaving)$('#corrDialog').close();});
+$('#corrDialog').addEventListener('cancel',e=>{if(corrSaving)e.preventDefault();});
+$('#corrDialog').addEventListener('close',()=>{corrSeq++;corrData=null;corrOp=null;corrLaunch?.closest('.mov-card')?.classList.remove('is-selected');if(corrLaunch?.isConnected)corrLaunch.focus();else $('#movRefresh').focus();corrLaunch=null;});
+$('#corrHistoryOpen').addEventListener('click',corrOpenAll);
+
 function movRender(){
  const d=movState,out=$('#movResult');out.replaceChildren();if(!d)return;
  const count=d.entries.filter(x=>x.verified).length;
@@ -1344,16 +1545,28 @@ function movRender(){
  const filter=$('#movFilter').value;
  const entries=d.entries.filter(x=>filter==='all'||(filter==='done'?x.verified:!x.verified));
  if(!entries.length)out.append(node('p','meta','Nessun movimento nella selezione.'));
+ const list=node('div','mov-list');out.append(list);
  entries.forEach(e=>{
-  const line=node('div','line'),label=node('label',''),check=document.createElement('input');
-  check.type='checkbox';check.checked=e.verified;check.disabled=movBusy||d.account==='Non specificato';check.style.cssText='width:20px;height:20px;flex:none;margin:0';
-  label.style.cssText='display:flex;align-items:flex-start;gap:12px;cursor:pointer';
-  const content=node('div','');content.style.flex='1';content.append(node('strong','',e.description),node('div','meta',e.date+' · '+(e.verified?'Verificato':'Da verificare')));
-  const amount=node('strong','',(e.cents>0?'+':'')+eur(e.cents));amount.style.whiteSpace='nowrap';
-  label.append(check,content,amount);line.append(label);
-  if(e.verified&&e.verification)auditActorUi_(line,'Verificato da',e.verification);
-  check.addEventListener('change',()=>movMark(d,e,check.checked));out.append(line);
- });
+   const line=node('article','mov-card'),label=node('label','mov-label'),check=document.createElement('input');
+   const identity=e.description+' · '+e.date+' · '+eur(e.cents);
+   line.setAttribute('aria-label',identity);
+   check.type='checkbox';check.checked=e.verified;check.disabled=movBusy||d.account==='Non specificato';check.setAttribute('aria-label','Verifica: '+identity);
+   const content=node('div','');const meta=node('div','mov-meta');
+   meta.append(node('span','',e.date),node('span','mov-state'+(e.verified?' is-verified':''),e.verified?'Verificato':'Da verificare'));
+   content.append(node('strong','mov-description',e.description),meta);
+   const amount=node('strong','mov-amount',(e.cents>0?'+':'')+eur(e.cents));
+   label.append(check,content,amount);line.append(label);
+   if(e.verified&&e.verification)auditActorUi_(line,'Verificato da',e.verification);
+   if(Object.prototype.hasOwnProperty.call(corrSchemas,e.kind)){
+    const buttons=node('div','mov-actions');buttons.setAttribute('role','group');buttons.setAttribute('aria-label','Azioni: '+identity);
+    [['Modifica','MODIFICA','✎'],['Storico','STORICO','↺'],['Annulla','ANNULLA','×']].forEach(([label,operation,symbol])=>{
+     const b=node('button',operation==='ANNULLA'?'mov-danger':'');b.type='button';b.disabled=movBusy;
+     const icon=node('span','',symbol);icon.setAttribute('aria-hidden','true');b.append(icon,document.createTextNode(label));b.setAttribute('aria-label',label+': '+identity);
+     b.addEventListener('click',()=>corrOpen(b,e,operation));buttons.append(b);
+    });line.append(buttons);
+   }
+   check.addEventListener('change',()=>movMark(d,e,check.checked));list.append(line);
+  });
  $('#movExport').disabled=movBusy||!d.entries.length;
 }
 function movLoad(){
