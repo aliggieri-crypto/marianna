@@ -1407,11 +1407,16 @@ function corrConfirmText(data,operation,edit){
  });
  return 'Confermi la modifica di questo movimento?\n\n'+summary+'\n\nModifiche:\n'+(changes.join('\n')||'Nessuna variazione');
 }
+function corrHistoryDate(value){
+ const raw=String(value??''),d=new Date(raw);
+ if(!raw||!Number.isFinite(d.getTime()))return raw||'Data non disponibile';
+ return new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'numeric',month:'long',year:'numeric'}).format(d)+' · ore '+new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(d);
+}
 function corrRenderHistory(entries,openRequest=null){
  const out=$('#corrHistory');out.replaceChildren();out.append(node('h3','','Storico delle correzioni'));
  if(!entries.length){out.append(node('p','meta',corrData?'Nessuna correzione registrata per questo movimento.':'Nessuna correzione nel periodo.'));return;}
  entries.forEach(h=>{
-  const card=node('details','card'),summary=node('summary','',(corrNames[h.kind||corrData?.kind]||'Movimento')+' · '+(h.operation==='ANNULLA'?'Annullato':'Modificato')+' · '+String(h.at||''));
+  const card=node('details','card'),summary=node('summary','',(corrNames[h.kind||corrData?.kind]||'Movimento')+' · '+(h.operation==='ANNULLA'?'Annullato':'Modificato')+' · '+corrHistoryDate(h.at));
   if(openRequest&&h.requestId===openRequest)card.open=true;
   card.append(summary,node('p','', 'Autore: '+String(h.actor||'')),node('p','','Motivo: '+String(h.reason||'')));
   const schema=corrSchemas[h.kind||corrData?.kind]||[];
