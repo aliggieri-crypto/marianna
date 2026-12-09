@@ -1,6 +1,6 @@
 # Correzione e annullamento dei movimenti economici
 
-Stato: primo modulo di validazione realizzato; non collegato al portale, non installare.
+Stato: implementazione candidata su GitHub DEV, non ancora distribuita né collaudata su Google Sheets. Non installare su PROD.
 Ramo dedicato basato sul DEV precedente, da riallineare funzionalmente a PROD senza importare configurazioni, URL, firme o identificativi operativi.
 
 ## Vincoli
@@ -25,3 +25,18 @@ Ramo dedicato basato sul DEV precedente, da riallineare funzionalmente a PROD se
 Test puri: node --test tests/correzioni-economiche.test.cjs.
 In DEV usare solo dati dimostrativi: cambio categoria, fonte, importo e mese; annullamento; storicizzazione; ripetizione richiesta; due amministratori concorrenti; tentativo non autorizzato; fallimento scrittura; doppia attribuzione e rimborsi; verifica dopo correzione; confronto portale amministrativo e personale; regressione delle altre funzioni.
 Passaggio in PROD solo dopo collaudo con l'utente, backup e approvazione esplicita.
+
+## Implementazione candidata
+- Ponte proprietario: CorrezioniEconomicheTest.gs, ArchivioCorrezioniTest.gs, ArchivioAdminMultiTest.gs, SpesePonteTest.gs.
+- Portale amministrativo: PonteAdminClientTest.gs e Admin.html.
+- Scrittura singola batchUpdate: celle della riga, storico, invalidazione delle quattro chiavi di verifica, Audit. Annullamento svuota i valori senza spostare righe; il registro conserva i dati originali e impedisce il riutilizzo dell'ID. Nessuna scrittura sui saldi rilevati.
+- Le date o fonti/importi modificati rendono incerto l'ordine di registrazione in presenza di una rilevazione in giornata: si mantiene il criterio prudenziale della riconciliazione.
+- Interfaccia: tre comandi accanto ai movimenti supportati, storico complessivo nel periodo di correzione (anche dopo annullamento).
+
+## Prerequisiti del collaudo DEV (non ancora eseguiti)
+1. Verificare che il deployment e il foglio di prova siano separati dal servizio operativo; fare backup del DEV. Controllare compatibilità del ramo con le differenze PROD. Non importare configurazioni PROD.
+2. Verificare schema effettivo delle quattro schede, formule o letture esterne e la scheda Audit; controllare anche quote/permessi del servizio avanzato Sheets. Non attivare se formule/dipendenze non verificate.
+3. Nel solo foglio DEV predisporre una scheda vuota chiamata Storico correzioni, con le dieci intestazioni in ordine: ID richiesta | Tipo | ID movimento | Operazione | Data e ora ISO | Amministratore | Motivo | Prima JSON | Dopo JSON | Impronta richiesta. Proteggerla da modifiche manuali. Non condividere il foglio con utenti del portale personale.
+4. Nel solo progetto ponte archivio DEV abilitare il servizio avanzato Google Sheets API, mantenere CORRECTIONS_ENABLED_TEST assente o false durante l'installazione. Impostare ENVIRONMENT=DEV e CORRECTIONS_DEV_ARCHIVE_ID all'identificativo effettivo del foglio TEST, verificato senza pubblicarlo. Installare i quattro file backend insieme, quindi i due file del portale amministrativo. Verificare compatibilità del ponte HMAC e delle autorizzazioni.
+5. Solo in seguito a tali controlli, impostare CORRECTIONS_ENABLED_TEST=true e collaudare con dati fittizi. In caso di problemi disabilitare la funzione senza rimuovere lo storico. Il blocco anti-riutilizzo rimane attivo.
+6. Verificare inoltre importi, date con rilevazioni in giornata, ripetizione della richiesta, correzione simultanea, categorie non attive preesistenti, storico e visibilità dei dati corretti nel portale personale. Il modulo non è pronto per PROD senza il collaudo end-to-end.
