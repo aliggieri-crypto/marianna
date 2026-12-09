@@ -57,6 +57,7 @@ function registraSpesaPonteTest_(p,email,role){
   if(!lock.tryLock(20000))throw new Error('Archivio occupato.');
   try{
     const book=archivioPonte_();
+    correzioneBloccaIdTest_(book,'spesa',id);
     const sheet=book.getSheetByName('Spese');
     const audit=book.getSheetByName('Audit');
     if(!sheet||!audit)throw new Error('Schede spesa mancanti.');
