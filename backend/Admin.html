@@ -450,7 +450,13 @@ body[data-preview="phone"] .admin-avatar{width:38px;height:38px;flex-basis:38px}
 <div class="actions"><button type="button" class="primary" id="movRefresh">Aggiorna</button><button type="button" id="movExport" disabled>Esporta per Excel (CSV)</button></div>
 <p id="movStatus" class="status" role="status" aria-live="polite"></p>
 <div id="movResult"></div>
+<button type="button" id="corrHistoryOpen">Storico delle correzioni</button>
 </div>
+<dialog id="corrDialog" aria-labelledby="corrTitle" style="width:min(720px,94vw);max-height:88vh;overflow:auto">
+<h2 id="corrTitle">Correzione movimento</h2><p id="corrStatus" role="status" aria-live="polite"></p>
+<form id="corrForm" hidden><div id="corrFields" class="eco-form"></div><label>Motivo della modifica (obbligatorio)<textarea id="corrReason" required maxlength="400" rows="3"></textarea></label><div class="actions"><button type="submit" class="primary" id="corrSave">Salva modifica</button></div></form>
+<div id="corrHistory"></div><div class="actions"><button type="button" id="corrClose">Chiudi</button></div>
+</dialog>
 </section>
 
 <section class="eco-section" data-view="spese" aria-labelledby="economiaTitolo">
@@ -1332,6 +1338,110 @@ let movState=null,movSeq=0,movBusy=false;
 function movInvalidate(){
  ++movSeq;movState=null;$('#movResult').replaceChildren();$('#movExport').disabled=true;$('#movStatus').textContent='Premi Aggiorna.';
 }
+
+let corrSeq=0,corrSaving=false,corrOp=null,corrData=null,corrLaunch=null;
+const corrNames={spesa:'Spesa',entrata:'Entrata',trasferimento:'Trasferimento',esterno:'Movimento esterno'};
+const corrAccounts=[['Poste','Libretto postale'],['Postepay','Postepay'],['Contanti','Contanti']];
+const corrSchemas={
+ spesa:[['date','Data della spesa','date',2],['category','Categoria','category',3],['description','Descrizione','text',4,180],['amountCents','Importo (€)','money',5],['notes','Note','area',7,400],['source','Modalità di pagamento','account',8]],
+ entrata:[['date','Data accredito','date',1],['kind','Tipologia','text',2,100],['amountCents','Importo (€)','money',3],['period','Periodo di riferimento','text',4,80],['arrearsCents','Arretrati compresi nel totale (€)','money',5],['notes','Note','area',6,400],['destination','Destinazione','account',7]],
+ trasferimento:[['date','Data trasferimento','date',1],['source','Da','account',2],['destination','A','account',3],['amountCents','Importo (€)','money',4],['notes','Note','area',6,400]],
+ esterno:[['date','Data movimento','date',1],['direction','Direzione','select',2,['Entrata','Uscita']],['account','Disponibilità','account',3],['person','Persona','text',4,120],['channel','Modalità','select',5,['Contanti','Bonifico','Ricarica Postepay']],['reason','Causale','select',6,['Contributo familiare o regalo','Anticipo ricevuto','Restituzione ricevuta','Rimborso ricevuto','Altro movimento','Restituzione di un anticipo','Rimborso spesa anticipata','Contributo o regalo']],['amountCents','Importo (€)','money',7],['notes','Note','area',8,400]]
+};
+function corrRenderHistory(entries){
+ const out=$('#corrHistory');out.replaceChildren();out.append(node('h3','','Storico delle correzioni'));
+ if(!entries.length){out.append(node('p','meta','Nessuna correzione nel periodo.'));return;}
+ entries.forEach(h=>{
+  const card=node('details','card'),summary=node('summary','',(corrNames[h.kind||corrData?.kind]||'Movimento')+' · '+(h.operation==='ANNULLA'?'Annullato':'Modificato')+' · '+String(h.at||''));
+  card.append(summary,node('p','', 'Autore: '+String(h.actor||'')),node('p','','Motivo: '+String(h.reason||'')));
+  const schema=corrSchemas[h.kind||corrData?.kind]||[];
+  schema.forEach(([key,label,type,index])=>{
+   const fmt=v=>type==='money'&&typeof v==='number'?eur(Math.round(v*100)):type==='account'?nomeFonteLiquidita(v):String(v??'');
+   const old=fmt(h.before?.[index]),next=h.after?fmt(h.after[index]):'Annullato';
+   if(!h.after||old!==next)card.append(node('p','meta',label+': '+old+' → '+next));
+  });out.append(card);
+ });
+}
+function corrFields(data){
+ const out=$('#corrFields');out.replaceChildren();
+ if(corrOp==='ANNULLA'){out.append(node('p','warning','La registrazione sarà esclusa dai conteggi. I dati originali resteranno nello storico.'));return;}
+ corrSchemas[data.kind].forEach(([key,label,type,index,extra])=>{
+  const wrapper=node('label','',label),v=data.values[index];let input;
+  if(['account','category','select'].includes(type)){
+   input=document.createElement('select');
+   const items=type==='account'?corrAccounts:type==='category'?data.categories.map(c=>[c.name,c.name]):extra.map(x=>[x,x]);
+   const choices=items.slice();
+   if(!choices.some(x=>x[0]===String(v??'')))choices.unshift([String(v??''),String(v||'Seleziona')+' (valore originario)']);
+   choices.forEach(([value,text])=>{const o=node('option','',text);o.value=value;input.append(o);});input.value=String(v??'');
+  }else{
+   input=document.createElement(type==='area'?'textarea':'input');
+   if(type==='date'){input.type='date';input.max=monteToday();}
+   if(type==='money'){input.type='text';input.inputMode='decimal';}
+   if(extra)input.maxLength=extra;
+   input.value=type==='money'&&typeof v==='number'?v.toFixed(2).replace('.',','):String(v??'');
+  }
+  input.dataset.corrField=key;input.dataset.corrType=type;
+  if(!['notes','period'].includes(key))input.required=true;
+  wrapper.append(input);out.append(wrapper);
+ });
+}
+function corrBegin(button,title){
+ if(corrSaving||$('#corrDialog').open)return false;
+ corrLaunch=button;corrData=null;corrOp=null;corrSeq++;
+ $('#corrTitle').textContent=title;$('#corrStatus').textContent='Caricamento…';
+ $('#corrForm').hidden=true;$('#corrFields').replaceChildren();$('#corrHistory').replaceChildren();$('#corrReason').value='';
+ $('#corrSave').disabled=false;$('#corrDialog').showModal();return true;
+}
+function corrOpen(button,e,operation){
+ const kind=e.kind,id=e.key.slice(kind.length+1,-(e.account.length+1));
+ if(!corrSchemas[kind]||!id||!corrBegin(button,operation==='ANNULLA'?'Annulla movimento':operation==='STORICO'?'Storico movimento':'Modifica movimento'))return;
+ corrOp=operation;const seq=corrSeq;
+ google.script.run.withSuccessHandler(r=>{
+  if(seq!==corrSeq||!$('#corrDialog').open)return;
+  if(!r||r.test!==true||r.id!==id||r.kind!==kind||!Array.isArray(r.history)){ $('#corrStatus').textContent='Risposta non valida.';return;}
+  corrData=r;corrRenderHistory(r.history);
+  if(r.cancelled||operation==='STORICO'){ $('#corrStatus').textContent=r.cancelled?'Movimento annullato.':'Storico aggiornato.';return;}
+  if(!Array.isArray(r.values)||!r.revision||!Array.isArray(r.categories)){ $('#corrStatus').textContent='Dati non validi.';return;}
+  corrFields(r);$('#corrForm').hidden=false;$('#corrSave').textContent=operation==='ANNULLA'?'Conferma annullamento':'Salva modifica';
+  $('#corrStatus').textContent='Controlla i dati e indica il motivo.';
+ }).withFailureHandler(()=>{if(seq===corrSeq)$('#corrStatus').textContent='Funzione non disponibile o movimento cambiato. Aggiorna i movimenti.';}).correzioniLeggiTest(kind,id);
+}
+function corrOpenAll(){
+ if(!corrBegin($('#corrHistoryOpen'),'Storico delle correzioni'))return;
+ const seq=corrSeq;
+ google.script.run.withSuccessHandler(r=>{
+  if(seq!==corrSeq||!$('#corrDialog').open)return;
+  if(!r||r.test!==true||!Array.isArray(r.entries)){ $('#corrStatus').textContent='Risposta non valida.';return;}
+  corrRenderHistory(r.entries);$('#corrStatus').textContent='Correzioni effettuate nel periodo selezionato.';
+ }).withFailureHandler(()=>{if(seq===corrSeq)$('#corrStatus').textContent='Storico non disponibile.';}).correzioniStoricoTest($('#movFrom').value,$('#movTo').value);
+}
+$('#corrForm').addEventListener('submit',event=>{
+ event.preventDefault();if(corrSaving||!corrData||!['MODIFICA','ANNULLA'].includes(corrOp))return;
+ const edit={};
+ for(const input of $('#corrFields').querySelectorAll('[data-corr-field]')){
+  let v=input.value.trim();
+  if(input.dataset.corrType==='money'){
+   if(!/^\d{1,8}(?:[.,]\d{1,2})?$/.test(v)){ $('#corrStatus').textContent='Importo non valido.';input.focus();return;}
+   v=Math.round(Number(v.replace(',','.'))*100);
+  }
+  edit[input.dataset.corrField]=v;
+ }
+ const why=$('#corrReason').value.trim();if(!why){$('#corrStatus').textContent='Indica il motivo.';return;}
+ if(!window.confirm(corrOp==='ANNULLA'?'Confermi l’annullamento?':'Confermi il salvataggio della correzione?'))return;
+ const data=corrData,operation=corrOp,requestId='corr-'+pressUuid();
+ corrSaving=true;$('#corrSave').disabled=true;$('#corrClose').disabled=true;$('#corrStatus').textContent='Salvataggio…';
+ const finish=()=>{corrSaving=false;$('#corrClose').disabled=false;};
+ google.script.run.withSuccessHandler(r=>{
+  finish();
+  if(!r||r.test!==true||r.id!==data.id||r.operation!==operation){$('#corrStatus').textContent='Esito non confermato. Chiudi e controlla lo storico prima di riprovare.';return;}
+  $('#corrForm').hidden=true;$('#corrStatus').textContent='Correzione registrata. I movimenti saranno aggiornati.';movLoad();
+ }).withFailureHandler(()=>{finish();$('#corrStatus').textContent='Salvataggio non confermato. Chiudi e controlla lo storico prima di riprovare.';}).correzioniSalvaTest(data.kind,data.id,data.revision,requestId,operation,JSON.stringify(edit),why);
+});
+$('#corrClose').addEventListener('click',()=>{if(!corrSaving)$('#corrDialog').close();});
+$('#corrDialog').addEventListener('cancel',e=>{if(corrSaving)e.preventDefault();});
+$('#corrDialog').addEventListener('close',()=>{corrSeq++;corrData=null;corrOp=null;if(corrLaunch?.isConnected)corrLaunch.focus();else $('#movRefresh').focus();});
+$('#corrHistoryOpen').addEventListener('click',corrOpenAll);
+
 function movRender(){
  const d=movState,out=$('#movResult');out.replaceChildren();if(!d)return;
  const count=d.entries.filter(x=>x.verified).length;
@@ -1352,6 +1462,7 @@ function movRender(){
   const amount=node('strong','',(e.cents>0?'+':'')+eur(e.cents));amount.style.whiteSpace='nowrap';
   label.append(check,content,amount);line.append(label);
   if(e.verified&&e.verification)auditActorUi_(line,'Verificato da',e.verification);
+  if(corrSchemas[e.kind]){const buttons=node('div','actions');[['Modifica','MODIFICA'],['Annulla','ANNULLA'],['Storico','STORICO']].forEach(([label,operation])=>{const b=node('button','',label);b.type='button';b.disabled=movBusy;b.addEventListener('click',()=>corrOpen(b,e,operation));buttons.append(b);});line.append(buttons);}
   check.addEventListener('change',()=>movMark(d,e,check.checked));out.append(line);
  });
  $('#movExport').disabled=movBusy||!d.entries.length;
