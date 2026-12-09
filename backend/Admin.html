@@ -1474,7 +1474,7 @@ function corrOpenAll(){
   corrRenderHistory(r.entries);$('#corrStatus').textContent='Correzioni effettuate nel periodo selezionato.';
  }).withFailureHandler(()=>{if(seq===corrSeq)$('#corrStatus').textContent='Storico non disponibile.';}).correzioniStoricoTest($('#movFrom').value,$('#movTo').value);
 }
-$('#corrForm').addEventListener('submit',event=>{
+$('#corrForm').addEventListener('submit',async event=>{
  event.preventDefault();if(corrSaving||!corrData||!['MODIFICA','ANNULLA'].includes(corrOp))return;
  const edit={};
  for(const input of $('#corrFields').querySelectorAll('[data-corr-field]')){
@@ -1486,9 +1486,17 @@ $('#corrForm').addEventListener('submit',event=>{
   edit[input.dataset.corrField]=v;
  }
  const why=$('#corrReason').value.trim();if(!why){$('#corrStatus').textContent='Indica il motivo.';return;}
- if(!window.confirm(corrConfirmText(corrData,corrOp,edit)))return;
- const data=corrData,operation=corrOp,requestId='corr-'+pressUuid();
- corrSaving=true;$('#corrSave').disabled=true;$('#corrClose').disabled=true;$('#corrStatus').textContent='Salvataggio…';
+ const data=corrData,operation=corrOp,seq=corrSeq;
+ corrSaving=true;$('#corrSave').disabled=true;$('#corrClose').disabled=true;
+ let confirmed=false;
+ try{
+  confirmed=await confermaInterna_(corrConfirmText(data,operation,edit),operation==='ANNULLA'?'Conferma annullamento':'Conferma modifica');
+ }catch(e){confirmed=false;}
+ if(!confirmed||seq!==corrSeq||data!==corrData||operation!==corrOp||!$('#corrDialog').open){
+  corrSaving=false;$('#corrSave').disabled=false;$('#corrClose').disabled=false;return;
+ }
+ const requestId='corr-'+pressUuid();
+ $('#corrStatus').textContent='Salvataggio…';
  const finish=()=>{corrSaving=false;$('#corrClose').disabled=false;};
  google.script.run.withSuccessHandler(r=>{
   finish();
