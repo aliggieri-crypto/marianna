@@ -1,6 +1,6 @@
 # Correzione e annullamento dei movimenti economici
 
-Stato: implementazione candidata su GitHub DEV, non ancora distribuita né collaudata su Google Sheets. Non installare su PROD.
+Stato: candidato DEV collaudato sui percorsi principali di modifica e annullamento, storico, riepiloghi e disponibilità. Ultimi ritocchi da installare e verificare in DEV. Non installare su PROD.
 Ramo dedicato basato sul DEV precedente, da riallineare funzionalmente a PROD senza importare configurazioni, URL, firme o identificativi operativi.
 
 ## Vincoli
@@ -40,3 +40,8 @@ Passaggio in PROD solo dopo collaudo con l'utente, backup e approvazione esplici
 4. Nel solo progetto ponte archivio DEV abilitare il servizio avanzato Google Sheets API, mantenere CORRECTIONS_ENABLED_TEST assente o false durante l'installazione. Impostare ENVIRONMENT=DEV e CORRECTIONS_DEV_ARCHIVE_ID all'identificativo effettivo del foglio TEST, verificato senza pubblicarlo. Installare i quattro file backend insieme, quindi i due file del portale amministrativo. Verificare compatibilità del ponte HMAC e delle autorizzazioni.
 5. Solo in seguito a tali controlli, impostare CORRECTIONS_ENABLED_TEST=true e collaudare con dati fittizi. In caso di problemi disabilitare la funzione senza rimuovere lo storico. Il blocco anti-riutilizzo rimane attivo.
 6. Verificare inoltre importi, date con rilevazioni in giornata, ripetizione della richiesta, correzione simultanea, categorie non attive preesistenti, storico e visibilità dei dati corretti nel portale personale. Il modulo non è pronto per PROD senza il collaudo end-to-end.
+
+## Esiti del collaudo DEV e ritocchi finali
+- Verificati modifica spesa, annullamento spesa, modifica entrata, trasferimento e movimento esterno, storico aggiornato dopo il salvataggio, registro operazioni e invalidazione delle verifiche. Riepilogo spese/entrate, budget e disponibilità confrontati con l'archivio di prova.
+- Ultimi ritocchi: formato italiano degli istanti nello storico; preservare celle non modificate e mostrare il valore leggibile di eventuali periodi storici convertiti in data; predisporre formato testo per il periodo delle nuove entrate. Da verificare in ambiente reale DEV, senza riscrivere automaticamente dati preesistenti.
+- Restano test di autorizzazione, concorrenza, regressione, annullamenti delle altre tipologie e riallineamento alla versione PROD. Nessun deployment PROD autorizzato.
