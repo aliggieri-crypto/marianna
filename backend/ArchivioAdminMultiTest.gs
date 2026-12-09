@@ -800,7 +800,8 @@ function saldiCalcolatiTest_(book,to){
       else audit.set(key,{index:i,day:isoDate_(r[0])});
     }
   });
-  const stamp=(event,id)=>audit.get(event+'|'+id)||null;
+  const uncertainCorrections=correzioniStampIncertoTest_(book);
+  const stamp=(event,id)=>uncertainCorrections.has(event+'|'+id)?null:audit.get(event+'|'+id)||null;
   const movements=[],seen=new Set();
   function add(event,id,date,amount,source,destination,invalid){
     if(!date||!validDateSaldoTest_(date))throw Error('Data movimento non valida: controlla archivio.');
@@ -1154,7 +1155,8 @@ function riconciliaLiquiditaTest(from,to) {
     const day=isoDate_(r[0]);
     audit.set(key,audit.has(key)||!validDateSaldoTest_(day)?null:{index:i,day});
   });
-  const stamp=(event,id)=>audit.get(event+'|'+id)||null;
+  const uncertainCorrections=correzioniStampIncertoTest_(book);
+  const stamp=(event,id)=>uncertainCorrections.has(event+'|'+id)?null:audit.get(event+'|'+id)||null;
   const snapshotEvents={Poste:'RILEVA_SALDO_POSTE_TEST',Postepay:'RILEVA_SALDO_POSTEPAY_TEST',Contanti:'RILEVA_CONTANTI_TEST'};
   const snapshots=function(rows,kind){
     return rows.map(function(r,i){

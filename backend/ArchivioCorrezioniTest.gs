@@ -132,3 +132,16 @@ function correzioniSalvaTest_(identity,kind,id,revision,requestId,operation,json
     return {test:true,id,operation,duplicate:false};
   }finally{lock.releaseLock();}
 }
+
+/** Una correzione della data, dell'importo o della fonte non prova l'ordine bancario. */
+function correzioniStampIncertoTest_(book){
+  const events={spesa:'REGISTRA_SPESA_TEST',entrata:'REGISTRA_ENTRATA_TEST',trasferimento:'TRASFERIMENTO_LIQUIDITA_TEST',esterno:'MOVIMENTO_ESTERNO_TEST'};
+  const keys=new Set();
+  correzioniJournalTest_(book,false).forEach(r=>{
+    if(r[3]!=='MODIFICA'||!Object.prototype.hasOwnProperty.call(events,r[1]))return;
+    const before=JSON.parse(r[7]),after=JSON.parse(r[8]);
+    const indices={spesa:[2,5,8],entrata:[1,3,7],trasferimento:[1,2,3,4],esterno:[1,2,3,7]}[r[1]];
+    if(!Array.isArray(before)||!Array.isArray(after)||indices.some(i=>before[i]!==after[i]))keys.add(events[r[1]]+'|'+String(r[2]));
+  });
+  return keys;
+}

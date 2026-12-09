@@ -45,7 +45,7 @@ function preparaCorrezioneEconomicaTest_(kind,original,edit,options){
   if(kind==='spesa'){
     keys(edit,['date','category','description','amountCents','notes','source']);
     const category=txt(edit.category,180,true);
-    if(!Array.isArray(options.categories)||options.categories.filter(c=>c===category).length!==1)throw Error('Categoria non attiva o ambigua.');
+    if(category!==String(old[3])&&(!Array.isArray(options.categories)||options.categories.filter(c=>c===category).length!==1))throw Error('Categoria non attiva o ambigua.');
     next[2]=day(edit.date);next[3]=category;next[4]=txt(edit.description,180,true);
     next[5]=cents(edit.amountCents);next[7]=txt(edit.notes,400);next[8]=account(edit.source);
   }else if(kind==='entrata'){
