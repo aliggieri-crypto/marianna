@@ -875,9 +875,73 @@ function ensureLiquiditaTest_(){
 /** Letture riutilizzate solo all'interno di un singolo riepilogo di sola lettura.
  * Nessuna cache persistente, nessuna condivisione tra richieste o utenti.
  * Le righe originali non vengono mutate dai consumatori. */
-function lettureRiepilogoTest_(book){
+/** DEV: lettura multischeda dei soli riepiloghi economici.
+ * Non usare per scritture, audit, revisioni o riconciliazione.
+ * Le date sono interpretate solo nelle colonne previste e nel fuso dell'archivio.
+ * In caso di formato inatteso si conserva il percorso SpreadsheetApp originale.
+ */
+function letturaMultiplaEconomiaTest_(book){
+  const specs={
+    'Spese':{cols:9,day:2,used:[0,2,3,4,5,8]},
+    'Pagamenti':{cols:11,day:1,used:[0,1,2,6,9,10]},
+    'Entrate ricevute':{cols:8,day:1,used:[0,1,2,3,7]},
+    'Trasferimenti liquidità':{cols:7,day:1,used:[0,1,2,3,4,5,6]},
+    'Saldi Poste':{cols:5,day:1,used:[0,1,2]},
+    'Saldi contanti':{cols:5,day:1,used:[0,1,2]},
+    'Saldi Postepay':{cols:5,day:1,used:[0,1,2]}
+  };
+  const names=Object.keys(specs);
+  const ranges=names.map(n=>"'"+n+"'!A2:"+String.fromCharCode(64+specs[n].cols));
+  const result=Sheets.Spreadsheets.get(book.getId(),{
+    ranges,
+    fields:'properties(timeZone),sheets(properties(title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue,effectiveFormat(numberFormat(type))))))'
+  });
+  if(!result.properties||result.properties.timeZone!=='Europe/Rome')return null;
+  const out=new Map();
+  for(const sh of result.sheets||[]){
+    const name=sh.properties&&sh.properties.title;
+    if(!Object.prototype.hasOwnProperty.call(specs,name)||out.has(name))throw Error('Risposta riepilogo economico non conforme.');
+    const spec=specs[name],grids=sh.data||[];
+    if(grids.length!==1||grids[0].startRow!==1||(grids[0].startColumn||0)!==0)throw Error('Intervallo riepilogo non conforme.');
+    const rows=[];
+    for(const row of grids[0].rowData||[]){
+      const values=[];
+      for(let i=0;i<spec.cols;i++){
+        const cell=(row.values||[])[i]||{},v=cell.effectiveValue||{};
+        let value='';
+        if(Object.prototype.hasOwnProperty.call(v,'numberValue')){
+          const type=cell.effectiveFormat&&cell.effectiveFormat.numberFormat&&cell.effectiveFormat.numberFormat.type;
+          if(['DATE','DATE_TIME','TIME'].includes(type)){
+            if(i!==spec.day&&spec.used.includes(i))return null;
+            if(i===spec.day&&type==='TIME')return null;
+            const date=new Date(Date.UTC(1899,11,30)+Math.floor(v.numberValue)*86400000);
+            if(!Number.isFinite(date.getTime()))return null;
+            value=date.toISOString().slice(0,10);
+          }else value=v.numberValue;
+        }else if(Object.prototype.hasOwnProperty.call(v,'stringValue'))value=v.stringValue;
+        else if(Object.prototype.hasOwnProperty.call(v,'boolValue'))value=v.boolValue;
+        else if(v.errorValue)return null;
+        values.push(value);
+      }
+      if(String(values[0]||'').trim()!=='')rows.push(values);
+    }
+    out.set(name+'|'+spec.cols,rows);
+  }
+  if(out.size!==names.length)throw Error('Schede riepilogo economico mancanti.');
+  return out;
+}
+
+function lettureRiepilogoTest_(book,useBatch){
   const rows=new Map();
   let external;
+  if(useBatch&&PropertiesService.getScriptProperties().getProperty('ECON_BATCH_TEST')!=='false'){
+    const start=Date.now();let status='ok';
+    try{
+      const data=letturaMultiplaEconomiaTest_(book);
+      if(data)data.forEach((v,k)=>rows.set(k,v));else status='legacy';
+    }catch(e){status=/DEADLINE_EXCEEDED/i.test(String(e&&e.message||e))?'deadline':'errore';throw e;}
+    finally{console.log(JSON.stringify({diagnostica:'economia-dev',fase:'lettura_multischeda',ms:Date.now()-start,esito:status}));}
+  }
   return {
     read(name,cols){
       const key=name+'|'+cols;
@@ -959,7 +1023,7 @@ function saldiCalcolatiTest_(book,to,letture){
 function datiLiquiditaTest(from,to){
   checkAdmin_();verificaPeriodoEconomico_(from,to);
   const book=ensureLiquiditaTest_();
-  const dati=lettureRiepilogoTest_(book);
+  const dati=lettureRiepilogoTest_(book,true);
   const transfers=dati.read(LIQ_TEST.transfer,7).map(function(r){
     return {id:String(r[0]),date:isoDate_(r[1]),from:String(r[2]),to:String(r[3]),
       cents:centesimiLettura_(r[4]),note:String(r[6]||''),actor:auditRecordTest_(r[5],'')};
@@ -1122,7 +1186,7 @@ function quadroEconomicoTest(from,to){
   verificaPeriodoEconomico_(from,to);
   const lettureCompensi=lettureCompensiTest_(getPrestazioniSheet_());
   const book=lettureCompensi.book;
-  const dati=lettureRiepilogoTest_(book);
+  const dati=lettureRiepilogoTest_(book,true);
   const pensioni=elencoPensioniTest(from,to);
   // Riusiamo le stesse regole del riepilogo pagamenti: solo prestazioni
   // approvate, non saldate e con importi calcolabili. Le voci bloccate
