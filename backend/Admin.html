@@ -1814,11 +1814,16 @@ function budgetAdminLoad(){
  const status=$('#budgetAdminStato'),button=$('#budgetAdminAggiorna'),output=$('#budgetAdminRisultato');
  output.replaceChildren();
  if(!from||!to||from>to){button.disabled=false;status.textContent='Seleziona un periodo valido.';return;}
+ const trace='b-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,14);
+ const started=performance.now();
+ function traceEvent(phase){console.info(JSON.stringify({diagnostica:'budget-dev-e2e',trace:trace,fase:phase,ms:Math.round(performance.now()-started)}));}
+ traceEvent('browser_invio');
  status.textContent='Caricamento del budget…';button.disabled=true;
  const timer=setTimeout(function(){
   if(request!==budgetAdminRequest)return;
   button.disabled=false;
-  status.textContent='Il servizio non ha ancora risposto. Premi Aggiorna budget per riprovare.';
+  traceEvent('browser_attesa_30s');
+  status.textContent='Il servizio non ha ancora risposto. La richiesta potrebbe essere ancora in corso. Riferimento: '+trace+'.';
  },30000);
  function finish(){
   clearTimeout(timer);
@@ -1827,12 +1832,14 @@ function budgetAdminLoad(){
  }
  function failure(e){
   if(!finish())return;
-  status.textContent='Errore del servizio budget: '+String(e&&e.message?e.message:e||'risposta non disponibile');
+  traceEvent('browser_errore');
+  status.textContent='Errore del servizio budget: '+String(e&&e.message?e.message:e||'risposta non disponibile')+' · Riferimento: '+trace;
  }
  try{
   const service=google.script.run.withSuccessHandler(function(data){
    if(!finish())return;
-   try{budgetAdminRender(data);}catch(e){
+   traceEvent('browser_risposta');
+   try{budgetAdminRender(data);traceEvent('browser_visualizzato');status.textContent+=' · Riferimento: '+trace;}catch(e){
     output.replaceChildren();
     status.textContent='Errore di visualizzazione del budget: '+String(e.message||e);
    }
@@ -1841,7 +1848,7 @@ function budgetAdminLoad(){
    failure(new Error('Funzione budget non disponibile nel deployment. Verificare che PonteAdminClientTest.gs sia salvato e incluso nella versione pubblicata.'));
    return;
   }
-  service.leggiBudgetAdminTest(from,to);
+  service.leggiBudgetAdminTest(from,to,trace);
  }catch(e){failure(e);}
 }
 $('#budgetAdminAggiorna').addEventListener('click',budgetAdminLoad);
