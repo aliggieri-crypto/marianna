@@ -35,13 +35,70 @@ function notifActorNameTest_(who,role){
  const r=notifActorRoleTest_(who,role);
  return r==='marianna'?'Marianna':r==='sara'?'Sara':r==='sonia'?'Sonia':r==='amministratore'?(typeof auditNomeTest_==='function'?auditNomeTest_(who):'Amministratore'):'Utente';
 }
-function notifEventsTest_(book){
+/** DEV: lettura delle descrizioni per la sola campanella.
+ * Audit, Prestazioni, Monte ore e Verifiche restano originali: i timestamp
+ * entrano nell'hash degli eventi. Nessuna modifica a invii o registri.
+ */
+function notifLookupBatchTest_(book){
+ const specs={
+  'Pagamenti':{cols:11,used:[0,1,2,6,9]},
+  'Trasferimenti liquidità':{cols:7,used:[0,2,3,4]},
+  'Movimenti esterni':{cols:11,used:[0,2,4,5,7]},
+  'Spese':{cols:9,used:[0,3,5]}
+ };
+ // Le due schede opzionali possono mancare in installazioni precedenti.
+ // In quel caso si mantiene la semantica del lettore originale.
+ if(!book.getSheetByName('Trasferimenti liquidità')||!book.getSheetByName('Movimenti esterni'))return null;
+ const names=Object.keys(specs);
+ const result=Sheets.Spreadsheets.get(book.getId(),{
+  ranges:names.map(n=>"'"+n+"'!A2:"+String.fromCharCode(64+specs[n].cols)),
+  fields:'properties(timeZone),sheets(properties(title,gridProperties(rowCount)),data(startRow,startColumn,rowData(values(effectiveValue,effectiveFormat(numberFormat(type))))))'
+ });
+ if(!result.properties||result.properties.timeZone!=='Europe/Rome')return null;
+ const out=new Map();
+ for(const sh of result.sheets||[]){
+  const name=sh.properties&&sh.properties.title;
+  if(!Object.prototype.hasOwnProperty.call(specs,name)||out.has(name))throw Error('Risposta notifiche non conforme.');
+  const cap=sh.properties.gridProperties&&sh.properties.gridProperties.rowCount;
+  // Conserva il limite getLastRow anche se esistono dati fuori intervallo.
+  if(!Number.isInteger(cap)||cap>50001)return null;
+  const spec=specs[name],grids=sh.data||[];
+  if(grids.length!==1||grids[0].startRow!==1||(grids[0].startColumn||0)!==0)throw Error('Intervallo notifiche non conforme.');
+  const rows=[];
+  for(const row of grids[0].rowData||[]){
+   const values=[];
+   for(let i=0;i<spec.cols;i++){
+    const cell=(row.values||[])[i]||{},v=cell.effectiveValue||{};
+    let value='';
+    if(!spec.used.includes(i)){values.push(value);continue;}
+    if(Object.prototype.hasOwnProperty.call(v,'numberValue')){
+     const type=cell.effectiveFormat&&cell.effectiveFormat.numberFormat&&cell.effectiveFormat.numberFormat.type;
+     if(['DATE','DATE_TIME','TIME'].includes(type)){
+      if(name!=='Pagamenti'||i!==1||type==='TIME')return null;
+      const dt=new Date(Date.UTC(1899,11,30)+Math.floor(v.numberValue)*86400000);
+      if(!Number.isFinite(dt.getTime()))return null;
+      value=dt.toISOString().slice(0,10);
+     }else value=v.numberValue;
+    }else if(Object.prototype.hasOwnProperty.call(v,'stringValue'))value=v.stringValue;
+    else if(Object.prototype.hasOwnProperty.call(v,'boolValue'))value=v.boolValue;
+    else if(v.errorValue)return null;
+    values.push(value);
+   }
+   rows.push(values);
+  }
+  out.set(name,rows);
+ }
+ if(out.size!==names.length)throw Error('Schede notifiche mancanti.');
+ return out;
+}
+function notifEventsTest_(book,lookups){
+ const lookup=(name,cols,required=true)=>lookups&&lookups.has(name)?lookups.get(name):notifRowsTest_(book,name,cols,required);
  const start=notifStartTest_(book),events=[],seen=new Set(),registered=new Set();
  const shifts=new Map(notifRowsTest_(book,'Prestazioni',22).filter(r=>r[0]).map(r=>[String(r[0]),r]));
- const payments=new Map(notifRowsTest_(book,'Pagamenti',11).filter(r=>r[0]&&String(r[9])==='CONFERMATO_TEST').map(r=>[String(r[0]),r]));
- const transfers=new Map(notifRowsTest_(book,'Trasferimenti liquidità',7,false).map(r=>[String(r[0]),r]));
- const external=new Map(notifRowsTest_(book,'Movimenti esterni',11,false).map(r=>[String(r[0]),r]));
- const expenses=new Map(notifRowsTest_(book,'Spese',9).map(r=>[String(r[0]),r]));
+ const payments=new Map(lookup('Pagamenti',11).filter(r=>r[0]&&String(r[9])==='CONFERMATO_TEST').map(r=>[String(r[0]),r]));
+ const transfers=new Map(lookup('Trasferimenti liquidità',7,false).map(r=>[String(r[0]),r]));
+ const external=new Map(lookup('Movimenti esterni',11,false).map(r=>[String(r[0]),r]));
+ const expenses=new Map(lookup('Spese',9).map(r=>[String(r[0]),r]));
  const defs={
  REGISTRA_PRESTAZIONE_TEST:['prestazioni','Prestazione registrata','prestazioni'],
  MODIFICA_STATO_PRESTAZIONE:['approvazioni','Stato prestazione aggiornato','prestazioni'],
@@ -104,10 +161,23 @@ function notifViewTest_(e,role,read){
  return {id:e.key,at:new Date(e.time).toISOString(),title:e.title,detail:role==='admin'?e.actorName+' · '+e.description:role==='marianna'?e.mariannaDetail:e.staffDetail,read,
  section:role==='admin'?e.section:role==='marianna'?['prestazioni','approvazioni','pagamenti'].includes(e.category)&&['prestazioni','pagamenti'].includes(e.section)?'review':e.section==='spese'?'budget':'home':e.section==='pagamenti'?'payments':e.section==='monte'?'monte':'shifts'};
 }
-function notifListCoreTest_(book,role,identity){
+function notifListCoreTest_(book,role,identity,probe){
+ let lookups=null;
+ if(probe&&typeof probe==='object')probe.used='legacy';
+ const enabled=probe===false?false:probe&&typeof probe==='object'?probe.mode==='batch':
+   ['admin','marianna'].includes(role)&&PropertiesService.getScriptProperties().getProperty('NOTIF_BATCH_TEST')!=='false';
+ if(enabled){
+  const t=Date.now();let status='ok';
+  try{
+   lookups=notifLookupBatchTest_(book);
+   if(lookups){if(probe&&typeof probe==='object')probe.used='batch';}else status='legacy';
+  }catch(e){status=/DEADLINE_EXCEEDED/i.test(String(e&&e.message||e))?'deadline':'errore';throw e;}
+  finally{console.log(JSON.stringify({diagnostica:'notifiche-dev',fase:'lettura_multischeda',ms:Date.now()-t,esito:status}));}
+ }
  const key=notifRecipientTest_(role,identity);
  const read=new Set(notifRowsTest_(book,NOTIF_TEST.reads,3).filter(r=>r[0]===key).map(r=>String(r[1])));
- const all=notifEventsTest_(book).filter(e=>notifVisibleTest_(e,role,identity));
+ const all=notifEventsTest_(book,lookups).filter(e=>notifVisibleTest_(e,role,identity));
+ if(probe&&typeof probe==='object')probe.events=JSON.stringify(all);
  // Mostra tutte le non lette prima delle lette; non espone identità o dati grezzi.
  const ordered=all.slice().sort((a,b)=>Number(read.has(a.key))-Number(read.has(b.key))||b.time-a.time);
  return {test:true,unread:all.filter(e=>!read.has(e.key)).length,total:all.length,entries:ordered.slice(0,200).map(e=>notifViewTest_(e,role,read.has(e.key))),extra:Math.max(0,all.length-200)};
@@ -121,6 +191,32 @@ function notifMarkCoreTest_(book,role,identity,id,all){
   if(!all&&!events.some(e=>e.key===id))throw Error('Notifica non disponibile.');
   const rows=events.filter(e=>(all||e.key===id)&&!read.has(e.key)).map(e=>[key,e.key,new Date()]);
   if(rows.length){const sh=book.getSheetByName(NOTIF_TEST.reads);rows.forEach(r=>sh.appendRow(r));}
-  return notifListCoreTest_(book,role,identity);
+  return notifListCoreTest_(book,role,identity,false);
  }finally{lock.releaseLock();}
+}
+
+/** Solo editor proprietario ponte TEST. Nessun invio, nessuna marcatura di lettura. */
+function diagnosticaNotificheTest(){
+ if(typeof notifOwnerEditorTest_!=='function')throw Error('Eseguire nel ponte TEST.');
+ const book=notifOwnerEditorTest_(),who=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
+ const roles=[['admin',who]];
+ const marianna=String(PropertiesService.getScriptProperties().getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();
+ if(marianna)roles.push(['marianna',marianna]);
+ const start=Date.now(),results=[];
+ for(const [role,id] of roles){
+  if(Date.now()-start>60000){results.push({ruolo:role,esito:'non_eseguito_limite'});continue;}
+  let mode='legacy',t=Date.now();
+  try{
+   const a={mode:'legacy'},b={mode:'batch'},old=notifListCoreTest_(book,role,id,a),msLegacy=Date.now()-t;
+   if(Date.now()-start>60000){results.push({ruolo:role,msLegacy,esito:'non_eseguito_limite'});continue;}
+   mode='batch';t=Date.now();
+   const fresh=notifListCoreTest_(book,role,id,b),msBatch=Date.now()-t;
+   const same=JSON.stringify(old)===JSON.stringify(fresh)&&a.events===b.events;
+   results.push({ruolo:role,msLegacy,msBatch,modoEffettivo:b.used,risultatiIdentici:same,esito:!same?'differenza':b.used==='batch'?'ok':'fallback_legacy'});
+  }catch(e){results.push({ruolo:role,modo:mode,ms:Date.now()-t,esito:/DEADLINE_EXCEEDED/i.test(String(e&&e.message||e))?'deadline':'errore'});}
+ }
+ results.forEach(r=>console.log(JSON.stringify(Object.assign({diagnostica:'notifiche-dev'},r))));
+ const ok=results.every(r=>r.esito==='ok');
+ console.log(JSON.stringify({diagnostica:'notifiche-dev',fase:'fine',ms:Date.now()-start,esito:ok?'ok':'verificare'}));
+ return {test:true,ok,results};
 }
