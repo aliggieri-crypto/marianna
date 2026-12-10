@@ -791,7 +791,27 @@ function ensureLiquiditaTest_(){
 /** Saldi derivati, senza scritture. Le rilevazioni storiche sono a fine giornata;
  * quelle del giorno di registrazione includono i movimenti già registrati.
  * L'ordine di registrazione non prova l'ordine bancario: risultato sempre stimato. */
-function saldiCalcolatiTest_(book,to){
+/** Letture riutilizzate solo all'interno di un singolo riepilogo di sola lettura.
+ * Nessuna cache persistente, nessuna condivisione tra richieste o utenti.
+ * Le righe originali non vengono mutate dai consumatori. */
+function lettureRiepilogoTest_(book){
+  const rows=new Map();
+  let external;
+  return {
+    read(name,cols){
+      const key=name+'|'+cols;
+      if(!rows.has(key))rows.set(key,leggiTabEconomica_(book,name,cols));
+      return rows.get(key);
+    },
+    external(){
+      if(external===undefined)external=leggiMovimentiEsterniTest_(book);
+      return external;
+    }
+  };
+}
+
+function saldiCalcolatiTest_(book,to,letture){
+  const dati=letture||lettureRiepilogoTest_(book);
   const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
   const until=to<today?to:today;
   const audit=new Map();
@@ -815,14 +835,14 @@ function saldiCalcolatiTest_(book,to){
     movements.push({date,amount,source,destination,stamp:stamp(event,id),invalid:!!invalid||duplicate||!id||!Number.isSafeInteger(amount)||amount<0});
   }
   const norm=k=>LIQ_TEST.accounts.includes(String(k))?String(k):'?';
-  leggiTabEconomica_(book,'Spese',9).forEach(r=>add('REGISTRA_SPESA_TEST',String(r[0]),isoDate_(r[2]),centesimiLettura_(r[5]),norm(r[8]),'',false));
-  leggiTabEconomica_(book,'Pagamenti',11).forEach(r=>add('CONFERMA_PAGAMENTO_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[6]),norm(r[10]),'',String(r[9])!=='CONFERMATO_TEST'));
-  leggiTabEconomica_(book,'Entrate ricevute',8).forEach(r=>add('REGISTRA_ENTRATA_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[3]),'',norm(r[7]),false));
-  leggiTabEconomica_(book,LIQ_TEST.transfer,7).forEach(r=>add('TRASFERIMENTO_LIQUIDITA_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[4]),norm(r[2]),norm(r[3]),!direzioneLiquiditaConsentita_(String(r[2]),String(r[3]))||centesimiLettura_(r[4])<=0));
-  leggiMovimentiEsterniTest_(book).forEach(r=>add('MOVIMENTO_ESTERNO_TEST',r.id,r.date,r.cents,r.direction==='Uscita'?r.account:'',r.direction==='Entrata'?r.account:'',false));
+  dati.read('Spese',9).forEach(r=>add('REGISTRA_SPESA_TEST',String(r[0]),isoDate_(r[2]),centesimiLettura_(r[5]),norm(r[8]),'',false));
+  dati.read('Pagamenti',11).forEach(r=>add('CONFERMA_PAGAMENTO_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[6]),norm(r[10]),'',String(r[9])!=='CONFERMATO_TEST'));
+  dati.read('Entrate ricevute',8).forEach(r=>add('REGISTRA_ENTRATA_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[3]),'',norm(r[7]),false));
+  dati.read(LIQ_TEST.transfer,7).forEach(r=>add('TRASFERIMENTO_LIQUIDITA_TEST',String(r[0]),isoDate_(r[1]),centesimiLettura_(r[4]),norm(r[2]),norm(r[3]),!direzioneLiquiditaConsentita_(String(r[2]),String(r[3]))||centesimiLettura_(r[4])<=0));
+  dati.external().forEach(r=>add('MOVIMENTO_ESTERNO_TEST',r.id,r.date,r.cents,r.direction==='Uscita'?r.account:'',r.direction==='Entrata'?r.account:'',false));
   const accounts={};
   [['Poste','Saldi Poste','RILEVA_SALDO_POSTE_TEST'],['Postepay',LIQ_TEST.card,'RILEVA_SALDO_POSTEPAY_TEST'],['Contanti',LIQ_TEST.cash,'RILEVA_CONTANTI_TEST']].forEach(([account,sheet,event])=>{
-    const candidates=leggiTabEconomica_(book,sheet,5).map((r,i)=>({id:String(r[0]),date:isoDate_(r[1]),cents:centesimiLettura_(r[2]),stamp:stamp(event,String(r[0])),row:i})).filter(s=>s.id&&validDateSaldoTest_(s.date)&&s.date<=until);
+    const candidates=dati.read(sheet,5).map((r,i)=>({id:String(r[0]),date:isoDate_(r[1]),cents:centesimiLettura_(r[2]),stamp:stamp(event,String(r[0])),row:i})).filter(s=>s.id&&validDateSaldoTest_(s.date)&&s.date<=until);
     candidates.sort((a,b)=>a.date.localeCompare(b.date)||a.row-b.row);
     const base=candidates[candidates.length-1];
     if(!base){accounts[account]={cents:null,observed:null,status:'missing',blockers:['Manca il saldo iniziale.'],movementCents:0,count:0};return;}
@@ -858,27 +878,28 @@ function saldiCalcolatiTest_(book,to){
 function datiLiquiditaTest(from,to){
   checkAdmin_();verificaPeriodoEconomico_(from,to);
   const book=ensureLiquiditaTest_();
-  const transfers=leggiTabEconomica_(book,LIQ_TEST.transfer,7).map(function(r){
+  const dati=lettureRiepilogoTest_(book);
+  const transfers=dati.read(LIQ_TEST.transfer,7).map(function(r){
     return {id:String(r[0]),date:isoDate_(r[1]),from:String(r[2]),to:String(r[3]),
       cents:centesimiLettura_(r[4]),note:String(r[6]||''),actor:auditRecordTest_(r[5],'')};
   }).filter(function(r){return r.date>=from&&r.date<=to;});
-  const expenses=leggiTabEconomica_(book,LIQ_TEST.expense,9).map(function(r){
+  const expenses=dati.read(LIQ_TEST.expense,9).map(function(r){
     return {date:isoDate_(r[2]),cents:centesimiLettura_(r[5]),
       paymentSource:String(r[8]||'Non specificato')};
   }).filter(function(r){return r.date>=from&&r.date<=to;});
-  const cash=leggiTabEconomica_(book,LIQ_TEST.cash,5).map(function(r){
+  const cash=dati.read(LIQ_TEST.cash,5).map(function(r){
     return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
   }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});
-  const poste=leggiTabEconomica_(book,'Saldi Poste',5).map(function(r){
+  const poste=dati.read('Saldi Poste',5).map(function(r){
     return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
   }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});
-  const card=leggiTabEconomica_(book,LIQ_TEST.card,5).map(function(r){
+  const card=dati.read(LIQ_TEST.card,5).map(function(r){
     return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
   }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});
   const paid={Poste:0,Postepay:0,Contanti:0,'Non specificato':0};
   const incomeBySource={Poste:0,Postepay:0,Contanti:0,'Non specificato':0};
   let unknownIncomeCount=0;
-  leggiTabEconomica_(book,ECON_TEST.income,8).forEach(function(r){
+  dati.read(ECON_TEST.income,8).forEach(function(r){
     const day=isoDate_(r[1]);if(day<from||day>to)return;
     const dst=LIQ_TEST.accounts.includes(String(r[7]))?String(r[7]):'Non specificato';
     incomeBySource[dst]+=centesimiLettura_(r[3]);
@@ -889,7 +910,7 @@ function datiLiquiditaTest(from,to){
     paid[src]+=r.cents;
   });
   const personnel={Poste:0,Postepay:0,Contanti:0,'Non specificato':0};
-  const payments=leggiTabEconomica_(book,'Pagamenti',11);
+  const payments=dati.read('Pagamenti',11);
   const warnings=[];
   payments.forEach(function(r){
     const date=isoDate_(r[1]);
@@ -903,7 +924,7 @@ function datiLiquiditaTest(from,to){
       String(r[10]):'Non specificato';
     personnel[source]+=centesimiLettura_(r[6]);
   });
-  const external=leggiMovimentiEsterniTest_(book).filter(r=>r.date>=from&&r.date<=to);
+  const external=dati.external().filter(r=>r.date>=from&&r.date<=to);
   const externalIn={Poste:0,Postepay:0,Contanti:0},externalOut={Poste:0,Postepay:0,Contanti:0};
   external.forEach(r=>{if(r.direction==='Entrata'){externalIn[r.account]+=r.cents;incomeBySource[r.account]+=r.cents;}else if(r.reimbursement)paid[r.account]+=r.cents;else externalOut[r.account]+=r.cents;});
   const allOut={Poste:paid.Poste+personnel.Poste+externalOut.Poste,
@@ -960,7 +981,7 @@ function datiLiquiditaTest(from,to){
 
   return {test:true,from:from,to:to,transfers:transfers.sort(function(a,b){return b.date.localeCompare(a.date);}),
     transferredCents:shifted,transferSummary:transferSummary,
-    calculated:saldiCalcolatiTest_(book,to),
+    calculated:saldiCalcolatiTest_(book,to,dati),
     unidentified:unidentified,recordedMovement:recordedMovement,externalIn,externalOut,
     expensesBySource:paid,compensiBySource:personnel,usciteBySource:allOut,incomeBySource:incomeBySource,warnings:warnings,
     cash:cash.length?cash[cash.length-1]:null,
@@ -1019,6 +1040,7 @@ function quadroEconomicoTest(from,to){
   checkAdmin_();
   verificaPeriodoEconomico_(from,to);
   const book=getPrestazioniSheet_().getParent();
+  const dati=lettureRiepilogoTest_(book);
   const pensioni=elencoPensioniTest(from,to);
   // Riusiamo le stesse regole del riepilogo pagamenti: solo prestazioni
   // approvate, non saldate e con importi calcolabili. Le voci bloccate
@@ -1041,16 +1063,16 @@ function quadroEconomicoTest(from,to){
   });
   if(!Number.isSafeInteger(outstanding.totalCents))
     throw new Error('Totale compensi da saldare non valido.');
-  const entrate=leggiTabEconomica_(book,'Entrate ricevute',7);
-  const spese=leggiTabEconomica_(book,'Spese',9);
-  const pagamenti=leggiTabEconomica_(book,'Pagamenti',11);
-  const saldi=leggiTabEconomica_(book,'Saldi Poste',5);
-  const saldiContanti=leggiTabEconomica_(book,'Saldi contanti',5);
-  const saldiPostepay=leggiTabEconomica_(book,LIQ_TEST.card,5);
+  const entrate=dati.read('Entrate ricevute',8);
+  const spese=dati.read('Spese',9);
+  const pagamenti=dati.read('Pagamenti',11);
+  const saldi=dati.read('Saldi Poste',5);
+  const saldiContanti=dati.read('Saldi contanti',5);
+  const saldiPostepay=dati.read(LIQ_TEST.card,5);
   const movimenti=[];
   const warnings=[];
   let incomeCents=0,expenseCents=0,paidCents=0,externalInCents=0,externalOtherOutCents=0;
-  leggiMovimentiEsterniTest_(book).filter(r=>r.date>=from&&r.date<=to).forEach(r=>{
+  dati.external().filter(r=>r.date>=from&&r.date<=to).forEach(r=>{
     const incoming=r.direction==='Entrata';
     if(incoming){incomeCents+=r.cents;externalInCents+=r.cents;}else if(r.reimbursement)expenseCents+=r.cents;else externalOtherOutCents+=r.cents;
     movimenti.push({date:r.date,kind:r.reimbursement?'spesa':'esterno',title:descrizioneMovimentoEsternoTest_(r),cents:incoming?r.cents:-r.cents});
@@ -1111,7 +1133,7 @@ function quadroEconomicoTest(from,to){
     paidCents:paidCents,outgoingCents:expenseCents+paidCents+externalOtherOutCents,externalInCents,externalOtherOutCents,
     outstanding:outstanding,
     netRecordedCents:incomeCents-expenseCents-paidCents-externalOtherOutCents,
-    calculated:saldiCalcolatiTest_(book,to),
+    calculated:saldiCalcolatiTest_(book,to,dati),
     poste:poste,
     posteBeforePeriod:!!isBeforePeriod,
     contanti:contanti,
