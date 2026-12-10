@@ -5,7 +5,7 @@
  * ADMIN_EMAIL. Mai pubblicare le chiavi.
  * Richiede checkAdmin_() da AdminTest.gs.
  */
-function chiamaPonteAdminTest_(action,data){
+function chiamaPonteAdminTest_(action,data,trace){
   const who=checkAdmin_();
   if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest','adminStoricoPagamentiTest','adminMonteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','adminNotificheTest'].includes(action))
     throw new Error('Operazione non consentita.');
@@ -19,11 +19,12 @@ function chiamaPonteAdminTest_(action,data){
   const signature=Utilities.computeHmacSha256Signature(signed,key).map(function(x){
     return ('0'+(x&255).toString(16)).slice(-2);
   }).join('');
-  const response=UrlFetchApp.fetch(url,{
+  const fetchResponse=()=>UrlFetchApp.fetch(url,{
     method:'post',contentType:'application/json',muteHttpExceptions:true,
     payload:JSON.stringify({version:1,email:who,action:action,data:data,
       timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
   });
+  const response=trace?budgetTraceMeasureTest_(trace,'admin_urlfetch',fetchResponse):fetchResponse();
   if(response.getResponseCode()!==200)
     throw new Error('Servizio centrale non raggiungibile.');
   let obj;
@@ -69,59 +70,36 @@ function ripristinaUrlPonteAdminTest(){
 }
 
 /** Budget amministrativo: stessa base del portale personale, compensi in sola lettura. */
-function leggiBudgetAdminTest(from,to){
-  checkAdmin_();
+function budgetTraceLogTest_(trace,phase,ms,status){
+  console.log(JSON.stringify({diagnostica:'budget-dev-e2e',trace:trace,fase:phase,ms:ms,esito:status}));
+}
+function budgetTraceMeasureTest_(trace,phase,fn){
+  const start=Date.now();let status='ok';
+  budgetTraceLogTest_(trace,phase,0,'inizio');
+  try{return fn();}catch(e){status=/DEADLINE_EXCEEDED/i.test(String(e&&e.message||e))?'deadline':'errore';throw e;}
+  finally{budgetTraceLogTest_(trace,phase,Date.now()-start,status);}
+}
+function leggiBudgetAdminTest(from,to,trace){
+  trace=typeof trace==='string'&&/^b-[a-z0-9-]{8,64}$/.test(trace)?trace:'b-'+Utilities.getUuid().toLowerCase();
+  return budgetTraceMeasureTest_(trace,'admin_totale',()=>{
+  budgetTraceMeasureTest_(trace,'admin_identita',()=>checkAdmin_());
   from=String(from||'');to=String(to||'');
   if(!validDateSaldoTest_(from)||!validDateSaldoTest_(to)||from>to)
     throw new Error('Seleziona un periodo valido.');
   const count=(+to.slice(0,4)- +from.slice(0,4))*12+
     (+to.slice(5,7)- +from.slice(5,7))+1;
   if(count>36)throw new Error('Seleziona al massimo 36 mesi.');
-  const budget=chiamaPonteAdminTest_('adminBudgetMensileTest',{from:from,to:to});
+
+  const budget=budgetTraceMeasureTest_(trace,'admin_chiamata_ponte',()=>chiamaPonteAdminTest_('adminOperazioneArchivioTest',{operation:'budgetAdminCompletoTest',args:[from,to,trace]},trace));
   if(!budget||budget.test!==true||budget.from!==from||budget.to!==to||
     !validDateSaldoTest_(budget.asOf)||!Array.isArray(budget.months)||
     budget.months.length!==count||budget.months.some(function(m){return m.budgetBasis!=='planned';}))
     throw new Error('Motore del budget non aggiornato o risposta non valida.');
-  // Riuso delle regole della sezione Pagamenti: solo approvati, non saldati.
-  // Il riepilogo è lo stato attuale del debito, non uno snapshot storico.
-  const dueByMonth=Object.create(null);
-  const overall={totalCents:0,itemCount:0,blockedCount:0,people:[]};
-  const today=budget.asOf;
-  function bucket(key){
-    if(!dueByMonth[key])dueByMonth[key]={totalCents:0,itemCount:0,blockedCount:0,people:[]};
-    return dueByMonth[key];
-  }
-  elencoPersoneSaldoTest().forEach(function(person){
-    const summary=calcolaSaldoTest_(person.id,'2020-01-01',today,null);
-    const perMonth=Object.create(null);
-    function personMonth(key){
-      if(!perMonth[key])perMonth[key]={name:summary.person,cents:0,items:0,blocked:0};
-      return perMonth[key];
-    }
-    summary.items.forEach(function(item){
-      const key=item.date.slice(0,7),p=personMonth(key),b=bucket(key);
-      p.cents+=item.cents;p.items++;b.totalCents+=item.cents;b.itemCount++;
-    });
-    summary.blocked.forEach(function(item){
-      const key=item.date.slice(0,7);personMonth(key).blocked++;bucket(key).blockedCount++;
-    });
-    Object.keys(perMonth).forEach(function(key){bucket(key).people.push(perMonth[key]);});
-    overall.totalCents+=summary.totalCents;
-    overall.itemCount+=summary.items.length;overall.blockedCount+=summary.blocked.length;
-    if(summary.items.length||summary.blocked.length)overall.people.push({
-      name:summary.person,cents:summary.totalCents,items:summary.items.length,blocked:summary.blocked.length
-    });
-  });
-  const current=today.slice(0,7);
-  budget.months.forEach(function(m){
-    m.outstanding=dueByMonth[m.month]||{totalCents:0,itemCount:0,blockedCount:0,people:[]};
-    // Nel mese in corso ipotizziamo il pagamento di tutti i debiti maturati, anche dei mesi precedenti.
-    const due=m.month===current?overall:m.outstanding;
-    m.projectedNetCents=m.budgetBaseCents===null?null:m.budgetBaseCents-m.outgoingCents-due.totalCents;
-    m.projectionBlockedCount=due.blockedCount;
-  });
-  budget.outstandingAll=overall;
+
+  if(!budget.outstandingAll||!Number.isSafeInteger(budget.outstandingAll.totalCents)||budget.months.some(m=>!m.outstanding))
+    throw new Error('Riepilogo compensi non valido.');
   return budget;
+  });
 }
 
 /** Verifica manuale: non modifica l'archivio e non stampa importi. */
