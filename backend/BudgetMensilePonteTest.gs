@@ -8,14 +8,78 @@
  * Il budget personale usa le pensioni mensili configurate automaticamente.
  * Le pensioni previste non sono considerate ricevute; i dati contabili restano separati.
  */
+/** DEV: lettura multischeda con valori effettivi e metadati data.
+ * Non legge il patrimonio. Nessuna cache persistente, nessuna scrittura.
+ */
+function budgetLetturaMultiplaTest_(book){
+  const specs={'Pensioni':7,'Entrate ricevute':7,'Spese':9,'Pagamenti':11};
+  const ranges=Object.keys(specs).map(name=>"'"+name+"'!A1:"+String.fromCharCode(64+specs[name]));
+  const result=Sheets.Spreadsheets.get(book.getId(),{
+    ranges:ranges,
+    fields:'properties(timeZone),sheets(properties(title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue,effectiveFormat(numberFormat(type)))))'
+  });
+  // Un fuso diverso richiede il vecchio percorso con oggetti Date di Apps Script.
+  if(!result.properties||result.properties.timeZone!=='Europe/Rome')return null;
+  const byName=new Map();
+  (result.sheets||[]).forEach(sh=>{
+    const name=sh.properties&&sh.properties.title;
+    if(!Object.prototype.hasOwnProperty.call(specs,name)||byName.has(name))throw Error('Risposta lettura budget non conforme.');
+    const grids=sh.data||[];
+    if(grids.length!==1||(grids[0].startRow||0)!==0||(grids[0].startColumn||0)!==0)throw Error('Intervallo budget non conforme.');
+    const raw=grids[0].rowData||[];
+    const cells=(r,i)=>(r&&r.values&&r.values[i])||{};
+    const header=Array.from({length:specs[name]},(_,i)=>String(cells(raw[0],i).formattedValue||''));
+    const rows=raw.slice(1).map(r=>Array.from({length:specs[name]},(_,i)=>{
+      const cell=cells(r,i),v=cell.effectiveValue||{};
+      if(Object.prototype.hasOwnProperty.call(v,'numberValue')){
+        const type=cell.effectiveFormat&&cell.effectiveFormat.numberFormat&&cell.effectiveFormat.numberFormat.type;
+        if(['DATE','DATE_TIME','TIME'].includes(type)){
+          const day=new Date(Date.UTC(1899,11,30)+Math.floor(v.numberValue)*86400000);
+          if(!Number.isFinite(day.getTime()))throw Error('Valore data non valido.');
+          return day.toISOString().slice(0,10);
+        }
+        return v.numberValue;
+      }
+      if(Object.prototype.hasOwnProperty.call(v,'stringValue'))return v.stringValue;
+      if(Object.prototype.hasOwnProperty.call(v,'boolValue'))return v.boolValue;
+      if(v.errorValue)return String(cell.formattedValue||'#ERROR!');
+      return '';
+    })).filter(r=>String(r[0]||'').trim()!=='');
+    byName.set(name,{header,rows});
+  });
+  if(byName.size!==Object.keys(specs).length)throw Error('Schede budget mancanti nella risposta.');
+  return byName;
+}
+
+/** Solo fase, durata, esito e classe tecnica; mai payload, importi, ID o identità. */
+function budgetMisuraTest_(phase,fn){
+  const start=Date.now();let status='ok';
+  try{return fn();}catch(e){status=/DEADLINE_EXCEEDED/i.test(String(e&&e.message||e))?'deadline':'errore';throw e;}
+  finally{console.log(JSON.stringify({diagnostica:'budget-dev',fase:phase,ms:Date.now()-start,esito:status}));}
+}
+
 function budgetMensilePonteTest_(input) {
+  return budgetMisuraTest_('totale',()=>budgetMensileMotoreTest_(input));
+}
+function budgetMensileMotoreTest_(input) {
   const d=controlloDatePonte_(input);
   const fromMonth=d.from.slice(0,7),toMonth=d.to.slice(0,7);
   const count=(Number(toMonth.slice(0,4))-Number(fromMonth.slice(0,4)))*12+
     Number(toMonth.slice(5,7))-Number(fromMonth.slice(5,7))+1;
   if(count<1||count>36)throw new Error('Seleziona al massimo 36 mesi.');
-  const book=archivioPonte_();
+  const book=budgetMisuraTest_('apertura_archivio',()=>archivioPonte_());
+  const useBatch=PropertiesService.getScriptProperties().getProperty('BUDGET_BATCH_TEST')!=='false';
+  const batch=useBatch?budgetMisuraTest_('lettura_multischeda',()=>budgetLetturaMultiplaTest_(book)):null;
   function read(name,headers){
+    if(batch){
+      const entry=batch.get(name);
+      if(!entry||headers.some((expected,i)=>expected!==null&&entry.header[i]!==expected))
+        throw new Error('Struttura budget non conforme: '+name);
+      return entry.rows;
+    }
+    return budgetMisuraTest_('lettura_legacy',()=>readLegacy(name,headers));
+  }
+  function readLegacy(name,headers){
     const sh=book.getSheetByName(name);
     if(!sh)throw new Error('Scheda non disponibile: '+name);
     const head=sh.getRange(1,1,1,headers.length).getDisplayValues()[0];
@@ -50,7 +114,9 @@ function budgetMensilePonteTest_(input) {
   const payments=read('Pagamenti',
     ['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al',
      'Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento']);
-  const reimbursements=leggiMovimentiEsterniTest_(book).filter(r=>r.reimbursement);
+  const reimbursements=budgetMisuraTest_('movimenti_esterni',()=>leggiMovimentiEsterniTest_(book)).filter(r=>r.reimbursement);
+  return budgetMisuraTest_('calcolo',()=>{
+
   const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
   const months=[];
   let cursor=fromMonth;
@@ -139,6 +205,7 @@ function budgetMensilePonteTest_(input) {
       'Non include compensi ancora da saldare o spese non registrate. '+
       'Un disavanzo non equivale a un prelievo effettivo dal conto.'
   };
+  });
 }
 
 /** Calcolo puro del budget mensile previsto; nessun movimento contabile. */
