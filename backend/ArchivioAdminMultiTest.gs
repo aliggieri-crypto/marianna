@@ -164,17 +164,18 @@ const ECON_TEST = Object.freeze({
   maxCents: 100000000
 });
 
-function datiEconomiciTest(from, to) {
+function datiEconomiciTest(from, to,probe) {
   checkAdmin_();
   verificaPeriodoEconomico_(from, to);
   const book = getPrestazioniSheet_().getParent();
-  const cats = leggiTabEconomica_(book, ECON_TEST.categories, 5);
+  const dati=lettureRiepilogoTest_(book,true,probe,'spese');
+  const cats = dati.read(ECON_TEST.categories, 5);
   const categories = cats.filter(function(r) {
     return String(r[2]).trim().toLowerCase() === 'sì';
   }).sort(function(a,b) { return Number(a[3] || 9999) - Number(b[3] || 9999); })
   .map(function(r){ return {id:String(r[0]),name:String(r[1])}; });
 
-  const expenses = leggiTabEconomica_(book, ECON_TEST.expenses, 9)
+  const expenses = dati.read(ECON_TEST.expenses, 9)
     .map(function(r) { return {
       id:String(r[0]),date:giornoEconomico_(r[2]),category:String(r[3]),
       description:String(r[4]),cents:centesimiLettura_(r[5]),note:String(r[7]||''),
@@ -184,7 +185,7 @@ function datiEconomiciTest(from, to) {
   // Solo lettura: i compensi confermati restano nel foglio Pagamenti.
   const payments=[],seenPayments=new Set(),paidByPerson=new Map();
   let paidCents=0;
-  leggiTabEconomica_(book,'Pagamenti',11).forEach(function(r){
+  dati.read('Pagamenti',11).forEach(function(r){
     const id=String(r[0]||'').trim(),date=giornoEconomico_(r[1]);
     if(!id||date<from||date>to||String(r[9]||'').trim()!=='CONFERMATO_TEST')return;
     if(seenPayments.has(id))throw new Error('ID pagamento duplicato: verificare archivio.');
@@ -206,14 +207,14 @@ function datiEconomiciTest(from, to) {
   const expenseCents=expenses.reduce(function(s,r){return s+r.cents;},0);
 
   const incomeAudit=new Map(auditRigheTest_(book,'Audit',6).filter(r=>r[1]==='REGISTRA_ENTRATA_TEST').map(r=>[String(r[4]),r]));
-  const income = leggiTabEconomica_(book, ECON_TEST.income, 8)
+  const income = dati.read(ECON_TEST.income, 8)
     .map(function(r) {return {
       id:String(r[0]),date:giornoEconomico_(r[1]),kind:String(r[2]),
       cents:centesimiLettura_(r[3]),period:String(r[4]||''),
       arrearsCents:centesimiLettura_(r[5]),note:String(r[6]||''),destination:String(r[7]||'Non specificato'),actor:auditRecordTest_((incomeAudit.get(String(r[0]))||[])[2],(incomeAudit.get(String(r[0]))||[])[0])
     };}).filter(function(r) {return r.id && r.date >= from && r.date <= to;});
 
-  const balances = leggiTabEconomica_(book, ECON_TEST.balances, 5)
+  const balances = dati.read(ECON_TEST.balances, 5)
     .map(function(r) {return {
       id:String(r[0]),date:giornoEconomico_(r[1]),
       cents:centesimiLettura_(r[2]),note:String(r[4]||'')
@@ -876,11 +877,11 @@ function ensureLiquiditaTest_(){
  * Nessuna cache persistente, nessuna condivisione tra richieste o utenti.
  * Le righe originali non vengono mutate dai consumatori. */
 /** DEV: lettura multischeda dei soli riepiloghi economici.
- * Non usare per scritture, audit, revisioni o riconciliazione.
+ * Non usare per scritture, audit o revisioni. Le verifiche restano su letture tradizionali.
  * Le date sono interpretate solo nelle colonne previste e nel fuso dell'archivio.
  * In caso di formato inatteso si conserva il percorso SpreadsheetApp originale.
  */
-function letturaMultiplaEconomiaTest_(book){
+function letturaMultiplaEconomiaTest_(book,profile){
   const specs={
     'Spese':{cols:9,day:2,used:[0,2,3,4,5,8]},
     'Pagamenti':{cols:11,day:1,used:[0,1,2,6,9,10]},
@@ -890,6 +891,18 @@ function letturaMultiplaEconomiaTest_(book){
     'Saldi contanti':{cols:5,day:1,used:[0,1,2]},
     'Saldi Postepay':{cols:5,day:1,used:[0,1,2]}
   };
+  if(profile==='movimenti'){
+    ['Saldi Poste','Saldi contanti','Saldi Postepay'].forEach(n=>delete specs[n]);
+  }else if(profile==='spese'){
+    ['Trasferimenti liquidità','Saldi contanti','Saldi Postepay'].forEach(n=>delete specs[n]);
+    specs['Spese'].used=[0,1,2,3,4,5,6,7,8];
+    specs['Spese'].stamp=[1];
+    specs['Pagamenti'].used=[0,1,2,6,7,8,9,10];
+    specs['Pagamenti'].stamp=[8];
+    specs['Entrate ricevute'].used=[0,1,2,3,4,5,6,7];
+    specs['Saldi Poste'].used=[0,1,2,4];
+    specs['Categorie spese']={cols:5,day:-1,used:[0,1,2,3]};
+  }
   const names=Object.keys(specs);
   const ranges=names.map(n=>"'"+n+"'!A2:"+String.fromCharCode(64+specs[n].cols));
   const result=Sheets.Spreadsheets.get(book.getId(),{
@@ -912,11 +925,28 @@ function letturaMultiplaEconomiaTest_(book){
         if(Object.prototype.hasOwnProperty.call(v,'numberValue')){
           const type=cell.effectiveFormat&&cell.effectiveFormat.numberFormat&&cell.effectiveFormat.numberFormat.type;
           if(['DATE','DATE_TIME','TIME'].includes(type)){
-            if(i!==spec.day&&spec.used.includes(i))return null;
-            if(i===spec.day&&type==='TIME')return null;
-            const date=new Date(Date.UTC(1899,11,30)+Math.floor(v.numberValue)*86400000);
-            if(!Number.isFinite(date.getTime()))return null;
-            value=date.toISOString().slice(0,10);
+            if(spec.stamp&&spec.stamp.includes(i)){
+              // Questo valore è consumato esclusivamente da auditOraTest_.
+              // Seriali Sheets in ora locale Europe/Rome: arrotonda al ms.
+              // Conserva l'esatto formato di visualizzazione dell'audit.
+              if(type==='TIME')return null;
+              const dt=new Date(Date.UTC(1899,11,30)+Math.round(v.numberValue*86400000));
+              if(!Number.isFinite(dt.getTime()))return null;
+              const iso=dt.toISOString();
+              value=iso.slice(8,10)+'/'+iso.slice(5,7)+'/'+iso.slice(0,4)+' '+iso.slice(11,19);
+            }else{
+              if(i!==spec.day&&spec.used.includes(i))return null;
+              if(i===spec.day&&type==='TIME')return null;
+              const date=new Date(Date.UTC(1899,11,30)+Math.floor(v.numberValue)*86400000);
+              if(!Number.isFinite(date.getTime()))return null;
+              // Pagamenti: la data pagamento può anche essere l'ora di audit
+              // di riserva quando la data conferma è vuota.
+              if(profile==='spese'&&name==='Pagamenti'&&i===1){
+                const confirm=(row.values||[])[8]||{},cv=confirm.effectiveValue||{};
+                if(!Object.keys(cv).length||cv.stringValue===''||cv.boolValue===false||cv.numberValue===0)return null;
+              }
+              value=date.toISOString().slice(0,10);
+            }
           }else value=v.numberValue;
         }else if(Object.prototype.hasOwnProperty.call(v,'stringValue'))value=v.stringValue;
         else if(Object.prototype.hasOwnProperty.call(v,'boolValue'))value=v.boolValue;
@@ -931,14 +961,14 @@ function letturaMultiplaEconomiaTest_(book){
   return out;
 }
 
-function lettureRiepilogoTest_(book,useBatch,probe){
+function lettureRiepilogoTest_(book,useBatch,probe,profile){
   const rows=new Map();
   let external;
   if(probe)probe.used='legacy';
   if(probe?probe.mode==='batch':useBatch&&PropertiesService.getScriptProperties().getProperty('ECON_BATCH_TEST')!=='false'){
     const start=Date.now();let status='ok';
     try{
-      const data=letturaMultiplaEconomiaTest_(book);
+      const data=letturaMultiplaEconomiaTest_(book,profile);
       if(data){data.forEach((v,k)=>rows.set(k,v));if(probe)probe.used='batch';}else status='legacy';
     }catch(e){status=/DEADLINE_EXCEEDED/i.test(String(e&&e.message||e))?'deadline':'errore';throw e;}
     finally{console.log(JSON.stringify({diagnostica:'economia-dev',fase:'lettura_multischeda',ms:Date.now()-start,esito:status}));}
@@ -1309,17 +1339,18 @@ function quadroEconomicoTest(from,to,probe){
  * Esegue solo letture: non corregge saldi, non crea movimenti.
  * Le rilevazioni sono punti fermi; movimenti incompleti non generano "quadrature" fittizie.
  */
-function riconciliaLiquiditaTest(from,to) {
+function riconciliaLiquiditaTest(from,to,probe) {
   checkAdmin_();
   verificaPeriodoEconomico_(from,to);
   const book=ensureLiquiditaTest_();
-  const posteRaw=leggiTabEconomica_(book,'Saldi Poste',5);
-  const cashRaw=leggiTabEconomica_(book,'Saldi contanti',5);
-  const cardRaw=leggiTabEconomica_(book,LIQ_TEST.card,5);
-  const transferRaw=leggiTabEconomica_(book,'Trasferimenti liquidità',7);
-  const expenseRaw=leggiTabEconomica_(book,'Spese',9);
-  const incomeRaw=leggiTabEconomica_(book,'Entrate ricevute',8);
-  const paidRaw=leggiTabEconomica_(book,'Pagamenti',11);
+  const dati=lettureRiepilogoTest_(book,true,probe);
+  const posteRaw=dati.read('Saldi Poste',5);
+  const cashRaw=dati.read('Saldi contanti',5);
+  const cardRaw=dati.read(LIQ_TEST.card,5);
+  const transferRaw=dati.read('Trasferimenti liquidità',7);
+  const expenseRaw=dati.read('Spese',9);
+  const incomeRaw=dati.read('Entrate ricevute',8);
+  const paidRaw=dati.read('Pagamenti',11);
   // Stesso criterio delle disponibilità calcolate: ordine del registro
   // per osservazioni in giornata, fine giornata per osservazioni retrodatate.
   const audit=new Map();
@@ -1457,7 +1488,7 @@ function riconciliaLiquiditaTest(from,to) {
 
 /** Registro amministrativo: ogni trasferimento compare con segno opposto nei due conti.
  * Le spunte sono eventi separati, non cambiano importi, saldi o scritture originarie. */
-function movimentiContoTest(conto,from,to){
+function movimentiContoTest(conto,from,to,probe,legacyOnly){
   checkAdmin_();verificaPeriodoEconomico_(from,to);
   if(!['Poste','Postepay','Contanti','Non specificato'].includes(conto))throw Error('Disponibilità non valida.');
   if((Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Seleziona al massimo 367 giorni.');
@@ -1466,6 +1497,7 @@ function movimentiContoTest(conto,from,to){
   if(!sheet)throw Error('Esegui prima configuraLiquiditaTest.');
   const expected=['Chiave movimento','Impronta movimento','Verificato','Data verifica','Verificato da'];
   if(sheet.getRange(1,1,1,5).getDisplayValues()[0].some((v,i)=>v!==expected[i]))throw Error('Schema verifiche non valido.');
+  const dati=lettureRiepilogoTest_(book,!legacyOnly,probe,'movimenti');
   const marks=new Map();
   leggiTabEconomica_(book,'Verifiche movimenti',5).forEach(r=>marks.set(String(r[0]),r));
   const result=[],keys=new Set();
@@ -1482,12 +1514,12 @@ function movimentiContoTest(conto,from,to){
     result.push({key,fingerprint,date,kind,account,cents,description,other:other||'',verified,
       verification:verified?auditRecordTest_(mark[4],mark[3]):null});
   }
-  leggiTabEconomica_(book,'Spese',9).forEach(r=>add('spesa',String(r[0]),isoDate_(r[2]),norm(r[8]),-centesimiLettura_(r[5]),String(r[3])+' · '+String(r[4]),''));
-  leggiTabEconomica_(book,'Pagamenti',11).forEach(r=>{
+  dati.read('Spese',9).forEach(r=>add('spesa',String(r[0]),isoDate_(r[2]),norm(r[8]),-centesimiLettura_(r[5]),String(r[3])+' · '+String(r[4]),''));
+  dati.read('Pagamenti',11).forEach(r=>{
     if(String(r[9])==='CONFERMATO_TEST')add('compenso',String(r[0]),isoDate_(r[1]),norm(r[10]),-centesimiLettura_(r[6]),'Compenso · '+String(r[2]),'');
   });
-  leggiTabEconomica_(book,'Entrate ricevute',8).forEach(r=>add('entrata',String(r[0]),isoDate_(r[1]),norm(r[7]),centesimiLettura_(r[3]),String(r[2]),''));
-  leggiTabEconomica_(book,'Trasferimenti liquidità',7).forEach(r=>{
+  dati.read('Entrate ricevute',8).forEach(r=>add('entrata',String(r[0]),isoDate_(r[1]),norm(r[7]),centesimiLettura_(r[3]),String(r[2]),''));
+  dati.read('Trasferimenti liquidità',7).forEach(r=>{
     const src=String(r[2]),dst=String(r[3]),day=isoDate_(r[1]),cents=centesimiLettura_(r[4]);
     if(day<from||day>to)return;
     if(!direzioneLiquiditaConsentita_(src,dst)||cents<=0)throw Error('Trasferimento non valido: controllare archivio.');
@@ -1510,7 +1542,7 @@ function verificaMovimentoContoTest(conto,day,key,fingerprint,checked){
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(15000))throw Error('Archivio occupato.');
   try{
-    const entry=movimentiContoTest(conto,day,day).entries.find(r=>r.key===key);
+    const entry=movimentiContoTest(conto,day,day,null,true).entries.find(r=>r.key===key);
     if(!entry||entry.fingerprint!==fingerprint)throw Error('Movimento cambiato: aggiorna lo storico.');
     if(entry.verified===checked)return {test:true,key,verified:checked,duplicate:true,verification:entry.verification};
     const book=ensureLiquiditaTest_(),now=new Date();
@@ -1560,9 +1592,9 @@ function eseguiCollaudoPrestazioniLocaleTest_(){
   pair('disponibilita',probe=>datiLiquiditaTest(from,to,probe));
   pair('quadro',probe=>quadroEconomicoTest(from,to,probe));
   single('budget_completo',()=>budgetAdminCompletoTest_(from,to,trace));
-  single('movimenti_postepay',()=>movimentiContoTest('Postepay',from,to));
-  single('riconciliazione',()=>riconciliaLiquiditaTest(from,to));
-  single('spese_entrate',()=>datiEconomiciTest(from,to));
+  pair('movimenti_postepay',probe=>movimentiContoTest('Postepay',from,to,probe));
+  pair('riconciliazione',probe=>riconciliaLiquiditaTest(from,to,probe));
+  pair('spese_entrate',probe=>datiEconomiciTest(from,to,probe));
   const ok=results.every(r=>r.esito==='ok');
   console.log(JSON.stringify({diagnostica:'collaudo-dev',fase:'fine',ms:Date.now()-start,esito:ok?'ok':'verificare',moduli:results.length}));
   return {test:true,ok,results};
