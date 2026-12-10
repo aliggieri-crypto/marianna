@@ -367,14 +367,26 @@ const SALDI_TEST = Object.freeze({
   centsLimit: 100000000
 });
 
-function elencoPersoneSaldoTest() {
+/** Contesto di sola lettura locale alla richiesta; conserva gli indici fisici. */
+function lettureCompensiTest_(sheet){
+  const book=sheet.getParent(),cache=new Map();
+  function read(sh,cols){
+    const key=sh.getName()+'|'+cols;
+    if(!cache.has(key)){
+      const last=sh.getLastRow();
+      cache.set(key,last>1?sh.getRange(2,1,last-1,cols).getValues():[]);
+    }
+    return cache.get(key);
+  }
+  return {sheet,book,read};
+}
+function elencoPersoneSaldoTest(letture) {
   checkAdmin_();
-  const book = getPrestazioniSheet_().getParent();
+  const dati=letture||lettureCompensiTest_(getPrestazioniSheet_());
+  const book=dati.book;
   const sh = book.getSheetByName(SALDI_TEST.persone);
   if (!sh) throw new Error('Scheda Persone mancante.');
-  const last = sh.getLastRow();
-  if (last < 2) return [];
-  return sh.getRange(2, 1, last - 1, 5).getValues()
+  return dati.read(sh,8)
     .filter(function(row) { return String(row[0]).trim(); })
     .map(function(row) {
       return {
@@ -402,7 +414,7 @@ function riepilogoSaldoTest(personId, from, to) {
  */
 
 
-function calcolaSaldoTest_(personId, from, to, expectedIds) {
+function calcolaSaldoTest_(personId, from, to, expectedIds, letture) {
   checkAdmin_();
   const person = String(personId || '').trim().toLowerCase();
   const periodStart = String(from || '').trim();
@@ -410,15 +422,15 @@ function calcolaSaldoTest_(personId, from, to, expectedIds) {
   if (!validDateSaldoTest_(periodStart) || !validDateSaldoTest_(periodEnd) ||
       periodStart > periodEnd) throw new Error('Seleziona un periodo valido.');
 
-  const sheet = getPrestazioniSheet_();
-  const book = sheet.getParent();
+  const dati=letture||lettureCompensiTest_(getPrestazioniSheet_());
+  const sheet=dati.sheet;
+  const book=dati.book;
   const people = book.getSheetByName(SALDI_TEST.persone);
   const payment = book.getSheetByName(SALDI_TEST.pagamenti);
   const detail = book.getSheetByName(SALDI_TEST.dettagli);
   if (!people || !payment || !detail) throw new Error('Schede contabili non disponibili.');
 
-  const peopleData = people.getLastRow() < 2 ? [] :
-    people.getRange(2, 1, people.getLastRow() - 1, 8).getValues();
+  const peopleData=dati.read(people,8);
   const personRows = peopleData.filter(function(r) {
     return String(r[0] || '').trim().toLowerCase() === person;
   });
@@ -428,10 +440,8 @@ function calcolaSaldoTest_(personId, from, to, expectedIds) {
 
   // Tariffe di Sara e Sonia confermate nel foglio Persone dall'amministratore.
   const rateConfirmed = rate !== null && rate > 0;
-  const last = sheet.getLastRow();
-  const raw = last > 1 ? sheet.getRange(2, 1, last - 1, 22).getValues() : [];
-  const allPaidDetails = detail.getLastRow() > 1
-    ? detail.getRange(2, 1, detail.getLastRow() - 1, 4).getValues() : [];
+  const raw=dati.read(sheet,22);
+  const allPaidDetails=dati.read(detail,4);
   const referenced = new Set(allPaidDetails.map(function(r) { return String(r[1] || '').trim(); }));
   const items = [], blocked = [];
   raw.forEach(function(row, idx) {
@@ -1039,16 +1049,17 @@ function registraSaldoLiquidita_(name,event,id,date,amount,note){
 function quadroEconomicoTest(from,to){
   checkAdmin_();
   verificaPeriodoEconomico_(from,to);
-  const book=getPrestazioniSheet_().getParent();
+  const lettureCompensi=lettureCompensiTest_(getPrestazioniSheet_());
+  const book=lettureCompensi.book;
   const dati=lettureRiepilogoTest_(book);
   const pensioni=elencoPensioniTest(from,to);
   // Riusiamo le stesse regole del riepilogo pagamenti: solo prestazioni
   // approvate, non saldate e con importi calcolabili. Le voci bloccate
   // restano separate: non vanno conteggiate come zero da pagare.
-  const persons=elencoPersoneSaldoTest();
+  const persons=elencoPersoneSaldoTest(lettureCompensi);
   const outstanding={totalCents:0,itemCount:0,blockedCount:0,people:[]};
   persons.forEach(function(person){
-    const summary=calcolaSaldoTest_(person.id,from,to,null);
+    const summary=calcolaSaldoTest_(person.id,from,to,null,lettureCompensi);
     outstanding.totalCents+=summary.totalCents;
     outstanding.itemCount+=summary.items.length;
     outstanding.blockedCount+=summary.blocked.length;
