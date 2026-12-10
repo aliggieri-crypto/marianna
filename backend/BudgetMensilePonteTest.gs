@@ -16,7 +16,7 @@ function budgetLetturaMultiplaTest_(book){
   const ranges=Object.keys(specs).map(name=>"'"+name+"'!A1:"+String.fromCharCode(64+specs[name]));
   const result=Sheets.Spreadsheets.get(book.getId(),{
     ranges:ranges,
-    fields:'properties(timeZone),sheets(properties(title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue,effectiveFormat(numberFormat(type)))))'
+    fields:'properties(timeZone),sheets(properties(title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue,effectiveFormat(numberFormat(type))))))'
   });
   // Un fuso diverso richiede il vecchio percorso con oggetti Date di Apps Script.
   if(!result.properties||result.properties.timeZone!=='Europe/Rome')return null;
