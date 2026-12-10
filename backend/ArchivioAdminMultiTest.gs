@@ -368,6 +368,77 @@ const SALDI_TEST = Object.freeze({
 });
 
 /** Contesto di sola lettura locale alla richiesta; conserva gli indici fisici. */
+function budgetTraceLogTest_(trace,phase,ms,status){
+  console.log(JSON.stringify({diagnostica:'budget-dev-e2e',trace:trace,fase:phase,ms:ms,esito:status}));
+}
+function budgetTraceMeasureTest_(trace,phase,fn){
+  const start=Date.now();let status='ok';
+  budgetTraceLogTest_(trace,phase,0,'inizio');
+  try{return fn();}catch(e){status=/DEADLINE_EXCEEDED/i.test(String(e&&e.message||e))?'deadline':'errore';throw e;}
+  finally{budgetTraceLogTest_(trace,phase,Date.now()-start,status);}
+}
+function budgetAdminCompletoTest_(from,to,trace){
+  if(typeof trace!=='string'||!/^b-[a-z0-9-]{8,64}$/.test(trace))throw Error('Identificativo diagnostico non valido.');
+  return budgetTraceMeasureTest_(trace,'ponte_totale',()=>{
+  from=String(from||'');to=String(to||'');
+  if(!validDateSaldoTest_(from)||!validDateSaldoTest_(to)||from>to)
+    throw new Error('Seleziona un periodo valido.');
+  const count=(+to.slice(0,4)- +from.slice(0,4))*12+
+    (+to.slice(5,7)- +from.slice(5,7))+1;
+  if(count>36)throw new Error('Seleziona al massimo 36 mesi.');
+
+  const budget=budgetTraceMeasureTest_(trace,'ponte_budget',()=>budgetMensilePonteTest_({from:from,to:to}));
+  if(!budget||budget.test!==true||budget.from!==from||budget.to!==to||
+    !validDateSaldoTest_(budget.asOf)||!Array.isArray(budget.months)||
+    budget.months.length!==count||budget.months.some(function(m){return m.budgetBasis!=='planned';}))
+    throw new Error('Motore del budget non aggiornato o risposta non valida.');
+
+  return budgetTraceMeasureTest_(trace,'ponte_compensi',()=>{
+  const letture=lettureCompensiTest_(getPrestazioniSheet_());
+  // Riuso delle regole della sezione Pagamenti: solo approvati, non saldati.
+  // Il riepilogo è lo stato attuale del debito, non uno snapshot storico.
+  const dueByMonth=Object.create(null);
+  const overall={totalCents:0,itemCount:0,blockedCount:0,people:[]};
+  const today=budget.asOf;
+  function bucket(key){
+    if(!dueByMonth[key])dueByMonth[key]={totalCents:0,itemCount:0,blockedCount:0,people:[]};
+    return dueByMonth[key];
+  }
+  elencoPersoneSaldoTest(letture).forEach(function(person){
+    const summary=calcolaSaldoTest_(person.id,'2020-01-01',today,null,letture);
+    const perMonth=Object.create(null);
+    function personMonth(key){
+      if(!perMonth[key])perMonth[key]={name:summary.person,cents:0,items:0,blocked:0};
+      return perMonth[key];
+    }
+    summary.items.forEach(function(item){
+      const key=item.date.slice(0,7),p=personMonth(key),b=bucket(key);
+      p.cents+=item.cents;p.items++;b.totalCents+=item.cents;b.itemCount++;
+    });
+    summary.blocked.forEach(function(item){
+      const key=item.date.slice(0,7);personMonth(key).blocked++;bucket(key).blockedCount++;
+    });
+    Object.keys(perMonth).forEach(function(key){bucket(key).people.push(perMonth[key]);});
+    overall.totalCents+=summary.totalCents;
+    overall.itemCount+=summary.items.length;overall.blockedCount+=summary.blocked.length;
+    if(summary.items.length||summary.blocked.length)overall.people.push({
+      name:summary.person,cents:summary.totalCents,items:summary.items.length,blocked:summary.blocked.length
+    });
+  });
+  const current=today.slice(0,7);
+  budget.months.forEach(function(m){
+    m.outstanding=dueByMonth[m.month]||{totalCents:0,itemCount:0,blockedCount:0,people:[]};
+    // Nel mese in corso ipotizziamo il pagamento di tutti i debiti maturati, anche dei mesi precedenti.
+    const due=m.month===current?overall:m.outstanding;
+    m.projectedNetCents=m.budgetBaseCents===null?null:m.budgetBaseCents-m.outgoingCents-due.totalCents;
+    m.projectionBlockedCount=due.blockedCount;
+  });
+  budget.outstandingAll=overall;
+  return budget;
+  });
+  });
+}
+
 function lettureCompensiTest_(sheet){
   const book=sheet.getParent(),cache=new Map();
   function read(sh,cols){
@@ -1397,6 +1468,7 @@ case 'verificaAdminTest': if(args.length!==0)throw Error('Parametri non validi.'
 case 'datiEconomiciTest': if(args.length!==2)throw Error('Parametri non validi.');return datiEconomiciTest(...args);
 case 'registraEntrataTest': if(args.length!==8)throw Error('Parametri non validi.');return registraEntrataTest(...args);
 case 'registraSaldoPosteTest': if(args.length!==4)throw Error('Parametri non validi.');return registraSaldoPosteTest(...args);
+case 'budgetAdminCompletoTest': if(args.length!==3)throw Error('Parametri non validi.');return budgetAdminCompletoTest_(...args);
 case 'elencoPersoneSaldoTest': if(args.length!==0)throw Error('Parametri non validi.');return elencoPersoneSaldoTest(...args);
 case 'riepilogoSaldoTest': if(args.length!==3)throw Error('Parametri non validi.');return riepilogoSaldoTest(...args);
 case 'elencoPensioniTest': if(args.length!==2)throw Error('Parametri non validi.');return elencoPensioniTest(...args);
