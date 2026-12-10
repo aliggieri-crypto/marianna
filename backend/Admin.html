@@ -1033,13 +1033,35 @@ function ecoShow(result){
  }
  $('#ecoStato').textContent='Riepilogo aggiornato.';
 }
+// DEV: priorità alle letture economiche; nessuna cache dei risultati.
+// Non accorpa richieste contabili e non interviene sulle scritture.
+function letturaEconomicaAttivaAdmin_(){return (letturaEconomicaAdmin_.pending||0)>0;}
+function letturaEconomicaAdmin_(method,args,success,failure){
+ letturaEconomicaAdmin_.pending=(letturaEconomicaAdmin_.pending||0)+1;
+ let finished=false;
+ function finish(fn,value){
+  if(finished)return;
+  finished=true;
+  letturaEconomicaAdmin_.pending=Math.max(0,letturaEconomicaAdmin_.pending-1);
+  fn(value);
+ }
+ try{
+  const service=google.script.run.withSuccessHandler(v=>finish(success,v)).withFailureHandler(e=>finish(failure,e));
+  if(typeof service[method]!=='function')throw Error('Funzione non disponibile nel deployment.');
+  service[method](...args);
+ }catch(e){if(finished)throw e;finish(failure,e);}
+}
+// Un solo tentativo automatico per minuto, anche con focus e visibility
+// ravvicinati. Gli aggiornamenti manuali non sono soggetti al limite.
+function notifAutoConsentitaAdmin_(now,last,visible,dialogOpen,busy,economicBusy){
+ return visible&&!dialogOpen&&!busy&&!economicBusy&&(last===null||now-last>=60000);
+}
+
 function ecoLoad(){
  const dal=$('#ecoDal').value,al=$('#ecoAl').value;
  if(!dal||!al||dal>al){$('#ecoStato').textContent='Indica un periodo valido.';return;}
  $('#ecoStato').textContent='Caricamento…';
- google.script.run.withSuccessHandler(ecoShow)
- .withFailureHandler(function(e){$('#ecoStato').textContent='Errore: '+(e.message||e);})
- .datiEconomiciTest(dal,al);
+ letturaEconomicaAdmin_('datiEconomiciTest',[dal,al],ecoShow,function(e){$('#ecoStato').textContent='Errore: '+(e.message||e);});
 }
 async function ecoSave(){
  if(ecoSaving)return;
@@ -1361,9 +1383,9 @@ function quadroLoad(){
  const from=$('#quadroDal').value,to=$('#quadroAl').value;
  if(!from||!to||from>to){$('#quadroStato').textContent='Periodo non valido.';return;}
  $('#quadroStato').textContent='Elaborazione del quadro economico…';
- google.script.run.withSuccessHandler(quadroRender).withFailureHandler(function(e){
+ letturaEconomicaAdmin_('quadroEconomicoTest',[from,to],quadroRender,function(e){
   $('#quadroStato').textContent='Errore: '+(e.message||e);
- }).quadroEconomicoTest(from,to);
+ });
 }
 $('#quadroAggiorna').addEventListener('click',quadroLoad);
 
@@ -1575,11 +1597,11 @@ function movLoad(){
  movInvalidate();
  if(!from||!to||from>to){$('#movStatus').textContent='Indica un periodo valido.';return;}
  const seq=movSeq;$('#movStatus').textContent='Caricamento…';
- google.script.run.withSuccessHandler(d=>{
+ letturaEconomicaAdmin_('movimentiContoTest',[account,from,to],d=>{
   if(seq!==movSeq)return;
   if(!d||d.test!==true||d.account!==account||d.from!==from||d.to!==to||!Array.isArray(d.entries)||d.entries.some(e=>!e||e.account!==account||typeof e.key!=='string'||typeof e.fingerprint!=='string'||typeof e.verified!=='boolean'||!Number.isSafeInteger(e.cents)||!e.cents||typeof e.description!=='string'||e.date<from||e.date>to)||new Set(d.entries.map(e=>e.key)).size!==d.entries.length||d.entries.reduce((n,e)=>n+e.cents,0)!==d.totalCents){$('#movStatus').textContent='Risposta non valida.';return;}
   movState=d;$('#movStatus').textContent='Movimenti aggiornati.';movRender();
- }).withFailureHandler(e=>{if(seq===movSeq)$('#movStatus').textContent='Impossibile leggere i movimenti: '+(e.message||e);}).movimentiContoTest(account,from,to);
+ },e=>{if(seq===movSeq)$('#movStatus').textContent='Impossibile leggere i movimenti: '+(e.message||e);});
 }
 function movMark(d,e,checked){
  if(movBusy||d!==movState)return;
@@ -1706,9 +1728,9 @@ function liqLoad(){
  const start=$('#liqDal').value,end=$('#liqAl').value;
  if(!start||!end||start>end){$('#liqStato').textContent='Seleziona un periodo valido.';return;}
  $('#liqStato').textContent='Caricamento…';
- google.script.run.withSuccessHandler(liqRender).withFailureHandler(function(e){
+ letturaEconomicaAdmin_('datiLiquiditaTest',[start,end],liqRender,function(e){
   $('#liqStato').textContent='Errore: '+(e.message||e);
- }).datiLiquiditaTest(start,end);
+ });
 }
 async function liqSave(){
  if(liqSaving)return;
@@ -1836,19 +1858,14 @@ function budgetAdminLoad(){
   status.textContent='Errore del servizio budget: '+String(e&&e.message?e.message:e||'risposta non disponibile')+' · Riferimento: '+trace;
  }
  try{
-  const service=google.script.run.withSuccessHandler(function(data){
+  letturaEconomicaAdmin_('leggiBudgetAdminTest',[from,to,trace],function(data){
    if(!finish())return;
    traceEvent('browser_risposta');
    try{budgetAdminRender(data);traceEvent('browser_visualizzato');status.textContent+=' · Riferimento: '+trace;}catch(e){
     output.replaceChildren();
     status.textContent='Errore di visualizzazione del budget: '+String(e.message||e);
    }
-  }).withFailureHandler(failure);
-  if(typeof service.leggiBudgetAdminTest!=='function'){
-   failure(new Error('Funzione budget non disponibile nel deployment. Verificare che PonteAdminClientTest.gs sia salvato e incluso nella versione pubblicata.'));
-   return;
-  }
-  service.leggiBudgetAdminTest(from,to,trace);
+  },failure);
  }catch(e){failure(e);}
 }
 $('#budgetAdminAggiorna').addEventListener('click',budgetAdminLoad);
@@ -1906,9 +1923,9 @@ function ricLoad(){
  const start=$('#liqDal').value,end=$('#liqAl').value;
  if(!start||!end||start>end){$('#ricStato').textContent='Imposta un periodo valido.';return;}
  $('#ricStato').textContent='Controllo in corso…';
- google.script.run.withSuccessHandler(ricRender).withFailureHandler(function(e){
+ letturaEconomicaAdmin_('riconciliaLiquiditaTest',[start,end],ricRender,function(e){
   $('#ricStato').textContent='Errore: '+(e.message||e);
- }).riconciliaLiquiditaTest(start,end);
+ });
 }
 $('#ricCalcola').addEventListener('click',ricLoad);
 
@@ -2446,10 +2463,10 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
 
 (function(){
  const el=id=>document.getElementById(id),bell=el('notifBell'),dialog=el('notifDialog'),status=el('notifStatus'),entries=el('notifEntries');
- let busy=false,version=0,dirty=false;
+ let busy=false,version=0,dirty=false,lastListAttempt=null;
  const ready=()=>(true);
  const send=(kind,id,all,success,failure,prefs)=>{const s=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(kind==='list')s.notificheAdminTest();else if(kind==='mark')s.leggiNotificaAdminTest(id,all);else s.preferenzeNotificheAdminTest(prefs);};
- function clear(){version++;busy=false;bell.hidden=true;el('notifCount').hidden=true;entries.replaceChildren();if(dialog.open)dialog.close();}
+ function clear(){version++;busy=false;lastListAttempt=null;bell.hidden=true;el('notifCount').hidden=true;entries.replaceChildren();if(dialog.open)dialog.close();}
  function render(r){
   if(!r||r.test!==true||!Array.isArray(r.entries)||!Number.isSafeInteger(r.unread))throw Error('Risposta notifiche non valida.');
   const count=el('notifCount');count.textContent=r.unread>99?'99+':String(r.unread);count.hidden=r.unread===0;bell.hidden=false;bell.setAttribute('aria-label','Notifiche, '+r.unread+' non lette');
@@ -2464,6 +2481,7 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
  }
  function request(kind='list',id='',all=false,done){
   if(!ready()){clear();return;}if(busy)return;busy=true;const v=++version;
+  if(kind==='list')lastListAttempt=Date.now();
   if(dialog.open)status.textContent=kind==='mark'?'Salvataggio…':'Aggiornamento…';
   send(kind,id,all,r=>{if(v!==version||!ready())return;busy=false;try{render(r);if(done)done();}catch(e){status.textContent='Notifiche non disponibili.';}},()=>{if(v!==version)return;busy=false;if(!ready()){clear();return;}bell.hidden=false;status.textContent='Notifiche non disponibili. Riprova.';});
  }
@@ -2482,9 +2500,15 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
   send('prefs','',false,r=>{busy=false;el('notifSavePrefs').disabled=false;if(r&&r.test===true&&r.prefs){dirty=false;fillPrefs(r.prefs);el('notifPrefStatus').textContent='Preferenze salvate.';}else el('notifPrefStatus').textContent='Salvataggio non confermato.';},()=>{busy=false;el('notifSavePrefs').disabled=false;el('notifPrefStatus').textContent='Salvataggio non confermato.';},prefs);
  });
 
- function tick(){if(!ready()){if(!bell.hidden)clear();return;}bell.hidden=false;if(!document.hidden&&!dialog.open)request();}
- window.addEventListener('focus',()=>{if(ready()&&!busy&&!dialog.open)request();});document.addEventListener('visibilitychange',tick);
- setInterval(tick,60000);setTimeout(tick,500);
+ function tick(){
+  if(!ready()){if(!bell.hidden)clear();return;}
+  bell.hidden=false;
+  if(notifAutoConsentitaAdmin_(Date.now(),lastListAttempt,!document.hidden,dialog.open,busy,letturaEconomicaAttivaAdmin_()))request();
+ }
+ window.addEventListener('focus',tick);document.addEventListener('visibilitychange',tick);
+ // Verifica locale leggera ogni 5 s; invio al massimo una volta al minuto.
+ // Quando una lettura economica termina, il polling riparte al prossimo tick.
+ setInterval(tick,5000);setTimeout(tick,500);
  window.notifichePortalRefresh=()=>{if(ready())request();};window.notifichePortalClear=clear;
 })();
 
