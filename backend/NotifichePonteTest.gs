@@ -40,8 +40,8 @@ function notifValidatePrefsTest_(p){
  if(!p||Object.keys(p).sort().join(',')!=='actors,categories,mode'||!['immediate','daily','off'].includes(p.mode)||!Array.isArray(p.actors)||!Array.isArray(p.categories)||p.actors.some(x=>!NOTIF_TEST.actors.includes(x))||p.categories.some(x=>!NOTIF_TEST.categories.includes(x)))throw Error('Preferenze non valide.');
  return {mode:p.mode,actors:[...new Set(p.actors)],categories:[...new Set(p.categories)]};
 }
-function notifPrefsTest_(book,who){
- const key=notifRecipientTest_('admin',who),rows=notifRowsTest_(book,NOTIF_TEST.prefs,3).filter(r=>r[0]===key);
+function notifPrefsTest_(book,who,letture){
+ const key=notifRecipientTest_('admin',who),rows=(letture||notifRowsTest_(book,NOTIF_TEST.prefs,3)).filter(r=>r[0]===key);
  return rows.length?notifValidatePrefsTest_(JSON.parse(String(rows[rows.length-1][1]))):notifDefaultPrefsTest_();
 }
 function notifSavePrefsTest_(book,who,p){
@@ -76,20 +76,31 @@ function inviaNotificheProgrammateTest(){
   const log=book.getSheetByName(NOTIF_TEST.mail),rows=notifRowsTest_(book,NOTIF_TEST.mail,4),handled=new Set(rows.map(r=>String(r[0])+'|'+String(r[1]))),events=notifEventsTest_(book).slice().reverse();
   const now=new Date(),day=Utilities.formatDate(now,'Europe/Rome','yyyy-MM-dd'),hour=Number(Utilities.formatDate(now,'Europe/Rome','HH'));
   let quota=MailApp.getRemainingDailyQuota(),maxMessages=25;
+  const prefsRows=notifRowsTest_(book,NOTIF_TEST.prefs,3),pending=[];
+  const firstRow=log.getLastRow()+1;
   function claim(who,es){
    if(!es.length||quota<=0||maxMessages<=0)return;
-   const start=log.getLastRow()+1;log.getRange(start,1,es.length,4).setValues(es.map(e=>[who,e.key,'IN_CORSO',now]));SpreadsheetApp.flush();
+   const start=firstRow+pending.length;
+   es.forEach(e=>pending.push([who,e.key,'IN_CORSO',now]));
    batches.push({who,events:es,rows:es.map((_,i)=>start+i)});quota--;maxMessages--;
   }
   recipients.forEach(who=>{
-   const prefs=notifPrefsTest_(book,who),unseen=events.filter(e=>e.actor!==who&&!handled.has(who+'|'+e.key));
+   const prefs=notifPrefsTest_(book,who,prefsRows),unseen=events.filter(e=>e.actor!==who&&!handled.has(who+'|'+e.key));
    const skip=unseen.filter(e=>!notifMailAllowedTest_(e,prefs,who));
-   if(skip.length)log.getRange(log.getLastRow()+1,1,skip.length,4).setValues(skip.map(e=>[who,e.key,'ESCLUSA',now]));
+   skip.forEach(e=>pending.push([who,e.key,'ESCLUSA',now]));
    const selected=unseen.filter(e=>notifMailAllowedTest_(e,prefs,who));
    if(prefs.mode==='daily'){
     if(hour>=19&&!rows.some(r=>r[0]===who&&r[2]!=='ESCLUSA'&&notifTimeTest_(r[3])&&Utilities.formatDate(new Date(notifTimeTest_(r[3])),'Europe/Rome','yyyy-MM-dd')===day))claim(who,selected.slice(0,200));
    }else if(prefs.mode==='immediate')selected.forEach(e=>claim(who,[e]));
   });
+  // Riserva tutti gli invii sotto lo stesso lock, prima di ogni email.
+  // Se scrittura o flush falliscono, nessuna email viene inviata da questa esecuzione.
+  if(pending.length){
+   const last=firstRow+pending.length-1,capacity=log.getMaxRows();
+   if(last>capacity)log.insertRowsAfter(capacity,last-capacity);
+   log.getRange(firstRow,1,pending.length,4).setValues(pending);
+   SpreadsheetApp.flush();
+  }
  }finally{lock.releaseLock();}
  // Un evento è riservato prima dell'invio. Un errore ambiguo non genera ritentativi automatici.
  batches.forEach(b=>{
@@ -100,7 +111,8 @@ function inviaNotificheProgrammateTest(){
    MailApp.sendEmail({to:b.who,subject,body,name:'Gestionale Marianna TEST'});
   }catch(e){state='DA_VERIFICARE';console.error('Invio notifica non confermato. Controllare Registro invii notifiche.');}
   try{
-   const log=book.getSheetByName(NOTIF_TEST.mail);b.rows.forEach(i=>log.getRange(i,3,1,2).setValues([[state,new Date()]]));
+   const log=book.getSheetByName(NOTIF_TEST.mail),at=new Date();
+   log.getRange(b.rows[0],3,b.rows.length,2).setValues(b.rows.map(()=>[state,at]));
   }catch(e){console.error('Esito notifica non registrato: controllare il registro.');}
  });
 }
