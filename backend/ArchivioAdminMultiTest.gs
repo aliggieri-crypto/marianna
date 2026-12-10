@@ -2,7 +2,7 @@
  * Le funzioni applicative sono racchiuse nella richiesta: nessuna funzione pubblica aggiuntiva.
  * Identità presa dal messaggio firmato, mai da un parametro del browser.
  */
-function eseguiArchivioAdminMultiTest_(payload,identity){
+function eseguiArchivioAdminMultiTest_(payload,identity,localDiagnostic){
  if(!adminEmailConsentitaMulti_(PropertiesService.getScriptProperties(),identity))throw Error('Accesso non autorizzato.');
  if(!payload||Object.keys(payload).sort().join(',')!=='args,operation'||typeof payload.operation!=='string'||!Array.isArray(payload.args)||payload.args.some(x=>x===null||!['string','number','boolean'].includes(typeof x)||(typeof x==='number'&&!Number.isFinite(x))))throw Error('Parametri non validi.');
  const args=payload.args;
@@ -931,14 +931,15 @@ function letturaMultiplaEconomiaTest_(book){
   return out;
 }
 
-function lettureRiepilogoTest_(book,useBatch){
+function lettureRiepilogoTest_(book,useBatch,probe){
   const rows=new Map();
   let external;
-  if(useBatch&&PropertiesService.getScriptProperties().getProperty('ECON_BATCH_TEST')!=='false'){
+  if(probe)probe.used='legacy';
+  if(probe?probe.mode==='batch':useBatch&&PropertiesService.getScriptProperties().getProperty('ECON_BATCH_TEST')!=='false'){
     const start=Date.now();let status='ok';
     try{
       const data=letturaMultiplaEconomiaTest_(book);
-      if(data)data.forEach((v,k)=>rows.set(k,v));else status='legacy';
+      if(data){data.forEach((v,k)=>rows.set(k,v));if(probe)probe.used='batch';}else status='legacy';
     }catch(e){status=/DEADLINE_EXCEEDED/i.test(String(e&&e.message||e))?'deadline':'errore';throw e;}
     finally{console.log(JSON.stringify({diagnostica:'economia-dev',fase:'lettura_multischeda',ms:Date.now()-start,esito:status}));}
   }
@@ -1020,10 +1021,10 @@ function saldiCalcolatiTest_(book,to,letture){
     note:'Stima dai movimenti registrati, non saldo bancario. Rilevazioni retrodatate a fine giornata; per quelle in giornata, i movimenti successivamente registrati nello stesso giorno sono inclusi. Controlla eventuali operazioni già comprese o non registrate.'};
 }
 
-function datiLiquiditaTest(from,to){
+function datiLiquiditaTest(from,to,probe){
   checkAdmin_();verificaPeriodoEconomico_(from,to);
   const book=ensureLiquiditaTest_();
-  const dati=lettureRiepilogoTest_(book,true);
+  const dati=lettureRiepilogoTest_(book,true,probe);
   const transfers=dati.read(LIQ_TEST.transfer,7).map(function(r){
     return {id:String(r[0]),date:isoDate_(r[1]),from:String(r[2]),to:String(r[3]),
       cents:centesimiLettura_(r[4]),note:String(r[6]||''),actor:auditRecordTest_(r[5],'')};
@@ -1181,12 +1182,12 @@ function registraSaldoLiquidita_(name,event,id,date,amount,note){
  * Progetto Apps Script amministrativo riservato. Non esporre al servizio pubblico.
  * Distinzione fondamentale: previsioni, flussi registrati e saldo effettivo Poste.
  */
-function quadroEconomicoTest(from,to){
+function quadroEconomicoTest(from,to,probe){
   checkAdmin_();
   verificaPeriodoEconomico_(from,to);
   const lettureCompensi=lettureCompensiTest_(getPrestazioniSheet_());
   const book=lettureCompensi.book;
-  const dati=lettureRiepilogoTest_(book,true);
+  const dati=lettureRiepilogoTest_(book,true,probe);
   const pensioni=elencoPensioniTest(from,to);
   // Riusiamo le stesse regole del riepilogo pagamenti: solo prestazioni
   // approvate, non saldate e con importi calcolabili. Le voci bloccate
@@ -1520,7 +1521,63 @@ function verificaMovimentoContoTest(conto,day,key,fingerprint,checked){
 
 function registraMovimentoEsternoTest(id,date,direction,account,person,channel,reason,amount,notes){return scriviMovimentoEsternoPonteTest_(id,date,direction,account,person,channel,reason,amount,notes,checkAdmin_(),'amministratore');}
 
- switch(payload.operation){
+ /** Manuale DEV: confronta i risultati interi in memoria; nei log solo tempi ed esiti.
+ * Nessun cambio di proprietà, nessuna scrittura, nessun invio di notifiche.
+ * Non avvia ulteriori prove dopo 90 s; non può annullare una chiamata già partita.
+ */
+function eseguiCollaudoPrestazioniLocaleTest_(){
+  const start=Date.now();
+  const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
+  const from=today.slice(0,7)+'-01';
+  const to=new Date(Date.UTC(+today.slice(0,4),+today.slice(5,7),0)).toISOString().slice(0,10);
+  const trace='b-'+Utilities.getUuid().toLowerCase();
+  const results=[];
+  function log(row){results.push(row);console.log(JSON.stringify(Object.assign({diagnostica:'collaudo-dev'},row)));}
+  function measure(module,mode,fn){
+    const t=Date.now(),probe={mode:mode,used:null};
+    console.log(JSON.stringify({diagnostica:'collaudo-dev',modulo:module,modo:mode,esito:'inizio'}));
+    try{
+      const data=fn(probe);
+      if(!data||data.test!==true)throw Error('Risposta non valida.');
+      return {data,ms:Date.now()-t,used:probe.used,ok:true};
+    }catch(e){return {ok:false,ms:Date.now()-t,used:probe.used,reason:/DEADLINE_EXCEEDED/i.test(String(e&&e.message||e))?'deadline':'errore'};}
+  }
+  function pair(module,fn){
+    if(Date.now()-start>90000){log({modulo:module,esito:'non_eseguito_limite'});return;}
+    const legacy=measure(module,'legacy',fn);
+    if(!legacy.ok){log({modulo:module,modo:'legacy',ms:legacy.ms,esito:legacy.reason});return;}
+    if(Date.now()-start>90000){log({modulo:module,msLegacy:legacy.ms,esito:'non_eseguito_limite'});return;}
+    const batch=measure(module,'batch',fn);
+    if(!batch.ok){log({modulo:module,msLegacy:legacy.ms,msBatch:batch.ms,esito:batch.reason});return;}
+    const same=JSON.stringify(legacy.data)===JSON.stringify(batch.data);
+    log({modulo:module,msLegacy:legacy.ms,msBatch:batch.ms,modoEffettivo:batch.used,risultatiIdentici:same,esito:!same?'differenza':batch.used==='batch'?'ok':'fallback_legacy'});
+  }
+  function single(module,fn){
+    if(Date.now()-start>90000){log({modulo:module,esito:'non_eseguito_limite'});return;}
+    const m=measure(module,'attuale',fn);
+    log({modulo:module,ms:m.ms,esito:m.ok?'ok':m.reason});
+  }
+  pair('disponibilita',probe=>datiLiquiditaTest(from,to,probe));
+  pair('quadro',probe=>quadroEconomicoTest(from,to,probe));
+  single('budget_completo',()=>budgetAdminCompletoTest_(from,to,trace));
+  single('movimenti_postepay',()=>movimentiContoTest('Postepay',from,to));
+  single('riconciliazione',()=>riconciliaLiquiditaTest(from,to));
+  single('spese_entrate',()=>datiEconomiciTest(from,to));
+  const ok=results.every(r=>r.esito==='ok');
+  console.log(JSON.stringify({diagnostica:'collaudo-dev',fase:'fine',ms:Date.now()-start,esito:ok?'ok':'verificare',moduli:results.length}));
+  return {test:true,ok,results};
+}
+
+// Ramo locale non raggiungibile da doPost, che passa soltanto payload e identity.
+if(localDiagnostic===true){
+  const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
+  const owner=String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
+  if(!active||active!==owner||active!==identity||payload.operation!=='collaudoLocale' || args.length!==0)
+    throw Error('Diagnostica riservata al proprietario.');
+  archivioPonte_(); // Protezione archivio TEST.
+  return eseguiCollaudoPrestazioniLocaleTest_();
+}
+switch(payload.operation){
  case 'correzioniLeggiTest': if(args.length!==2)throw Error('Parametri non validi.');return correzioniLeggiTest_(identity,...args);
  case 'correzioniSalvaTest': if(args.length!==7)throw Error('Parametri non validi.');return correzioniSalvaTest_(identity,...args);
  case 'correzioniStoricoTest': if(args.length!==2)throw Error('Parametri non validi.');return correzioniStoricoTest_(identity,...args);
@@ -1655,4 +1712,10 @@ function registraSpostamentoMariannaPonteTest_(p,email){
  if(p.kind==='bonifico')return scriviMovimentoEsternoPonteTest_(p.id,p.date,'Uscita','Postepay',p.person,'Bonifico',p.reason,p.amount,p.notes,email,'marianna');
  if(!Object.prototype.hasOwnProperty.call(map,p.kind))throw Error('Operazione non valida.');
  return scriviTrasferimentoPonteTest_(p.id,p.date,...map[p.kind],p.amount,p.notes,email,'marianna');
+}
+
+/** Eseguire esclusivamente dall'editor del ponte TEST con l'account proprietario. */
+function diagnosticaPrestazioniCompletaTest(){
+  const identity=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
+  return eseguiArchivioAdminMultiTest_({operation:'collaudoLocale',args:[]},identity,true);
 }
