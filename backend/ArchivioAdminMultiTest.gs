@@ -395,7 +395,7 @@ function budgetAdminCompletoTest_(from,to,trace){
     throw new Error('Motore del budget non aggiornato o risposta non valida.');
 
   return budgetTraceMeasureTest_(trace,'ponte_compensi',()=>{
-  const letture=lettureCompensiTest_(getPrestazioniSheet_());
+  const letture=lettureCompensiTest_(getPrestazioniSheet_(),true);
   // Riuso delle regole della sezione Pagamenti: solo approvati, non saldati.
   // Il riepilogo è lo stato attuale del debito, non uno snapshot storico.
   const dueByMonth=Object.create(null);
@@ -440,8 +440,77 @@ function budgetAdminCompletoTest_(from,to,trace){
   });
 }
 
-function lettureCompensiTest_(sheet){
+/** Lettura dei compensi per le sole anteprime: conserva gli indici delle righe.
+ * Le colonne data/ora sono convertite nel formato consumato da isoDate_/clock_.
+ * Nessun uso nelle conferme di pagamento; nessuna cache persistente.
+ */
+function letturaMultiplaCompensiTest_(book){
+  const specs={
+    'Persone':{cols:8,used:[0,1,3,4]},
+    'Prestazioni':{cols:22,used:[0,2,3,5,6,8,9,10,11,14,20,21]},
+    'Dettaglio saldi':{cols:4,used:[1]}
+  };
+  const names=Object.keys(specs);
+  const result=Sheets.Spreadsheets.get(book.getId(),{
+    ranges:names.map(n=>"'"+n+"'!A2:"+String.fromCharCode(64+specs[n].cols)),
+    fields:'properties(timeZone),sheets(properties(title),data(startRow,startColumn,rowData(values(effectiveValue,effectiveFormat(numberFormat(type))))))'
+  });
+  if(!result.properties||result.properties.timeZone!=='Europe/Rome')return null;
+  const out=new Map();
+  for(const sh of result.sheets||[]){
+    const name=sh.properties&&sh.properties.title;
+    if(!Object.prototype.hasOwnProperty.call(specs,name)||out.has(name))throw Error('Risposta compensi non conforme.');
+    const spec=specs[name],grids=sh.data||[];
+    if(grids.length!==1||grids[0].startRow!==1||(grids[0].startColumn||0)!==0)throw Error('Intervallo compensi non conforme.');
+    const rows=[];
+    for(const row of grids[0].rowData||[]){
+      const values=[];
+      for(let i=0;i<spec.cols;i++){
+        const cell=(row.values||[])[i]||{},v=cell.effectiveValue||{};
+        let value='';
+        if(Object.prototype.hasOwnProperty.call(v,'numberValue')){
+          const type=cell.effectiveFormat&&cell.effectiveFormat.numberFormat&&cell.effectiveFormat.numberFormat.type;
+          if(['DATE','DATE_TIME','TIME'].includes(type)){
+            if(!spec.used.includes(i)){values.push('');continue;}
+            if(name!=='Prestazioni'||![2,5,6].includes(i))return null;
+            // Orari Sheets puri: non convertire alla cieca le date del 1899.
+            // Se il formato è TIME, conserviamo il vecchio percorso.
+            if(type==='TIME')return null;
+            const dt=new Date(Date.UTC(1899,11,30)+Math.round(v.numberValue*86400000));
+            if(!Number.isFinite(dt.getTime()))return null;
+            const iso=dt.toISOString();
+            if(i===2)value=iso.slice(0,10);
+            else{
+              // Date-ora moderne solo; evita differenze per epoche storiche.
+              if(dt.getUTCFullYear()<2000||dt.getUTCFullYear()>2100)return null;
+              value=iso.slice(11,16);
+            }
+          }else value=v.numberValue;
+        }else if(Object.prototype.hasOwnProperty.call(v,'stringValue'))value=v.stringValue;
+        else if(Object.prototype.hasOwnProperty.call(v,'boolValue'))value=v.boolValue;
+        else if(v.errorValue)return null;
+        values.push(value);
+      }
+      // Non filtrare: idx + 2 è il riferimento alla riga fisica.
+      rows.push(values);
+    }
+    out.set(name+'|'+spec.cols,rows);
+  }
+  if(out.size!==names.length)throw Error('Schede compensi mancanti.');
+  return out;
+}
+
+function lettureCompensiTest_(sheet,useBatch,probe){
   const book=sheet.getParent(),cache=new Map();
+  if(probe)probe.used='legacy';
+  if(probe?probe.mode==='batch':useBatch&&PropertiesService.getScriptProperties().getProperty('COMPENSI_BATCH_TEST')!=='false'){
+    const start=Date.now();let status='ok';
+    try{
+      const data=letturaMultiplaCompensiTest_(book);
+      if(data){data.forEach((v,k)=>cache.set(k,v));if(probe)probe.used='batch';}else status='legacy';
+    }catch(e){status=/DEADLINE_EXCEEDED/i.test(String(e&&e.message||e))?'deadline':'errore';throw e;}
+    finally{console.log(JSON.stringify({diagnostica:'compensi-dev',fase:'lettura_multischeda',ms:Date.now()-start,esito:status}));}
+  }
   function read(sh,cols){
     const key=sh.getName()+'|'+cols;
     if(!cache.has(key)){
@@ -471,7 +540,7 @@ function elencoPersoneSaldoTest(letture) {
 
 function riepilogoSaldoTest(personId, from, to) {
   checkAdmin_();
-  return calcolaSaldoTest_(personId, from, to, null);
+  return calcolaSaldoTest_(personId, from, to, null,lettureCompensiTest_(getPrestazioniSheet_(),true));
 }
 
 /**
@@ -1215,7 +1284,7 @@ function registraSaldoLiquidita_(name,event,id,date,amount,note){
 function quadroEconomicoTest(from,to,probe){
   checkAdmin_();
   verificaPeriodoEconomico_(from,to);
-  const lettureCompensi=lettureCompensiTest_(getPrestazioniSheet_());
+  const lettureCompensi=lettureCompensiTest_(getPrestazioniSheet_(),true);
   const book=lettureCompensi.book;
   const dati=lettureRiepilogoTest_(book,true,probe);
   const pensioni=elencoPensioniTest(from,to);
@@ -1589,6 +1658,11 @@ function eseguiCollaudoPrestazioniLocaleTest_(){
     const m=measure(module,'attuale',fn);
     log({modulo:module,ms:m.ms,esito:m.ok?'ok':m.reason});
   }
+  pair('compensi',probe=>{
+    const letture=lettureCompensiTest_(getPrestazioniSheet_(),true,probe);
+    const people=elencoPersoneSaldoTest(letture);
+    return {test:true,people,summaries:people.map(p=>calcolaSaldoTest_(p.id,from,to,null,letture))};
+  });
   pair('disponibilita',probe=>datiLiquiditaTest(from,to,probe));
   pair('quadro',probe=>quadroEconomicoTest(from,to,probe));
   single('budget_completo',()=>budgetAdminCompletoTest_(from,to,trace));
