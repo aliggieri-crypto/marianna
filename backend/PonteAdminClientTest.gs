@@ -5,34 +5,84 @@
  * ADMIN_EMAIL. Mai pubblicare le chiavi.
  * Richiede checkAdmin_() da AdminTest.gs.
  */
-function chiamaPonteAdminTest_(action,data,trace){
-  const who=checkAdmin_();
+function chiamaPonteAdminTest_(action,data,trace,probe){
+  // Misure locali, solo per il collaudo riservato al proprietario.
+  const measure=(name,fn)=>{
+    if(!probe)return fn();
+    const start=Date.now();let ok=false;
+    try{const value=fn();ok=true;return value;}
+    finally{probe.phases.push({fase:name,ms:Date.now()-start,ok});}
+  };
+  const who=measure('identita',()=>checkAdmin_());
   if(!['adminConfermaPagamentoTest','adminAggiornaStatoTest','adminRegistraSpesaTest','adminBudgetMensileTest','adminReportPrestazioniTest','adminOpzioniRegistrazionePrestazioneTest','adminRegistraPrestazioneTest','adminImpostaForfaitTest','adminStoricoPagamentiTest','adminMonteOreTest','adminImpostaMonteOreTest','adminPressioneLeggiTest','adminPressioneSalvaTest','adminPressionePdfTest','adminOperazioneArchivioTest','adminAuditLeggiTest','adminNotificheTest'].includes(action))
     throw new Error('Operazione non consentita.');
-  const props=PropertiesService.getScriptProperties();
-  const url=String(props.getProperty('ADMIN_BRIDGE_URL')||'').trim();
-  const key=String(props.getProperty('ADMIN_BRIDGE_SECRET')||'');
+  const config=measure('configurazione',()=>{
+    const props=PropertiesService.getScriptProperties();
+    return {url:String(props.getProperty('ADMIN_BRIDGE_URL')||'').trim(),
+      key:String(props.getProperty('ADMIN_BRIDGE_SECRET')||'')};
+  });
+  const url=config.url,key=config.key;
   if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||
      key.length<64)throw new Error('Servizio pagamenti admin non configurato.');
-  const timestamp=Date.now(),nonce=Utilities.getUuid();
-  const signed=String(timestamp)+'\n'+nonce+'\n'+who+'\n'+action+'\n'+JSON.stringify(data);
-  const signature=Utilities.computeHmacSha256Signature(signed,key).map(function(x){
-    return ('0'+(x&255).toString(16)).slice(-2);
-  }).join('');
+  const signedRequest=measure('firma',()=>{
+    const timestamp=Date.now(),nonce=Utilities.getUuid();
+    const signed=String(timestamp)+'\n'+nonce+'\n'+who+'\n'+action+'\n'+JSON.stringify(data);
+    const signature=Utilities.computeHmacSha256Signature(signed,key).map(function(x){
+      return ('0'+(x&255).toString(16)).slice(-2);
+    }).join('');
+    return {timestamp,nonce,signature};
+  });
+  const {timestamp,nonce,signature}=signedRequest;
+  if(probe)probe.nonce=nonce;
   const fetchResponse=()=>UrlFetchApp.fetch(url,{
     method:'post',contentType:'application/json',muteHttpExceptions:true,
     payload:JSON.stringify({version:1,email:who,action:action,data:data,
       timestamp:timestamp,nonce:nonce,signature:signature}),followRedirects:true
   });
-  const response=trace?budgetTraceMeasureTest_(trace,'admin_urlfetch',fetchResponse):fetchResponse();
+  const response=measure('http',()=>trace?budgetTraceMeasureTest_(trace,'admin_urlfetch',fetchResponse):fetchResponse());
   if(response.getResponseCode()!==200)
     throw new Error('Servizio centrale non raggiungibile.');
   let obj;
-  try{obj=JSON.parse(response.getContentText());}
+  try{obj=measure('decodifica',()=>JSON.parse(response.getContentText()));}
   catch(e){throw new Error('Risposta servizio centrale non leggibile.');}
   if(!obj||obj.ok!==true||obj.test!==true)
     throw new Error('Operazione rifiutata dal servizio centrale. Controlla il registro prima di riprovare.');
+  if(probe){
+    const d=obj.diagnostica;
+    if(d&&d.nonce===nonce&&d.operation===data.operation&&[d.authMs,d.operationMs,d.totalMs].every(x=>Number.isSafeInteger(x)&&x>=0)&&d.authMs+d.operationMs===d.totalMs)
+      probe.ponte={authMs:d.authMs,operationMs:d.operationMs,totalMs:d.totalMs};
+  }
   return obj.data;
+}
+
+/** Collaudo in sola lettura, solo proprietario. Non restituisce dati dell'archivio. */
+function diagnosticaComunicazioneAdminTest(mode){
+  const start=Date.now();
+  checkAdminOwner_();
+  if(!['locale','archivio','budget'].includes(mode))throw Error('Prova non consentita.');
+  const probe={modo:mode,phases:[],ponte:null,ok:false};
+  probe.ownerMs=Date.now()-start;
+  try{
+    if(mode==='locale'){probe.ok=true;return probe;}
+    const operation=mode==='archivio'?'verificaAdminTest':'budgetAdminCompletoTest';
+    let args=[];
+    if(mode==='budget'){
+      const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
+      args=[today.slice(0,7)+'-01',today,'b-'+Utilities.getUuid().toLowerCase()];
+    }
+    const result=chiamaPonteAdminTest_('adminOperazioneArchivioTest',{operation,args},undefined,probe);
+    if(!result||result.test!==true||(mode==='archivio'&&result.archiveOk!==true)||
+      (mode==='budget'&&(!Array.isArray(result.months)||result.months.length!==1||!result.outstandingAll)))throw Error('Risposta non conforme.');
+    probe.ok=true;
+  }catch(e){
+    // Mai trasmettere il testo libero dell'eccezione: potrebbe contenere dati.
+    const msg=String(e&&e.message||e);
+    probe.errore=/DEADLINE_EXCEEDED/i.test(msg)?'deadline':/rifiutata/i.test(msg)?'rifiuto_ponte':'errore';
+  }finally{
+    probe.adminMs=Date.now()-start;
+    console.log(JSON.stringify({diagnostica:'comunicazione-dev',...probe}));
+  }
+  return probe;
 }
 
 /** Diagnostica locale: NON stampa URL, identità o segreti. */
