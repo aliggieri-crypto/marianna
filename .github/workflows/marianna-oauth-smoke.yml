@@ -13,6 +13,7 @@ jobs:
     steps:
       - name: Verify read-only OAuth authentication
         env:
+          GOOGLE_SCRIPT_ID_TEST: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
@@ -40,6 +41,28 @@ jobs:
                   print('Unexpected OAuth scope; test stopped.')
                   raise SystemExit(1)
               print('OAuth authentication OK; read-only scope confirmed.')
+              script_id = os.environ.get('GOOGLE_SCRIPT_ID_TEST', '').strip()
+              if not script_id:
+                  print('Test project ID missing.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe=''),
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project = json.load(res)
+              if project.get('scriptId') != script_id or project.get('title', '').strip().casefold().replace('–', '-').replace('—', '-') != 'marianna - approvazioni test':
+                  print('Test project identity mismatch; stopped.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/content',
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project_content = json.load(res)
+              files = project_content.get('files', [])
+              if not files or not any(f.get('name') == 'Admin' and f.get('type') == 'HTML' for f in files):
+                  print('Expected test content missing.')
+                  raise SystemExit(1)
+              print('TEST project identity and source read confirmed; no source logged.')
           except urllib.error.HTTPError as e:
               try:
                   code = json.load(e).get('error')
