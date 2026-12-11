@@ -641,21 +641,26 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
 'use strict';
 const $=s=>document.querySelector(s);
 
-/** DEV: conservazione esclusivamente del DOM delle due viste informative.
- * Nessun archivio browser, nessuna cache dei dati contabili, nessuna modifica
+/** DEV: conservazione esclusivamente del DOM delle viste informative.
+ * Nessun archivio browser, nessuna cache dei risultati, nessuna modifica
  * alle conferme. Ogni ritorno richiede una lettura nuova, salvo richiesta
  * identica ancora in corso. Risposte superate o precedenti a scritture scartate.
  */
 const visteEconomicheAdmin_=Object.freeze({
  quadro:{from:'quadroDal',to:'quadroAl',status:'quadroStato',output:'quadroRisultato',button:'quadroAggiorna'},
- budget:{from:'budgetAdminDal',to:'budgetAdminAl',status:'budgetAdminStato',output:'budgetAdminRisultato',button:'budgetAdminAggiorna'}
+ budget:{from:'budgetAdminDal',to:'budgetAdminAl',status:'budgetAdminStato',output:'budgetAdminRisultato',button:'budgetAdminAggiorna'},
+ liquidita:{from:'liqDal',to:'liqAl',status:'liqStato',output:'liqRisultato',button:'liqAggiorna'},
+ spese:{from:'ecoDal',to:'ecoAl',status:'ecoStato',output:'ecoRiepilogo',button:'ecoAggiorna'},
+ pensioni:{from:'penDal',to:'penAl',status:'penMessaggio',output:'penRiepilogo',button:'penCalcola',note:' Importi previsti, non accrediti verificati.'},
+ monte:{from:'monteFrom',to:'monteTo',person:'montePerson',status:'monteStatus',output:'monteResult',button:'monteRefresh'},
+ riconciliazione:{from:'liqDal',to:'liqAl',status:'ricStato',output:'ricRisultato',button:'ricCalcola',manual:true,note:' Controllo informativo, nessuna modifica ai saldi.'}
 });
-const statoVisteEconomicheAdmin_={quadro:{seq:0,key:null,at:null,pending:null},budget:{seq:0,key:null,at:null,pending:null}};
+const statoVisteEconomicheAdmin_=Object.fromEntries(Object.keys(visteEconomicheAdmin_).map(name=>[name,{seq:0,key:null,at:null,pending:null,confirmed:false}]));
 let scrittureVisteEconomicheAdmin_=0;
 function invalidaVistaEconomicaAdmin_(name,message){
  const c=visteEconomicheAdmin_[name],state=statoVisteEconomicheAdmin_[name];
  if(state.pending)clearTimeout(state.pending.timer);
- state.seq++;state.key=null;state.at=null;state.pending=null;
+ state.seq++;state.key=null;state.at=null;state.pending=null;state.confirmed=false;
  $('#'+c.output).replaceChildren();
  $('#'+c.button).disabled=false;
  $('#'+c.status).textContent=message||'Dati da aggiornare. Premi Aggiorna.';
@@ -677,16 +682,25 @@ function scritturaEconomicaAdmin_(success,failure,invoke){
   invoke(google.script.run.withSuccessHandler(v=>finish(success,v)).withFailureHandler(e=>finish(failure,e)));
  }catch(e){if(settled)throw e;finish(failure,e);}
 }
+function filtriVistaEconomicaAdmin_(c){
+ const from=$('#'+c.from).value,to=$('#'+c.to).value,person=c.person?$('#'+c.person).value:null;
+ return {from,to,person,key:JSON.stringify([from,to,person])};
+}
+function vistaEconomicaConfermataAdmin_(name){
+ const c=visteEconomicheAdmin_[name],state=statoVisteEconomicheAdmin_[name];
+ return !scrittureVisteEconomicheAdmin_&&state.confirmed&&!state.pending&&state.key===filtriVistaEconomicaAdmin_(c).key;
+}
 function caricaVistaEconomicaAdmin_(name,method,render,extraArgs){
  const c=visteEconomicheAdmin_[name],state=statoVisteEconomicheAdmin_[name];
  const status=$('#'+c.status),output=$('#'+c.output),button=$('#'+c.button);
- const from=$('#'+c.from).value,to=$('#'+c.to).value;
- const key=from+'|'+to;
+ const {from,to,person,key}=filtriVistaEconomicaAdmin_(c);
  if(!from||!to||from>to){invalidaVistaEconomicaAdmin_(name,'Seleziona un periodo valido.');return;}
+ if(c.person&&(!['all','sara','sonia'].includes(person)||(Date.parse(to)-Date.parse(from))/86400000>366)){invalidaVistaEconomicaAdmin_(name,'Seleziona un assistente e un intervallo valido, al massimo 367 giorni.');return;}
  if(scrittureVisteEconomicheAdmin_){invalidaVistaEconomicaAdmin_(name,'Operazione in corso. Aggiorna al termine.');return;}
  if(state.pending&&state.pending.key===key)return;
+ state.confirmed=false;
  if(state.pending){clearTimeout(state.pending.timer);state.pending=null;}
- if(state.key!==key){state.key=null;state.at=null;output.replaceChildren();}
+ if(state.key!==key||c.manual){state.key=null;state.at=null;output.replaceChildren();}
  const seq=++state.seq;
  const previous=()=>state.key===key&&state.at!==null?'Ultima lettura ricevuta alle '+new Date(state.at).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'})+' (dati non ancora aggiornati). ':'';
  status.textContent=previous()+'Aggiornamento in corso…';
@@ -694,7 +708,7 @@ function caricaVistaEconomicaAdmin_(name,method,render,extraArgs){
  const started=performance.now();
  const trace=name==='budget'?'b-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,14):null;
  const event=phase=>console.info(JSON.stringify({diagnostica:'viste-dev',vista:name,fase:phase,ms:Math.round(performance.now()-started)}));
- const current=()=>seq===state.seq&&$('#'+c.from).value===from&&$('#'+c.to).value===to&&!scrittureVisteEconomicheAdmin_;
+ const current=()=>seq===state.seq&&filtriVistaEconomicaAdmin_(c).key===key&&!scrittureVisteEconomicheAdmin_;
  const timer=setTimeout(()=>{
   if(!current())return;
   state.seq++;state.pending=null;button.disabled=false;
@@ -714,13 +728,15 @@ function caricaVistaEconomicaAdmin_(name,method,render,extraArgs){
  }
  event('invio');
  try{
-  letturaEconomicaAdmin_(method,[from,to,...(extraArgs?extraArgs(trace):[])],data=>{
+  const args=c.person?[person,from,to]:[from,to,...(extraArgs?extraArgs(trace):[])];
+  letturaEconomicaAdmin_(method,args,data=>{
    if(!finish())return;
    event('risposta');
    if(!data||data.test!==true||data.from!==from||data.to!==to){status.textContent=previous()+'Risposta non valida. Premi Aggiorna.';return;}
+   if(c.person){const expected=person==='all'?['sara','sonia']:[person];if(data.monteVersion!==3||!Array.isArray(data.people)||data.people.length!==expected.length||data.people.some(p=>!p||!expected.includes(p.person)||p.from!==from||p.to!==to)||new Set(data.people.map(p=>p.person)).size!==expected.length){status.textContent=previous()+'Risposta assistenti non valida. Premi Aggiorna.';return;}}
    try{
-    render(data);state.key=key;state.at=Date.now();
-    status.textContent='Ultima lettura ricevuta alle '+new Date(state.at).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'})+'. Dati di prova.';
+    render(data);state.key=key;state.at=Date.now();state.confirmed=true;
+    status.textContent='Ultima lettura ricevuta alle '+new Date(state.at).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'})+'. Dati di prova.'+(c.note||'');
     event('visualizzato');
    }catch(e){state.key=null;state.at=null;output.replaceChildren();status.textContent='Errore di visualizzazione. Premi Aggiorna.';}
   },failure);
@@ -728,7 +744,7 @@ function caricaVistaEconomicaAdmin_(name,method,render,extraArgs){
 }
 Object.keys(visteEconomicheAdmin_).forEach(name=>{
  const c=visteEconomicheAdmin_[name];
- [c.from,c.to].forEach(id=>$('#'+id).addEventListener('input',()=>invalidaVistaEconomicaAdmin_(name,'Periodo cambiato. Premi Aggiorna.')));
+  [c.from,c.to].forEach(id=>$('#'+id).addEventListener('input',()=>invalidaVistaEconomicaAdmin_(name,'Periodo cambiato. Premi Aggiorna.')));
 });
 
 let rows=[],busy=false;
@@ -1047,7 +1063,7 @@ function ecoShowForm(mode){
  const area=$('#ecoCampi');area.replaceChildren();
  area.append(ecoField('Data','ecoData','date'));
  if(mode==='spesa'){
-  area.append(ecoField('Categoria','ecoCategoria','select',ecoCategories));
+  area.append(ecoField('Categoria','ecoCategoria','select',[{id:'',name:'Seleziona categoria'},...ecoCategories]));
   area.append(ecoField('Descrizione','ecoDescrizione','text',null,true));
   area.append(ecoField('Importo (€)','ecoImporto','text'));
   area.append(ecoField('Pagato con','ecoFonte','select',[
@@ -1076,16 +1092,15 @@ function ecoShowForm(mode){
  $('#ecoEsito').textContent='';
 }
 function ecoShow(result){
- ecoCategories=result.categories||[];
  const target=$('#ecoRiepilogo');target.replaceChildren();
- if(!Array.isArray(result.payments)||!Array.isArray(result.paidByPerson)||
+ if(!Array.isArray(result.categories)||result.categories.some(c=>!c||typeof c.id!=='string'||!c.id||typeof c.name!=='string')||new Set(result.categories.map(c=>c.id)).size!==result.categories.length||!Array.isArray(result.payments)||!Array.isArray(result.paidByPerson)||
     ![result.expenseCents,result.paidCents,result.outgoingCents,result.externalOtherOutCents,result.externalInCents].every(n=>Number.isSafeInteger(n)&&n>=0)||
     result.outgoingCents!==result.expenseCents+result.paidCents+result.externalOtherOutCents||
     !result.paidByPerson.every(p=>p&&typeof p.person==='string'&&Number.isSafeInteger(p.cents)&&p.cents>=0)||
     result.paidByPerson.reduce((s,p)=>s+p.cents,0)!==result.paidCents){
-  $('#ecoStato').textContent='Riepilogo delle uscite non disponibile. Verifica che EconomiaTest.gs sia aggiornato e riprova.';
-  return;
+  throw Error('Riepilogo delle uscite non disponibile.');
  }
+ ecoCategories=result.categories;
  const stats=node('div','eco-stats');
  [['Entrate ricevute',result.incomeCents],['Spese registrate',result.expenseCents],
   ['Compensi pagati',result.paidCents],['Entrate da altre persone (già incluse)',result.externalInCents],['Altre uscite verso persone',result.externalOtherOutCents],['Totale uscite',result.outgoingCents]].forEach(function(pair){
@@ -1117,7 +1132,7 @@ function ecoShow(result){
  target.append(lines);
  if(ecoMode==='spesa' && $('#ecoCategoria')){
   const select=$('#ecoCategoria'),previous=select.value;
-  select.replaceChildren();ecoCategories.forEach(function(c){select.add(new Option(c.name,c.id));});
+  select.replaceChildren(new Option('Seleziona categoria',''));ecoCategories.forEach(function(c){select.add(new Option(c.name,c.id));});
   if(ecoCategories.some(function(c){return c.id===previous;}))select.value=previous;
  }
  $('#ecoStato').textContent='Riepilogo aggiornato.';
@@ -1146,14 +1161,10 @@ function notifAutoConsentitaAdmin_(now,last,visible,dialogOpen,busy,economicBusy
  return visible&&!dialogOpen&&!busy&&!economicBusy&&(last===null||now-last>=60000);
 }
 
-function ecoLoad(){
- const dal=$('#ecoDal').value,al=$('#ecoAl').value;
- if(!dal||!al||dal>al){$('#ecoStato').textContent='Indica un periodo valido.';return;}
- $('#ecoStato').textContent='Caricamento…';
- letturaEconomicaAdmin_('datiEconomiciTest',[dal,al],ecoShow,function(e){$('#ecoStato').textContent='Errore: '+(e.message||e);});
-}
+function ecoLoad(){caricaVistaEconomicaAdmin_('spese','datiEconomiciTest',ecoShow);}
 async function ecoSave(){
  if(ecoSaving)return;
+ if(ecoMode==='spesa'&&(!vistaEconomicaConfermataAdmin_('spese')||!ecoCategories.some(c=>c.id===$('#ecoCategoria').value))){$('#ecoEsito').textContent='Aggiorna il riepilogo delle spese e seleziona una categoria valida.';return;}
  const day=$('#ecoData').value, amount=$('#ecoImporto').value;
  if(!day||!amount.trim()){$('#ecoEsito').textContent='Indica data e importo.';return;}
  if(ecoMode==='spesa'&&!['Postepay','Contanti'].includes($('#ecoFonte').value)){
@@ -1182,6 +1193,7 @@ async function ecoSave(){
  const modeAtConfirm=ecoMode;
  if(!await confermaInterna_(method==='registraMovimentoEsternoTest'?'Registrazione TEST: '+args[2]+' · '+args[4]+' · '+args[5]+' · '+args[6]+' · '+amount+' € · '+dataIt(day)+'. Confermi?':'Confermi la registrazione fittizia di '+amount+' € nel solo archivio TEST?'))return;
  if(ecoMode!==modeAtConfirm||ecoRequestId!==id)return;
+ if(ecoMode==='spesa'&&(!vistaEconomicaConfermataAdmin_('spese')||$('#ecoCategoria').value!==args[2]||!ecoCategories.some(c=>c.id===args[2]))){$('#ecoEsito').textContent='Categoria cambiata o dati non aggiornati: verifica e conferma di nuovo.';return;}
  if(ecoSaving)return;
  ecoSaving=true;$('#ecoSalva').disabled=true;$('#ecoEsito').textContent='Salvataggio in corso…';
  scritturaEconomicaAdmin_(function(result){
@@ -1216,9 +1228,10 @@ function penTabs(mode){
  $('#penEsito').textContent='';
 }
 function penRender(r){
+ if(!Array.isArray(r.pensions)||!Array.isArray(r.months)||r.pensions.some(p=>!p||typeof p.type!=='string'||!p.type||!Array.isArray(p.segments))||new Set(r.pensions.map(p=>p.type)).size!==r.pensions.length)throw Error('Pensioni non valide.');
  penNames=r.pensions.map(x=>x.type);
  const select=$('#penSeleziona'),before=select.value;
- select.replaceChildren();
+ select.replaceChildren(new Option('Seleziona pensione',''));
  penNames.forEach(x=>select.add(new Option(x,x)));
  if(penNames.includes(before))select.value=before;
  const out=$('#penRiepilogo');out.replaceChildren();
@@ -1248,16 +1261,11 @@ function penRender(r){
  out.append(perMonth);
  $('#penMessaggio').textContent='Calcolo aggiornato. Importi previsti, non accrediti verificati.';
 }
-function penLoad(){
- const start=$('#penDal').value,end=$('#penAl').value;
- if(!start||!end||start>end){$('#penMessaggio').textContent='Seleziona un periodo valido.';return;}
- $('#penMessaggio').textContent='Calcolo delle mensilità…';
- google.script.run.withSuccessHandler(penRender)
- .withFailureHandler(e=>$('#penMessaggio').textContent='Errore: '+(e.message||e))
- .elencoPensioniTest(start,end);
-}
+function penLoad(){caricaVistaEconomicaAdmin_('pensioni','elencoPensioniTest',penRender);}
 async function penSave(){
  if(penBusy)return;
+ const modeAtConfirm=penMode;
+ if(penMode==='varia'&&(!vistaEconomicaConfermataAdmin_('pensioni')||!penNames.includes($('#penSeleziona').value))){$('#penEsito').textContent='Aggiorna le pensioni e seleziona quella da variare.';return;}
  const name=penMode==='nuova'?$('#penTipo').value:$('#penSeleziona').value;
  const value=$('#penImporto').value,date=$('#penDecorrenza').value,notes=$('#penNote').value;
  if(!name.trim()||!value.trim()||!date){
@@ -1269,7 +1277,8 @@ async function penSave(){
  const id=penRequestId||('pen-'+crypto.randomUUID());penRequestId=id;
  if(!await confermaInterna_((penMode==='nuova'?'Creare una pensione':'Registrare la variazione')+
   ' di TEST per «'+name+'», '+value+' € al mese dal '+date+'?'))return;
- if(penBusy)return;
+ if(penBusy||penMode!==modeAtConfirm)return;
+ if(penMode==='varia'&&(!vistaEconomicaConfermataAdmin_('pensioni')||$('#penSeleziona').value!==name||!penNames.includes(name))){$('#penEsito').textContent='Pensione cambiata o dati non aggiornati: verifica e conferma di nuovo.';return;}
  penBusy=true;$('#penSalva').disabled=true;$('#penEsito').textContent='Salvataggio in corso…';
  scritturaEconomicaAdmin_(function(result){
   penBusy=false;$('#penSalva').disabled=false;
@@ -1808,14 +1817,7 @@ function liqRender(d){
  output.append(lines);
  $('#liqStato').textContent='Riepilogo aggiornato. Saldi calcolati e rilevati distinti.';
 }
-function liqLoad(){
- const start=$('#liqDal').value,end=$('#liqAl').value;
- if(!start||!end||start>end){$('#liqStato').textContent='Seleziona un periodo valido.';return;}
- $('#liqStato').textContent='Caricamento…';
- letturaEconomicaAdmin_('datiLiquiditaTest',[start,end],liqRender,function(e){
-  $('#liqStato').textContent='Errore: '+(e.message||e);
- });
-}
+function liqLoad(){caricaVistaEconomicaAdmin_('liquidita','datiLiquiditaTest',liqRender);}
 async function liqSave(){
  if(liqSaving)return;
  const date=$('#liqData').value,amount=$('#liqImporto').value,note=$('#liqNote').value;
@@ -1967,14 +1969,7 @@ function ricRender(data){
  output.append(node('div','eco-caution',data.note));
  $('#ricStato').textContent='Verifica completata senza modificare i saldi.';
 }
-function ricLoad(){
- const start=$('#liqDal').value,end=$('#liqAl').value;
- if(!start||!end||start>end){$('#ricStato').textContent='Imposta un periodo valido.';return;}
- $('#ricStato').textContent='Controllo in corso…';
- letturaEconomicaAdmin_('riconciliaLiquiditaTest',[start,end],ricRender,function(e){
-  $('#ricStato').textContent='Errore: '+(e.message||e);
- });
-}
+function ricLoad(){caricaVistaEconomicaAdmin_('riconciliazione','riconciliaLiquiditaTest',ricRender);}
 $('#ricCalcola').addEventListener('click',ricLoad);
 
 const sidebar=$('#appSidebar'),toggle=$('#menuToggle'),backdrop=$('#menuBackdrop');
@@ -2273,22 +2268,17 @@ function monteRender(data){
  card.append(history,monteNode('p','Settimane da lunedì a domenica. Obiettivi proporzionati ai giorni selezionati, anche per periodi parziali. Prestazioni registrate fino al '+monteDate(p.today)+'. Le ore non ancora approvate sono già comprese nel monte ore a titolo informativo. Le prestazioni rifiutate e gli accompagnamenti sono esclusi. Le settimane si considerano concluse dal lunedì successivo. Le ore programmate nelle settimane future e quelle ancora da effettuare nella settimana in corso non sono mancanze definitive. Le ore mancanti ed eccedenti non si riportano.','monte-note'));output.append(card);
  });
 }
-function monteInvalidate(){monteEl('montePanel').dataset.seq=String(Number(monteEl('montePanel').dataset.seq||0)+1);monteEl('monteRefresh').disabled=false;monteEl('monteResult').replaceChildren();monteEl('monteStatus').textContent='Premi Aggiorna monte ore.';}
+function monteInvalidate(){invalidaVistaEconomicaAdmin_('monte','Filtri cambiati. Premi Aggiorna monte ore.');}
 function monteLoad(){
- const panel=monteEl('montePanel');
- if(!monteEl('monteFrom').value||!monteEl('monteTo').value)montePresetApply();
- monteInvalidate();const seq=panel.dataset.seq,from=monteEl('monteFrom').value,to=monteEl('monteTo').value;
- if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){monteEl('monteStatus').textContent='Seleziona un intervallo valido, al massimo 367 giorni.';return;}
- const status=monteEl('monteStatus');monteEl('monteRefresh').disabled=true;status.textContent='Caricamento…';
- const service=google.script.run.withSuccessHandler(r=>{if(panel.dataset.seq!==seq)return;monteEl('monteRefresh').disabled=false;try{if(r.from!==from||r.to!==to)throw Error('Periodo errato');monteRender(r);status.textContent='Monte ore aggiornato.';}catch(e){monteEl('monteResult').replaceChildren();status.textContent='Monte ore non disponibile.';}}).withFailureHandler(e=>{if(panel.dataset.seq!==seq)return;monteEl('monteRefresh').disabled=false;status.textContent='Monte ore non disponibile. Riprova.';});
- service.monteOreAdminTest(monteEl('montePerson').value,from,to);
+ if(monteEl('montePreset').value!=='custom')montePresetApply();
+ caricaVistaEconomicaAdmin_('monte','monteOreAdminTest',monteRender);
 }
 function monteInit(){
  montePresetApply();
  monteEl('monteRefresh').addEventListener('click',monteLoad);
- monteEl('montePreset').addEventListener('change',()=>{montePresetApply();monteLoad();});
+ monteEl('montePreset').addEventListener('change',()=>{monteInvalidate();montePresetApply();monteLoad();});
  ['monteFrom','monteTo'].forEach(id=>monteEl(id).addEventListener('change',()=>{monteEl('montePreset').value='custom';monteInvalidate();}));
- const person=monteEl('montePerson');if(person)person.addEventListener('change',monteLoad);
+ const person=monteEl('montePerson');if(person)person.addEventListener('change',()=>{monteInvalidate();monteLoad();});
 }
 
 monteInit();
@@ -2300,7 +2290,7 @@ monteEl('monteForm').addEventListener('submit',async e=>{
  if(!from||!Number.isInteger(h)||!Number.isInteger(m)||h<0||m<0||m>59||minutes>10080){status.textContent='Inserisci un monte ore e una decorrenza validi.';return;}
  if(!await confermaInterna_('Confermi '+monteHours(minutes)+' settimanali per '+(p==='sara'?'Sara':'Sonia')+' dal '+monteDate(from)+'?'))return;
  button.disabled=true;status.textContent='Registrazione…';
- google.script.run.withSuccessHandler(r=>{button.disabled=false;if(!r||r.test!==true||r.person!==p||r.from!==from||r.minutes!==minutes){status.textContent='Esito non verificato: aggiorna lo storico prima di riprovare.';return;}status.textContent=r.already?'Decorrenza già presente.':'Decorrenza registrata.';monteLoad();}).withFailureHandler(e=>{button.disabled=false;status.textContent='Registrazione non confermata. Controlla se la decorrenza esiste già o è retroattiva; aggiorna lo storico prima di riprovare.';}).salvaMonteOreAdminTest(p,from,minutes);
+ scritturaEconomicaAdmin_(r=>{button.disabled=false;if(!r||r.test!==true||r.person!==p||r.from!==from||r.minutes!==minutes){status.textContent='Esito non verificato: aggiorna lo storico prima di riprovare.';return;}status.textContent=r.already?'Decorrenza già presente.':'Decorrenza registrata.';monteLoad();},e=>{button.disabled=false;status.textContent='Registrazione non confermata. Controlla se la decorrenza esiste già o è retroattiva; aggiorna lo storico prima di riprovare.';},service=>service.salvaMonteOreAdminTest(p,from,minutes));
 });
 
 
