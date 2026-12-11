@@ -640,6 +640,97 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
 <script>
 'use strict';
 const $=s=>document.querySelector(s);
+
+/** DEV: conservazione esclusivamente del DOM delle due viste informative.
+ * Nessun archivio browser, nessuna cache dei dati contabili, nessuna modifica
+ * alle conferme. Ogni ritorno richiede una lettura nuova, salvo richiesta
+ * identica ancora in corso. Risposte superate o precedenti a scritture scartate.
+ */
+const visteEconomicheAdmin_=Object.freeze({
+ quadro:{from:'quadroDal',to:'quadroAl',status:'quadroStato',output:'quadroRisultato',button:'quadroAggiorna'},
+ budget:{from:'budgetAdminDal',to:'budgetAdminAl',status:'budgetAdminStato',output:'budgetAdminRisultato',button:'budgetAdminAggiorna'}
+});
+const statoVisteEconomicheAdmin_={quadro:{seq:0,key:null,at:null,pending:null},budget:{seq:0,key:null,at:null,pending:null}};
+let scrittureVisteEconomicheAdmin_=0;
+function invalidaVistaEconomicaAdmin_(name,message){
+ const c=visteEconomicheAdmin_[name],state=statoVisteEconomicheAdmin_[name];
+ if(state.pending)clearTimeout(state.pending.timer);
+ state.seq++;state.key=null;state.at=null;state.pending=null;
+ $('#'+c.output).replaceChildren();
+ $('#'+c.button).disabled=false;
+ $('#'+c.status).textContent=message||'Dati da aggiornare. Premi Aggiorna.';
+}
+function invalidaVisteEconomicheAdmin_(message){
+ Object.keys(visteEconomicheAdmin_).forEach(name=>invalidaVistaEconomicaAdmin_(name,message));
+}
+function scritturaEconomicaAdmin_(success,failure,invoke){
+ scrittureVisteEconomicheAdmin_++;
+ invalidaVisteEconomicheAdmin_('Operazione in corso. Dati precedenti rimossi.');
+ let settled=false;
+ function finish(fn,value){
+  if(settled)return;
+  settled=true;scrittureVisteEconomicheAdmin_--;
+  invalidaVisteEconomicheAdmin_(scrittureVisteEconomicheAdmin_?'Operazione in corso. Dati precedenti rimossi.':'Operazione terminata. Dati da aggiornare: premi Aggiorna.');
+  fn(value);
+ }
+ try{
+  invoke(google.script.run.withSuccessHandler(v=>finish(success,v)).withFailureHandler(e=>finish(failure,e)));
+ }catch(e){if(settled)throw e;finish(failure,e);}
+}
+function caricaVistaEconomicaAdmin_(name,method,render,extraArgs){
+ const c=visteEconomicheAdmin_[name],state=statoVisteEconomicheAdmin_[name];
+ const status=$('#'+c.status),output=$('#'+c.output),button=$('#'+c.button);
+ const from=$('#'+c.from).value,to=$('#'+c.to).value;
+ const key=from+'|'+to;
+ if(!from||!to||from>to){invalidaVistaEconomicaAdmin_(name,'Seleziona un periodo valido.');return;}
+ if(scrittureVisteEconomicheAdmin_){invalidaVistaEconomicaAdmin_(name,'Operazione in corso. Aggiorna al termine.');return;}
+ if(state.pending&&state.pending.key===key)return;
+ if(state.pending){clearTimeout(state.pending.timer);state.pending=null;}
+ if(state.key!==key){state.key=null;state.at=null;output.replaceChildren();}
+ const seq=++state.seq;
+ const previous=()=>state.key===key&&state.at!==null?'Ultima lettura ricevuta alle '+new Date(state.at).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'})+' (dati non ancora aggiornati). ':'';
+ status.textContent=previous()+'Aggiornamento in corso…';
+ button.disabled=true;
+ const started=performance.now();
+ const trace=name==='budget'?'b-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,14):null;
+ const event=phase=>console.info(JSON.stringify({diagnostica:'viste-dev',vista:name,fase:phase,ms:Math.round(performance.now()-started)}));
+ const current=()=>seq===state.seq&&$('#'+c.from).value===from&&$('#'+c.to).value===to&&!scrittureVisteEconomicheAdmin_;
+ const timer=setTimeout(()=>{
+  if(!current())return;
+  state.seq++;state.pending=null;button.disabled=false;
+  status.textContent=previous()+'Risposta non ancora ricevuta. Premi Aggiorna per riprovare; la richiesta precedente potrebbe essere ancora in corso.';
+  event('attesa_30s');
+ },30000);
+ state.pending={key,timer};
+ function finish(){
+  clearTimeout(timer);
+  if(!current())return false;
+  state.pending=null;button.disabled=false;return true;
+ }
+ function failure(e){
+  if(!finish())return;
+  status.textContent=previous()+'Aggiornamento non riuscito. Premi Aggiorna per riprovare.';
+  event('errore');
+ }
+ event('invio');
+ try{
+  letturaEconomicaAdmin_(method,[from,to,...(extraArgs?extraArgs(trace):[])],data=>{
+   if(!finish())return;
+   event('risposta');
+   if(!data||data.test!==true||data.from!==from||data.to!==to){status.textContent=previous()+'Risposta non valida. Premi Aggiorna.';return;}
+   try{
+    render(data);state.key=key;state.at=Date.now();
+    status.textContent='Ultima lettura ricevuta alle '+new Date(state.at).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'})+'. Dati di prova.';
+    event('visualizzato');
+   }catch(e){state.key=null;state.at=null;output.replaceChildren();status.textContent='Errore di visualizzazione. Premi Aggiorna.';}
+  },failure);
+ }catch(e){failure(e);}
+}
+Object.keys(visteEconomicheAdmin_).forEach(name=>{
+ const c=visteEconomicheAdmin_[name];
+ [c.from,c.to].forEach(id=>$('#'+id).addEventListener('input',()=>invalidaVistaEconomicaAdmin_(name,'Periodo cambiato. Premi Aggiorna.')));
+});
+
 let rows=[],busy=false;
 const giorniIt=['domenica','lunedì','martedì','mercoledì','giovedì','venerdì','sabato'];
 const mesiIt=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
@@ -725,9 +816,7 @@ async function changeState(p,next){
  if(!await confermaInterna_('Confermi lo stato «'+next+'» per '+p.person+' del '+p.date+'?'+(next==='Approvato'?'\n'+detail.total:'')))return;
  if(busy)return;
  setBusy(true);setStatus('Salvataggio in corso…');
- google.script.run.withSuccessHandler(function(){load();})
- .withFailureHandler(function(err){setBusy(false);setStatus('Operazione non riuscita: '+(err.message||err),true)})
- .aggiornaStatoTest(p.id,next);
+ scritturaEconomicaAdmin_(function(){load();},function(err){setBusy(false);setStatus('Operazione non riuscita: '+(err.message||err),true)},service=>service.aggiornaStatoTest(p.id,next));
 }
 $('#reload').addEventListener('click',load);$('#filter').addEventListener('change',render);
 
@@ -921,16 +1010,16 @@ async function confermaSaldo(){
  saldoWriting=true;$('#saldoConferma').hidden=true;$('#saldoCalcola').disabled=true;
  ['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte','saldoDataPagamento'].forEach(id=>$('#'+id).disabled=true);
  statusSaldo('Registrazione del saldo di prova in corso…');
- google.script.run.withSuccessHandler(function(res){
+ scritturaEconomicaAdmin_(function(res){
   saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte','saldoDataPagamento'].forEach(id=>$('#'+id).disabled=false);aggiornaFiltriSaldo();
   $('#saldoCalcola').disabled=false;saldoPreview=null;
   $('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();statusSaldo('Pagamento di test registrato: '+eur(res.totalCents)+'. Prestazioni saldate: '+res.count);
   load();
- }).withFailureHandler(function(err){
+ },function(err){
   saldoWriting=false;['saldoPersona','saldoDal','saldoAl','saldoFonte','saldoModo','saldoFiltroFonte','saldoDataPagamento'].forEach(id=>$('#'+id).disabled=false);aggiornaFiltriSaldo();
   $('#saldoCalcola').disabled=false;saldoPreview=null;$('#saldoRisultato').replaceChildren();
   statusSaldo('Operazione non conclusa: '+(err.message||err)+'. Verifica il foglio e lo storico prima di riprovare.',true);
- }).confermaPagamentoTest(d.personId,d.from,d.to,d.items.map(function(x){return x.id}),d.totalCents,fonte,paymentDate);
+ },service=>service.confermaPagamentoTest(d.personId,d.from,d.to,d.items.map(function(x){return x.id}),d.totalCents,fonte,paymentDate));
 }
 $('#saldoCalcola').addEventListener('click',getSaldo);
 $('#saldoConferma').addEventListener('click',confermaSaldo);
@@ -1095,18 +1184,19 @@ async function ecoSave(){
  if(ecoMode!==modeAtConfirm||ecoRequestId!==id)return;
  if(ecoSaving)return;
  ecoSaving=true;$('#ecoSalva').disabled=true;$('#ecoEsito').textContent='Salvataggio in corso…';
- const service=google.script.run.withSuccessHandler(function(result){
+ scritturaEconomicaAdmin_(function(result){
   ecoSaving=false;$('#ecoSalva').disabled=false;
   ecoRequestId=null;ecoShowForm(ecoMode);
   $('#ecoEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Registrazione di prova salvata.';
   ecoLoad();
- }).withFailureHandler(function(e){
+ },function(e){
   ecoSaving=false;$('#ecoSalva').disabled=false;
   $('#ecoEsito').textContent='Operazione non confermata: '+(e.message||e)+'. Non reinserire senza controllare.';
- });
+ },service=>{
  if(method==='registraSpesaTest')service.registraSpesaTest(...args);
  else if(method==='registraMovimentoEsternoTest')service.registraMovimentoEsternoTest(...args);
  else service.registraEntrataTest(...args);
+ });
 }
 $('#ecoAggiorna').addEventListener('click',ecoLoad);
 $('#ecoSalva').addEventListener('click',ecoSave);
@@ -1181,18 +1271,19 @@ async function penSave(){
   ' di TEST per «'+name+'», '+value+' € al mese dal '+date+'?'))return;
  if(penBusy)return;
  penBusy=true;$('#penSalva').disabled=true;$('#penEsito').textContent='Salvataggio in corso…';
- const service=google.script.run.withSuccessHandler(function(result){
+ scritturaEconomicaAdmin_(function(result){
   penBusy=false;$('#penSalva').disabled=false;
   penRequestId=null;
   $('#penEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Pensione di prova salvata.';
   $('#penTipo').value='';$('#penImporto').value='';$('#penNote').value='';
   penLoad();
- }).withFailureHandler(function(e){
+ },function(e){
   penBusy=false;$('#penSalva').disabled=false;
   $('#penEsito').textContent='Operazione non confermata: '+(e.message||e)+'. Controlla prima di riprovare.';
- });
+ },service=>{
  if(penMode==='nuova')service.nuovaPensioneTest(id,name,value,date,notes);
  else service.variaPensioneTest(id,name,value,date,notes);
+ });
 }
 $('#penCalcola').addEventListener('click',penLoad);
 $('#penNuovaTab').addEventListener('click',()=>penTabs('nuova'));
@@ -1379,14 +1470,7 @@ function quadroRender(data){
  output.append(history);
  $('#quadroStato').textContent='Quadro aggiornato. Nessuna modifica ai dati.';
 }
-function quadroLoad(){
- const from=$('#quadroDal').value,to=$('#quadroAl').value;
- if(!from||!to||from>to){$('#quadroStato').textContent='Periodo non valido.';return;}
- $('#quadroStato').textContent='Elaborazione del quadro economico…';
- letturaEconomicaAdmin_('quadroEconomicoTest',[from,to],quadroRender,function(e){
-  $('#quadroStato').textContent='Errore: '+(e.message||e);
- });
-}
+function quadroLoad(){caricaVistaEconomicaAdmin_('quadro','quadroEconomicoTest',quadroRender);}
 $('#quadroAggiorna').addEventListener('click',quadroLoad);
 
 
@@ -1526,7 +1610,7 @@ $('#corrForm').addEventListener('submit',async event=>{
  const requestId='corr-'+pressUuid();
  $('#corrStatus').textContent='Salvataggio…';
  const finish=()=>{corrSaving=false;$('#corrClose').disabled=false;};
- google.script.run.withSuccessHandler(r=>{
+ scritturaEconomicaAdmin_(r=>{
   finish();
   if(!r||r.test!==true||r.id!==data.id||r.operation!==operation){$('#corrStatus').textContent='Esito non confermato. Chiudi e controlla lo storico prima di riprovare.';return;}
   $('#corrForm').hidden=true;
@@ -1548,7 +1632,7 @@ $('#corrForm').addEventListener('submit',async event=>{
    corrData=fresh;corrRenderHistory(fresh.history.slice().reverse(),requestId);
    $('#corrStatus').textContent=operation==='ANNULLA'?'Annullamento registrato. Dati originali conservati nello storico.':'Correzione registrata. Storico aggiornato.';
   }).withFailureHandler(historyFailed).correzioniLeggiTest(data.kind,data.id);
- }).withFailureHandler(()=>{finish();$('#corrStatus').textContent='Salvataggio non confermato. Chiudi e controlla lo storico prima di riprovare.';}).correzioniSalvaTest(data.kind,data.id,data.revision,requestId,operation,JSON.stringify(edit),why);
+ },()=>{finish();$('#corrStatus').textContent='Salvataggio non confermato. Chiudi e controlla lo storico prima di riprovare.';},service=>service.correzioniSalvaTest(data.kind,data.id,data.revision,requestId,operation,JSON.stringify(edit),why));
 });
 $('#corrClose').addEventListener('click',()=>{if(!corrSaving)$('#corrDialog').close();});
 $('#corrDialog').addEventListener('cancel',e=>{if(corrSaving)e.preventDefault();});
@@ -1756,19 +1840,20 @@ async function liqSave(){
  if(!await confermaInterna_('Registrazione TEST: '+detail+' · '+amount+' € · '+date+'. Confermi?'))return;
  if(liqSaving)return;
  liqSaving=true;$('#liqSalva').disabled=true;$('#liqEsito').textContent='Registrazione in corso…';
- const service=google.script.run.withSuccessHandler(function(result){
+ scritturaEconomicaAdmin_(function(result){
   liqSaving=false;$('#liqSalva').disabled=false;
   liqRequestId=null;liqForm(liqMode);
   $('#liqEsito').textContent=result.duplicate?'Registrazione già presente: nessun duplicato creato.':'Movimento di prova registrato.';
   liqLoad();quadroLoad();
- }).withFailureHandler(function(e){
+ },function(e){
   liqSaving=false;$('#liqSalva').disabled=false;
   $('#liqEsito').textContent='Operazione non confermata: '+(e.message||e)+'. Controlla prima di riprovare.';
- });
+ },service=>{
  if(fn==='registraTrasferimentoTest')service.registraTrasferimentoTest(...args);
  else if(fn==='registraSaldoPosteTest')service.registraSaldoPosteTest(...args);
  else if(fn==='registraSaldoPostepayTest')service.registraSaldoPostepayTest(...args);
  else service.registraSaldoContantiTest(...args);
+ });
 }
 $('#liqAggiorna').addEventListener('click',liqLoad);
 $('#liqSalva').addEventListener('click',liqSave);
@@ -1778,7 +1863,6 @@ $('#liqTabPoste').addEventListener('click',()=>liqForm('poste'));
  $('#liqTabContanti').addEventListener('click',()=>liqForm('contanti'));
 liqForm('trasferimento');
 
-let budgetAdminRequest=0;
 function initBudgetAdminPeriod(){
  const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit'}).formatToParts(new Date());
  const y=parts.find(p=>p.type==='year').value,m=parts.find(p=>p.type==='month').value;
@@ -1831,43 +1915,7 @@ function budgetAdminRender(data){
  output.append(node('p','eco-caution','Il budget è una previsione, non il saldo libretto. Sono esclusi gli arretrati, le spese non registrate e le prestazioni non approvate. Nessun movimento contabile viene creato.'));
  $('#budgetAdminStato').textContent='Budget aggiornato dai dati di prova.';
 }
-function budgetAdminLoad(){
- const request=++budgetAdminRequest,from=$('#budgetAdminDal').value,to=$('#budgetAdminAl').value;
- const status=$('#budgetAdminStato'),button=$('#budgetAdminAggiorna'),output=$('#budgetAdminRisultato');
- output.replaceChildren();
- if(!from||!to||from>to){button.disabled=false;status.textContent='Seleziona un periodo valido.';return;}
- const trace='b-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,14);
- const started=performance.now();
- function traceEvent(phase){console.info(JSON.stringify({diagnostica:'budget-dev-e2e',trace:trace,fase:phase,ms:Math.round(performance.now()-started)}));}
- traceEvent('browser_invio');
- status.textContent='Caricamento del budget…';button.disabled=true;
- const timer=setTimeout(function(){
-  if(request!==budgetAdminRequest)return;
-  button.disabled=false;
-  traceEvent('browser_attesa_30s');
-  status.textContent='Il servizio non ha ancora risposto. La richiesta potrebbe essere ancora in corso. Riferimento: '+trace+'.';
- },30000);
- function finish(){
-  clearTimeout(timer);
-  if(request!==budgetAdminRequest)return false;
-  button.disabled=false;return true;
- }
- function failure(e){
-  if(!finish())return;
-  traceEvent('browser_errore');
-  status.textContent='Errore del servizio budget: '+String(e&&e.message?e.message:e||'risposta non disponibile')+' · Riferimento: '+trace;
- }
- try{
-  letturaEconomicaAdmin_('leggiBudgetAdminTest',[from,to,trace],function(data){
-   if(!finish())return;
-   traceEvent('browser_risposta');
-   try{budgetAdminRender(data);traceEvent('browser_visualizzato');status.textContent+=' · Riferimento: '+trace;}catch(e){
-    output.replaceChildren();
-    status.textContent='Errore di visualizzazione del budget: '+String(e.message||e);
-   }
-  },failure);
- }catch(e){failure(e);}
-}
+function budgetAdminLoad(){caricaVistaEconomicaAdmin_('budget','leggiBudgetAdminTest',budgetAdminRender,trace=>[trace]);}
 $('#budgetAdminAggiorna').addEventListener('click',budgetAdminLoad);
 initBudgetAdminPeriod();
 const appViews=['quadro','budget','prestazioni','pagamenti','spese','liquidita','movimenti','pensioni','monte','pressione','audit'];
@@ -2152,7 +2200,7 @@ async function manualShiftSave(event){
  function release(){manualShiftSaving=false;$('#manualShiftFields').disabled=false;manualShiftUpdate();}
  function failed(e){release();manualShiftStatus('Registrazione non confermata: '+String(e&&e.message?e.message:e)+'. Controlla l’elenco prima di riprovare con gli stessi dati.');}
  try{
-  google.script.run.withSuccessHandler(function(r){
+  scritturaEconomicaAdmin_(function(r){
    if(!r||r.test!==true){failed('Risposta non valida');return;}
    if(r.conflict===true){
     manualShiftPending=null;release();
@@ -2163,7 +2211,7 @@ async function manualShiftSave(event){
    release();manualShiftStatus(r.duplicate?'Prestazione già registrata: nessun duplicato creato.':'Prestazione registrata. In attesa di approvazione.');
    reportReset();
    $('#filter').value='all';load();
-  }).withFailureHandler(failed).inserisciPrestazioneAdminTest(Object.assign({id},payload));
+  },failed,service=>service.inserisciPrestazioneAdminTest(Object.assign({id},payload)));
  }catch(e){failed(e);}
 }
 $('#manualShiftDate').value=manualShiftDay();
@@ -2179,7 +2227,7 @@ $('#forfaitConfigSave').addEventListener('click',async function(){
  const cents=Math.round(Number(raw)*100);
  if(!await confermaInterna_('Confermi il nuovo forfait di '+eur(cents)+' per '+person+'? Vale per i nuovi accompagnamenti.'))return;
  button.disabled=true;
- google.script.run.withSuccessHandler(function(r){button.disabled=false;status.textContent='Forfait salvato: '+eur(r.forfaitCents);manualShiftLoaded=false;manualShiftLoad();}).withFailureHandler(function(e){button.disabled=false;status.textContent='Modifica non confermata: '+e.message;}).impostaForfaitAdminTest(person,cents);
+ scritturaEconomicaAdmin_(function(r){button.disabled=false;status.textContent='Forfait salvato: '+eur(r.forfaitCents);manualShiftLoaded=false;manualShiftLoad();},function(e){button.disabled=false;status.textContent='Modifica non confermata: '+e.message;},service=>service.impostaForfaitAdminTest(person,cents));
 });
 
 initLayout();
