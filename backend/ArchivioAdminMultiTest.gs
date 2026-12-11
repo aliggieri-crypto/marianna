@@ -444,14 +444,14 @@ function budgetAdminCompletoTest_(from,to,trace){
  * Le colonne data/ora sono convertite nel formato consumato da isoDate_/clock_.
  * Nessun uso nelle conferme di pagamento; nessuna cache persistente.
  */
-function letturaMultiplaCompensiTest_(book){
+function letturaMultiplaCompensiTest_(book,sharedResult){
   const specs={
     'Persone':{cols:8,used:[0,1,3,4]},
     'Prestazioni':{cols:22,used:[0,2,3,5,6,8,9,10,11,14,20,21]},
     'Dettaglio saldi':{cols:4,used:[1]}
   };
   const names=Object.keys(specs);
-  const result=Sheets.Spreadsheets.get(book.getId(),{
+  const result=sharedResult||Sheets.Spreadsheets.get(book.getId(),{
     ranges:names.map(n=>"'"+n+"'!A2:"+String.fromCharCode(64+specs[n].cols)),
     fields:'properties(timeZone),sheets(properties(title),data(startRow,startColumn,rowData(values(effectiveValue,effectiveFormat(numberFormat(type))))))'
   });
@@ -500,10 +500,10 @@ function letturaMultiplaCompensiTest_(book){
   return out;
 }
 
-function lettureCompensiTest_(sheet,useBatch,probe){
-  const book=sheet.getParent(),cache=new Map();
-  if(probe)probe.used='legacy';
-  if(probe?probe.mode==='batch':useBatch&&PropertiesService.getScriptProperties().getProperty('COMPENSI_BATCH_TEST')!=='false'){
+function lettureCompensiTest_(sheet,useBatch,probe,preloaded){
+  const book=sheet.getParent(),cache=new Map(preloaded||[]);
+  if(probe)probe.used=preloaded?'combined':'legacy';
+  if(!preloaded&&(probe?probe.mode==='batch':useBatch&&PropertiesService.getScriptProperties().getProperty('COMPENSI_BATCH_TEST')!=='false')){
     const start=Date.now();let status='ok';
     try{
       const data=letturaMultiplaCompensiTest_(book);
@@ -681,10 +681,10 @@ const PENSIONI_TEST=Object.freeze({
   name:'Pensioni',audit:'Audit',maxMonths:600,maxCents:100000000
 });
 
-function elencoPensioniTest(from,to){
+function elencoPensioniTest(from,to,validatedBook){
   checkAdmin_();
   verificaPeriodoPensioni_(from,to);
-  const book=getPrestazioniSheet_().getParent();
+  const book=validatedBook||getPrestazioniSheet_().getParent();
   const segments=segmentiPensioni_(book),groups={};
   segments.forEach(function(s){
     const key=s.type.toLocaleLowerCase('it-IT');
@@ -950,7 +950,7 @@ function ensureLiquiditaTest_(){
  * Le date sono interpretate solo nelle colonne previste e nel fuso dell'archivio.
  * In caso di formato inatteso si conserva il percorso SpreadsheetApp originale.
  */
-function letturaMultiplaEconomiaTest_(book,profile){
+function letturaMultiplaEconomiaTest_(book,profile,sharedResult){
   const specs={
     'Spese':{cols:9,day:2,used:[0,2,3,4,5,8]},
     'Pagamenti':{cols:11,day:1,used:[0,1,2,6,9,10]},
@@ -974,7 +974,7 @@ function letturaMultiplaEconomiaTest_(book,profile){
   }
   const names=Object.keys(specs);
   const ranges=names.map(n=>"'"+n+"'!A2:"+String.fromCharCode(64+specs[n].cols));
-  const result=Sheets.Spreadsheets.get(book.getId(),{
+  const result=sharedResult||Sheets.Spreadsheets.get(book.getId(),{
     ranges,
     fields:'properties(timeZone),sheets(properties(title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue,effectiveFormat(numberFormat(type))))))'
   });
@@ -1030,11 +1030,11 @@ function letturaMultiplaEconomiaTest_(book,profile){
   return out;
 }
 
-function lettureRiepilogoTest_(book,useBatch,probe,profile){
-  const rows=new Map();
+function lettureRiepilogoTest_(book,useBatch,probe,profile,preloaded){
+  const rows=new Map(preloaded||[]);
   let external;
-  if(probe)probe.used='legacy';
-  if(probe?probe.mode==='batch':useBatch&&PropertiesService.getScriptProperties().getProperty('ECON_BATCH_TEST')!=='false'){
+  if(probe)probe.used=preloaded?'combined':'legacy';
+  if(!preloaded&&(probe?probe.mode==='batch':useBatch&&PropertiesService.getScriptProperties().getProperty('ECON_BATCH_TEST')!=='false')){
     const start=Date.now();let status='ok';
     try{
       const data=letturaMultiplaEconomiaTest_(book,profile);
@@ -1281,13 +1281,48 @@ function registraSaldoLiquidita_(name,event,id,date,amount,note){
  * Progetto Apps Script amministrativo riservato. Non esporre al servizio pubblico.
  * Distinzione fondamentale: previsioni, flussi registrati e saldo effettivo Poste.
  */
+/** Riepilogo: una sola lettura multischeda per i due decodificatori esistenti.
+ * Solo dati in memoria per la richiesta corrente. Nessun uso nelle scritture.
+ * Se il formato non e' supportato da uno dei decodificatori, percorso precedente.
+ */
+function letturaCondivisaQuadroTest_(book){
+ const compensi={'Persone':8,'Prestazioni':22,'Dettaglio saldi':4};
+ const economia={'Spese':9,'Pagamenti':11,'Entrate ricevute':8,'Trasferimenti liquidità':7,'Saldi Poste':5,'Saldi contanti':5,'Saldi Postepay':5};
+ const all=Object.assign({},compensi,economia),names=Object.keys(all);
+ const result=Sheets.Spreadsheets.get(book.getId(),{
+  ranges:names.map(n=>"'"+n+"'!A2:"+String.fromCharCode(64+all[n])),
+  fields:'properties(timeZone),sheets(properties(title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue,effectiveFormat(numberFormat(type))))))'
+ });
+ if(!result.properties||result.properties.timeZone!=='Europe/Rome')return null;
+ const sheets=result.sheets||[],seen=new Set();
+ for(const sh of sheets){
+  const n=sh.properties&&sh.properties.title;
+  if(!Object.prototype.hasOwnProperty.call(all,n)||seen.has(n))throw Error('Risposta riepilogo condiviso non conforme.');
+  seen.add(n);
+ }
+ if(seen.size!==names.length)throw Error('Schede riepilogo condiviso mancanti.');
+ const subset=spec=>({properties:result.properties,sheets:sheets.filter(sh=>Object.prototype.hasOwnProperty.call(spec,sh.properties.title))});
+ const c=letturaMultiplaCompensiTest_(book,subset(compensi));
+ const e=letturaMultiplaEconomiaTest_(book,undefined,subset(economia));
+ return c&&e?{compensi:c,economia:e}:null;
+}
 function quadroEconomicoTest(from,to,probe){
   checkAdmin_();
   verificaPeriodoEconomico_(from,to);
-  const lettureCompensi=lettureCompensiTest_(getPrestazioniSheet_(),true);
-  const book=lettureCompensi.book;
-  const dati=lettureRiepilogoTest_(book,true,probe);
-  const pensioni=elencoPensioniTest(from,to);
+  const sheet=getPrestazioniSheet_(),book=sheet.getParent();
+  // La nuova strada e' riservata al confronto locale fino a verifica reale.
+  let shared=null;
+  const combined=probe&&probe.mode==='combined';
+  const flags=combined?PropertiesService.getScriptProperties():null;
+  if(combined&&flags.getProperty('COMPENSI_BATCH_TEST')!=='false'&&flags.getProperty('ECON_BATCH_TEST')!=='false'){
+    const started=Date.now();
+    shared=letturaCondivisaQuadroTest_(book);
+    console.log(JSON.stringify({diagnostica:'quadro-dev',fase:'lettura_condivisa',ms:Date.now()-started,esito:shared?'combined':'fallback'}));
+  }
+  const lettureCompensi=lettureCompensiTest_(sheet,true,undefined,shared&&shared.compensi);
+  const dati=lettureRiepilogoTest_(book,true,combined&&!shared?{mode:'batch'}:probe,undefined,shared&&shared.economia);
+  if(combined&&probe)probe.used=shared?'combined':'fallback';
+  const pensioni=elencoPensioniTest(from,to,combined?book:undefined);
   // Riusiamo le stesse regole del riepilogo pagamenti: solo prestazioni
   // approvate, non saldate e con importi calcolabili. Le voci bloccate
   // restano separate: non vanno conteggiate come zero da pagare.
@@ -1674,14 +1709,36 @@ function eseguiCollaudoPrestazioniLocaleTest_(){
   return {test:true,ok,results};
 }
 
+/** Confronto locale riservato: output integrale confrontato in memoria.
+ * Nessun importo, nome o riga nei log. Nessun cambiamento di configurazione.
+ */
+function confrontoQuadroCondivisoLocaleTest_(){
+ const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
+ const from=today.slice(0,7)+'-01';
+ const to=new Date(Date.UTC(+today.slice(0,4),+today.slice(5,7),0)).toISOString().slice(0,10);
+ const results=[];
+ for(let i=0;i<3;i++){
+  const modes=i%2===0?['batch','combined']:['combined','batch'],r={};
+  for(const mode of modes){
+   const probe={mode},start=Date.now(),data=quadroEconomicoTest(from,to,probe);
+   r[mode]={data,ms:Date.now()-start,used:probe.used};
+  }
+  const entry={prova:i+1,separatoMs:r.batch.ms,condivisoMs:r.combined.ms,modoBase:r.batch.used,modoNuovo:r.combined.used,identici:JSON.stringify(r.batch.data)===JSON.stringify(r.combined.data)};
+  results.push(entry);console.log(JSON.stringify(entry));
+  if(!entry.identici||entry.modoBase!=='batch'||entry.modoNuovo!=='combined')break;
+ }
+ const result={test:true,ok:results.length===3&&results.every(r=>r.identici&&r.modoBase==='batch'&&r.modoNuovo==='combined'),results};
+ console.log(JSON.stringify(result));return result;
+}
+
 // Ramo locale non raggiungibile da doPost, che passa soltanto payload e identity.
 if(localDiagnostic===true){
   const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
   const owner=String(PropertiesService.getScriptProperties().getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
-  if(!active||active!==owner||active!==identity||payload.operation!=='collaudoLocale' || args.length!==0)
+  if(!active||active!==owner||active!==identity||!['collaudoLocale','confrontoQuadroLocale'].includes(payload.operation) || args.length!==0)
     throw Error('Diagnostica riservata al proprietario.');
   archivioPonte_(); // Protezione archivio TEST.
-  return eseguiCollaudoPrestazioniLocaleTest_();
+  return payload.operation==='confrontoQuadroLocale'?confrontoQuadroCondivisoLocaleTest_():eseguiCollaudoPrestazioniLocaleTest_();
 }
 switch(payload.operation){
  case 'correzioniLeggiTest': if(args.length!==2)throw Error('Parametri non validi.');return correzioniLeggiTest_(identity,...args);
@@ -1824,4 +1881,10 @@ function registraSpostamentoMariannaPonteTest_(p,email){
 function diagnosticaPrestazioniCompletaTest(){
   const identity=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
   return eseguiArchivioAdminMultiTest_({operation:'collaudoLocale',args:[]},identity,true);
+}
+
+/** Solo editor proprietario, nessuna scrittura. */
+function diagnosticaQuadroCondivisoTest(){
+ const identity=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase();
+ return eseguiArchivioAdminMultiTest_({operation:'confrontoQuadroLocale',args:[]},identity,true);
 }
