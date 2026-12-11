@@ -1310,9 +1310,9 @@ function quadroEconomicoTest(from,to,probe){
   checkAdmin_();
   verificaPeriodoEconomico_(from,to);
   const sheet=getPrestazioniSheet_(),book=sheet.getParent();
-  // La nuova strada e' riservata al confronto locale fino a verifica reale.
+  // DEV: lettura condivisa collaudata; i due interruttori batch restano rispettati.
   let shared=null;
-  const combined=probe&&probe.mode==='combined';
+  const combined=probe?probe.mode==='combined':true;
   const flags=combined?PropertiesService.getScriptProperties():null;
   if(combined&&flags.getProperty('COMPENSI_BATCH_TEST')!=='false'&&flags.getProperty('ECON_BATCH_TEST')!=='false'){
     const started=Date.now();
@@ -1320,7 +1320,7 @@ function quadroEconomicoTest(from,to,probe){
     console.log(JSON.stringify({diagnostica:'quadro-dev',fase:'lettura_condivisa',ms:Date.now()-started,esito:shared?'combined':'fallback'}));
   }
   const lettureCompensi=lettureCompensiTest_(sheet,true,undefined,shared&&shared.compensi);
-  const dati=lettureRiepilogoTest_(book,true,combined&&!shared?{mode:'batch'}:probe,undefined,shared&&shared.economia);
+  const dati=lettureRiepilogoTest_(book,true,combined&&!shared&&probe?{mode:'batch'}:probe,undefined,shared&&shared.economia);
   if(combined&&probe)probe.used=shared?'combined':'fallback';
   const pensioni=elencoPensioniTest(from,to,combined?book:undefined);
   // Riusiamo le stesse regole del riepilogo pagamenti: solo prestazioni
