@@ -116,3 +116,37 @@ function inviaNotificheProgrammateTest(){
   }catch(e){console.error('Esito notifica non registrato: controllare il registro.');}
  });
 }
+
+/** Ripristino protetto del trigger TEST dopo una sospensione.
+ * Eseguire esclusivamente nell'editor del proprietario.
+ * Nessun invio, nessuna modifica a fogli o preferenze in questa funzione.
+ * Se vi sono arretrati inviabili o stati incerti, non creare il trigger.
+ */
+function ripristinaNotificheTest(){
+ const book=notifOwnerEditorTest_(),recipients=notifAdminRecipientsTest_();
+ const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+ try{
+  const logRows=notifRowsTest_(book,NOTIF_TEST.mail,4),prefsRows=notifRowsTest_(book,NOTIF_TEST.prefs,3);
+  const handled=new Set(logRows.map(r=>String(r[0])+'|'+String(r[1])));
+  const uncertain=logRows.filter(r=>!['INVIATA','ESCLUSA'].includes(String(r[2]))).length;
+  const events=notifEventsTest_(book);
+  let pending=0,excluded=0;
+  recipients.forEach(who=>{
+   const prefs=notifPrefsTest_(book,who,prefsRows);
+   events.filter(e=>e.actor!==who&&!handled.has(who+'|'+e.key)).forEach(e=>{
+    if(notifMailAllowedTest_(e,prefs,who))pending++;
+    else excluded++;
+   });
+  });
+  const triggers=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='inviaNotificheProgrammateTest');
+  const result={test:true,eventi:events.length,inviiRegistrati:logRows.length,arretratiInviabili:pending,esclusioniDaRegistrare:excluded,statiIncerti:uncertain,triggerPrima:triggers.length,triggerDopo:triggers.length,riattivato:false};
+  const finish=status=>{result.esito=status;console.log(JSON.stringify(result));return result;};
+  if(triggers.length!==0)return finish('TRIGGER_GIA_PRESENTE_VERIFICARE');
+  if(uncertain||pending)return finish('BLOCCATO_ARRETRATI_O_STATI_INCERTI');
+  if(MailApp.getRemainingDailyQuota()<=0)return finish('BLOCCATO_QUOTA');
+  ScriptApp.newTrigger('inviaNotificheProgrammateTest').timeBased().everyMinutes(1).create();
+  result.triggerDopo=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='inviaNotificheProgrammateTest').length;
+  result.riattivato=result.triggerDopo===1;
+  return finish(result.riattivato?'RIATTIVATO':'VERIFICA_TRIGGER_NECESSARIA');
+ }finally{lock.releaseLock();}
+}
