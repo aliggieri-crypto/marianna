@@ -18,9 +18,15 @@ function doGet(){
     .setMimeType(ContentService.MimeType.TEXT);
 }
 function doPost(e){
+  const diagStart=Date.now();
+  let diag=null;
   try{
     const req=JSON.parse(String(e&&e.postData&&e.postData.contents||''));
     const p=verificaFirmaPonte_(req);
+    // Solo richieste amministrative di lettura gia' autenticate. Nessun dato nei tempi.
+    if(req.action==='adminOperazioneArchivioTest'&&['verificaAdminTest','budgetAdminCompletoTest'].includes(p.operation)){
+      diag={nonce:req.nonce,operation:p.operation,authMs:Date.now()-diagStart};
+    }
     let response;
     if(req.action==='adminNotificheTest')response=notifAdminActionTest_(p,req.email);
     else if(req.action==='notificheMariannaTest')response=notifMariannaActionTest_(p,req.email);
@@ -60,6 +66,11 @@ function doPost(e){
     else if(req.action==='adminImpostaForfaitTest')
       response=impostaForfaitAccompagnamentoPonteTest_(p,req.email);
     else throw new Error('Operazione non disponibile.');
+    if(diag){
+      diag.totalMs=Date.now()-diagStart;
+      diag.operationMs=diag.totalMs-diag.authMs;
+      return rispostaPonte_({ok:true,data:response,test:true,diagnostica:diag});
+    }
     return rispostaPonte_({ok:true,data:response,test:true});
   }catch(err){
     // Mai esporre stack, segreti, nomi di proprietà o dati protetti nel messaggio.
