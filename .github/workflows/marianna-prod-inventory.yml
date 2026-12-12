@@ -1,0 +1,111 @@
+name: Marianna PROD - Read-only deployment inventory
+on:
+  push:
+    branches: [prod]
+    paths: ['.github/workflows/marianna-prod-inventory.yml']
+permissions: {}
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/prod'
+    runs-on: ubuntu-latest
+    environment: marianna-prod
+    timeout-minutes: 5
+    steps:
+      - name: Inventory production deployment versions and verify archive parent
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          WRITE_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          APPROVAZIONI: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          PONTE: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          PORTALE: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ARCHIVIO: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.parse, urllib.error
+          def request(url, token=None, data=None):
+              req = urllib.request.Request(url, data=data, headers={'Authorization':'Bearer '+token} if token else {})
+              with urllib.request.urlopen(req,timeout=20) as res:
+                  return json.load(res)
+          def token(key, scope):
+              result = request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({
+                  'client_id':os.environ['CLIENT_ID'],'client_secret':os.environ['CLIENT_SECRET'],
+                  'refresh_token':os.environ[key],'grant_type':'refresh_token'}).encode())
+              scopes = set(result.get('scope','').split())
+              if scope not in scopes or not scopes.issubset({scope,scope+'.readonly'}):
+                  raise ValueError('Unexpected scope')
+              return result['access_token']
+          def norm(s):
+              return s.strip().casefold().replace('–','-').replace('—','-')
+          stage = 'credentials'
+          try:
+              read = token('READ_TOKEN','https://www.googleapis.com/auth/script.projects.readonly')
+              print('Read credential verified.')
+              write = token('WRITE_TOKEN','https://www.googleapis.com/auth/script.projects')
+              print('Write credential scope verified; no write performed.')
+              deploy = token('DEPLOY_TOKEN','https://www.googleapis.com/auth/script.deployments')
+              print('Deployment credential scope verified; no publication performed.')
+              projects = {'APPROVAZIONI':'marianna - approvazioni prod','PONTE':'marianna - ponte archivio prod','PORTALE':'marianna - portale autenticato prod','ARCHIVIO':'marianna - archivio operativo prod'}
+              ids = [os.environ[k].strip() for k in projects]
+              if not all(ids) or len(set(ids)) != len(ids):
+                  raise ValueError('Invalid or duplicate identifiers')
+              for key,title in projects.items():
+                  stage = key
+                  sid = os.environ[key].strip()
+                  base = 'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(sid,safe='')
+                  meta = request(base,read)
+                  if meta.get('scriptId') != sid or norm(meta.get('title','')) != title:
+                      raise ValueError('Project identity mismatch')
+                  if key == 'ARCHIVIO':
+                      import hashlib
+                      if hashlib.sha256(meta.get('parentId','').encode()).hexdigest() != '1dc69570be831e6ee1109801cde6f615a076896f2b641e5ad63c25d22dae77c4':
+                          raise ValueError('Archive parent mismatch')
+                      print('ARCHIVIO exact parent verified.')
+                  a = request(base+'/content',read)
+                  if a.get('scriptId') != sid or not a.get('files'):
+                      raise ValueError('Source identity mismatch')
+                  page = None
+                  entries = []
+                  for _ in range(100):
+                      suffix = '' if not page else '?' + urllib.parse.urlencode({'pageToken':page})
+                      listing = request(base+'/deployments'+suffix,deploy)
+                      entries.extend(listing.get('deployments',[]))
+                      page = listing.get('nextPageToken')
+                      if not page:
+                          break
+                  else:
+                      raise ValueError('Pagination limit')
+                  import hashlib
+                  candidates = []
+                  for item in entries:
+                      cfg = item.get('deploymentConfig',{})
+                      if cfg.get('scriptId') != sid:
+                          raise ValueError('Deployment identity mismatch')
+                      v = cfg.get('versionNumber')
+                      web = any(e.get('entryPointType') == 'WEB_APP' for e in item.get('entryPoints',[]))
+                      if type(v) is int and v > 0 and web:
+                          candidates.append(item)
+                  if len(candidates) != 1:
+                      print(key,'ambiguous versioned web deployment count:',len(candidates))
+                      raise ValueError('Deployment ambiguity')
+                  target = candidates[0]
+                  v = target['deploymentConfig']['versionNumber']
+                  direct = request(base+'/deployments/'+urllib.parse.quote(target['deploymentId'],safe=''),deploy)
+                  if direct.get('deploymentId') != target['deploymentId'] or direct.get('deploymentConfig') != target.get('deploymentConfig'):
+                      raise ValueError('Deployment readings disagree')
+                  published = request(base+'/content?versionNumber='+str(v),read)
+                  def sources(doc):
+                      if doc.get('scriptId') != sid:
+                          raise ValueError('Source identity mismatch')
+                      return sorted((f['name'],f['type'],f['source']) for f in doc['files'])
+                  print(key,'active version:',v,'deployment fingerprint:',hashlib.sha256(target['deploymentId'].encode()).hexdigest(),'HEAD equals deployed:',sources(a)==sources(published))
+              print('All production identities verified; no Google mutations performed.')
+          except urllib.error.HTTPError as e:
+              print('Check failed at',stage,'HTTP status',e.code)
+              raise SystemExit(1)
+          except Exception as e:
+              print('Check failed at',stage,'category',type(e).__name__)
+              raise SystemExit(1)
+          PY
