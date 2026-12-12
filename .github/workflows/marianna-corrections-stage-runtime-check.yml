@@ -1,0 +1,225 @@
+name: Marianna DEV - stage owner runtime connection checks
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-corrections-stage-runtime-check.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 0761bcd209d434c0f29e6f32d10442c955c38eb6
+          persist-credentials: false
+      - run: node --test tests/*.test.cjs
+      - name: Prepare unpublished owner-only runtime checks
+        env:
+          CENTRAL_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ADMIN_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          PERSONAL_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ASSISTANTS_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          GOOGLE_DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+        run: |
+          python3 - <<'PY'
+          import os,json,hashlib,time,urllib.request,urllib.parse,urllib.error,pathlib,re,subprocess,tempfile
+          def call(url,token,method='GET',body=None):
+              # Retry transient READ failures only. A deployment PUT is never retried.
+              delays=(0,4,8,16) if method=='GET' else (0,)
+              for i,delay in enumerate(delays):
+                  if delay:time.sleep(delay)
+                  try:
+                      req=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+                      with urllib.request.urlopen(req,timeout=30) as res:return json.load(res)
+                  except (urllib.error.URLError,TimeoutError) as e:
+                      if method!='GET' or i==len(delays)-1 or isinstance(e,urllib.error.HTTPError) and e.code not in (429,500,502,503,504):raise
+                      print('Transient API read failure; bounded backoff:',getattr(e,'code',type(e).__name__),flush=True)
+          def token(key,scope):
+              data=urllib.parse.urlencode({'client_id':os.environ['GOOGLE_CLIENT_ID'],'client_secret':os.environ['GOOGLE_CLIENT_SECRET'],'refresh_token':os.environ[key],'grant_type':'refresh_token'}).encode()
+              with urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token',data=data),timeout=30) as res:d=json.load(res)
+              scopes=set(d.get('scope','').split())
+              if scope not in scopes or not scopes.issubset({scope,scope+'.readonly'}):raise ValueError('Unexpected OAuth scope')
+              return d['access_token']
+          def digest(rows):
+              return hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+          # portal, secret selector, exact title, deployment hash, old version, backup, new version, old hash, new hash, editor hash, backup hash
+          specs=[
+            ('central','CENTRAL_ID','marianna - ponte archivio test','76605ad0ba895b5738bf6fcb0c06c8400015d3ffc2060e94310e4899ed538d93',52,54,55,'11792d6f11225c2a80b439e4d22bb2d75bc0f5b624892d2b6b0641bc5927900d','5f01c93663520bcbd61eca145f934a4d21c2c4a205a97f3a478dce224e85c7ae','3663f136f956d7a927bcc47bf9001a0dcdc8394800d4b1b57c937dc83565e7df','e220ce5887561f2ee3be22acccb88d3864a37310c1073f552777ceb4b2063694'),
+            ('admin','ADMIN_ID','marianna - approvazioni test','dc999d434ed622523171af8b787d8eec3f45179d1fbaf5bb1cf08c7caf8faf19',75,76,77,'0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554','ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554'),
+            ('personal','PERSONAL_ID','marianna - portale autenticato test','3579d4702be89056975c4aae532e92f8c5f4791477ad4f6285ea964acf51a04e',68,69,70,'082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e','3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e'),
+            ('assistants','ASSISTANTS_ID','marianna - gestione prestazioni test','e34d754cd34c471e53dc2afcac3fcddf706466bd3cac8489334bbae5d6123620',32,34,35,'09917a5d386534cf245d6b4d95d3071b5d39abe0d37e5bbe9245d0746fbfca53','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','a297203571d90307f3cb786ed2805fb0d81912229942962df34cd7a75a1cf185')
+          ]
+          states=[]
+          attempted=[]
+          def content(s,v=None):
+              doc=call(s['base']+'/content'+('' if v is None else '?'+urllib.parse.urlencode({'versionNumber':v})),project_token)
+              if doc.get('scriptId')!=s['id']:raise ValueError('Project mismatch')
+              return sorted((f['name'],f['type'],f['source']) for f in doc['files'])
+          def listing(s):
+              page=None;found=[]
+              for _ in range(100):
+                  doc=call(s['base']+'/deployments'+('' if not page else '?'+urllib.parse.urlencode({'pageToken':page})),deployment_token)
+                  for item in doc.get('deployments',[]):
+                      cfg=item.get('deploymentConfig',{})
+                      if cfg.get('scriptId')!=s['id']:raise ValueError('Deployment project mismatch')
+                      if type(cfg.get('versionNumber')) is int and cfg['versionNumber']>0 and any(e.get('entryPointType')=='WEB_APP' for e in item.get('entryPoints',[])):found.append(item)
+                  page=doc.get('nextPageToken')
+                  if not page:break
+              else:raise ValueError('Pagination limit')
+              if len(found)!=1 or hashlib.sha256(found[0]['deploymentId'].encode()).hexdigest()!=s['fingerprint']:raise ValueError('Unique target mismatch')
+              return found[0]
+          def cfg(s,v):
+              old=s['target']['deploymentConfig']
+              return dict({k:old[k] for k in ('scriptId','manifestFileName','description') if k in old},versionNumber=v)
+          def observed(s):
+              direct=call(s['url'],deployment_token);listed=listing(s)
+              if direct!=listed:raise ValueError('Deployment observations differ')
+              return direct
+          def matches(s,item,v):
+              return item.get('deploymentId')==s['target']['deploymentId'] and item.get('deploymentConfig')==cfg(s,v) and item.get('entryPoints')==s['target'].get('entryPoints')
+          def stable(s,v):
+              streak=0
+              for _ in range(7):
+                  item=observed(s)
+                  ok=matches(s,item,v)
+                  streak=streak+1 if ok else 0
+                  if streak>=2:
+                      if digest(content(s,v))!=s['hashes'][v] or digest(content(s))!=s['head']:raise ValueError('Source changed')
+                      return
+                  time.sleep(4)
+              raise ValueError('Deployment state not stable')
+          try:
+              project_token=token('GOOGLE_REFRESH_TOKEN','https://www.googleapis.com/auth/script.projects')
+              deployment_token=token('GOOGLE_DEPLOY_TOKEN','https://www.googleapis.com/auth/script.deployments')
+              source=pathlib.Path('backend/Prestazioni.gs').read_text()
+              ids_found=re.findall(r"testSpreadsheetId\s*:\s*['\"]([^'\"]+)['\"]",source)
+              if len(ids_found)!=1:raise ValueError('TEST archive guard missing')
+              archive=ids_found[0]
+              plans=[]
+              for spec in (specs[0],specs[3]):
+                  name,selector,title,fingerprint,old,backup,new,oldhash,newhash,headhash,backuphash=spec
+                  script_id=os.environ[selector].strip()
+                  s={'name':name,'id':script_id,'base':'https://script.googleapis.com/v1/projects/'+urllib.parse.quote(script_id,safe=''),'fingerprint':fingerprint,'old':old,'new':new,'head':headhash,'hashes':{old:oldhash,new:newhash}}
+                  p=call(s['base'],project_token)
+                  if p.get('scriptId')!=script_id or p.get('title','').strip().casefold().replace('–','-').replace('—','-')!=title:raise ValueError('TEST title mismatch')
+                  if name=='assistants' and p.get('parentId')!=archive:raise ValueError('Bound TEST archive mismatch')
+                  s['target']=listing(s)
+                  s['url']=s['base']+'/deployments/'+urllib.parse.quote(s['target']['deploymentId'],safe='')
+                  if s['target']['deploymentConfig']['versionNumber']!=new or not matches(s,call(s['url'],deployment_token),new):raise ValueError('Deployment mismatch')
+                  current=content(s)
+                  if digest(current)!=headhash or digest(content(s,new))!=newhash or digest(content(s,backup))!=backuphash:raise ValueError('Source or backup changed')
+                  if name=='central':central_url='https://script.google.com/macros/s/'+s['target']['deploymentId']+'/exec'
+                  plans.append((s,current))
+              central_helper=r"""
+              /** Owner editor ONLY; never publish. */
+              function verificaCanaleCentraleCorrezioniTest(){
+                const expected=__ARCHIVE__,project=__PROJECT__;
+                if(ScriptApp.getScriptId()!==project)throw Error('Progetto non autorizzato.');
+                const book=SpreadsheetApp.openById(expected),p=PropertiesService.getScriptProperties();
+                const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase(),effective=String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase(),owner=book.getOwner();
+                if(!active||active!==effective||!owner||String(owner.getEmail()).trim().toLowerCase()!==active||! /archivio test prestazioni/i.test(book.getName()))throw Error('Solo proprietario TEST.');
+                const lock=LockService.getScriptLock();lock.waitLock(20000);
+                try{
+                  if(p.getProperty('ENVIRONMENT')!=='DEV'||p.getProperty('SPREADSHEET_ID')!==expected||p.getProperty('SHIFT_CORRECTIONS_DEV_ARCHIVE_ID')!==expected||p.getProperty('SHIFT_CORRECTIONS_ENABLED_TEST')!=='false'||p.getProperty('SHIFT_CORRECTIONS_CENTRAL_VERIFIED_TEST')!=='false'||p.getProperty('SHIFT_CORRECTIONS_UNCERTAIN_TEST'))throw Error('Configurazione o blocco correzioni non conforme.');
+                  const key=p.getProperty('STAFF_CENTRAL_SECRET_TEST')||'';
+                  if(key.length<64||key===p.getProperty('BRIDGE_SECRET'))throw Error('Chiave centrale non valida.');
+                  const schema=schemaFlussoPrestazioniTest_();
+                  for(const [name,headers] of [['Prestazioni',schema.shifts],['Persone',schema.people],['Pagamenti',schema.payments],['Dettaglio saldi',schema.details],['Audit',schema.audit],['Registro correzioni prestazioni',schema.journal]]){
+                    try{correzioniSheetTest_(book,name,headers);}catch(e){throw Error('Schema TEST non conforme: '+name);}
+                  }
+                  if(book.getSheetByName('Registro correzioni prestazioni').getLastRow()!==1)throw Error('Registro non vuoto; attivazione sospesa.');
+                  if(typeof Sheets==='undefined'||!Sheets.Spreadsheets||Sheets.Spreadsheets.get(expected,{fields:'spreadsheetId'}).spreadsheetId!==expected)throw Error('Servizio Sheets non verificato.');
+                  const flag=p.getProperty('STAFF_CENTRAL_WRITES_TEST');
+                  if(!['false','true'].includes(flag))throw Error('Modalità centrale inattesa.');
+                  p.setProperty('STAFF_CENTRAL_WRITES_TEST','true');
+                  if(p.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true'||scritturePrestazioniAbilitateTest_())throw Error('Verifica interruttori fallita.');
+                  console.log('Archivio TEST, sei schemi, accesso Sheets e chiave centrale verificati. Canale centrale aperto; correzioni ancora disattivate. Nessun dato del foglio modificato.');
+                }finally{lock.releaseLock();}
+              }
+              """
+              staff_helper=r"""
+              /** Owner editor ONLY; never publish. */
+              function verificaCanaleCollaboratriciCorrezioniTest(){
+                const expected=__ARCHIVE__,project=__PROJECT__,urlExpected=__URL__;
+                if(ScriptApp.getScriptId()!==project)throw Error('Progetto non autorizzato.');
+                const book=verificaEditorPersonale_(),p=PropertiesService.getScriptProperties();
+                const lock=LockService.getScriptLock();lock.waitLock(20000);
+                try{
+                  if(book.getId()!==expected||p.getProperty('SPREADSHEET_ID')!==expected||p.getProperty('SHIFT_CORRECTIONS_ENABLED_TEST')!=='false'||p.getProperty('SHIFT_CORRECTIONS_CENTRAL_VERIFIED_TEST')!=='false'||p.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='false')throw Error('Configurazione locale inattesa; nessuna modifica.');
+                  const url=p.getProperty('STAFF_CENTRAL_URL_TEST'),key=p.getProperty('STAFF_CENTRAL_SECRET_TEST')||'';
+                  if(url!==urlExpected||key.length<64||key===p.getProperty('BRIDGE_SECRET'))throw Error('Indirizzo o chiave locale non conformi.');
+                  const sh=book.getSheetByName('Prestazioni'),journal=book.getSheetByName('Registro correzioni prestazioni');
+                  if(!sh||sh.getLastColumn()!==22||sh.getLastRow()<2||!journal||journal.getLastRow()!==1)throw Error('Archivio TEST non adatto alla prova.');
+                  const rows=sh.getRange(2,1,sh.getLastRow()-1,22).getValues();
+                  const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+                  const selected={};
+                  for(const person of ['sara','sonia']){
+                    const row=rows.find(r=>String(r[3]).trim().toLowerCase()===person&&uuid.test(String(r[0]))&&String(r[14])!=='Annullato');
+                    if(!row)throw Error('Nessuna prestazione TEST utilizzabile per '+person);
+                    selected[person]=String(row[0]);
+                  }
+                  function probe(person,id,badSignature){
+                    const data={shiftId:id,category:'ALTRO',description:'Anteprima tecnica TEST non salvata',requestId:Utilities.getUuid(),person};
+                    const timestamp=Date.now(),nonce=Utilities.getUuid(),action='staffAnteprimaSegnalazioneTest',body=JSON.stringify(data);
+                    const signed=['staff-central-v1',timestamp,nonce,person,action,body].join('\n');
+                    const valid=Utilities.computeHmacSha256Signature(signed,key).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
+                    const signature=badSignature?(valid[0]==='0'?'1':'0')+valid.slice(1):valid;
+                    const response=UrlFetchApp.fetch(url,{method:'post',contentType:'application/json',muteHttpExceptions:true,followRedirects:true,payload:JSON.stringify({version:1,person,action,data,timestamp,nonce,signature})});
+                    if(response.getResponseCode()!==200)throw Error('Risposta centrale HTTP non valida.');
+                    const result=JSON.parse(response.getContentText());
+                    if(badSignature||selected[person]!==id){
+                      if(result.ok!==false)throw Error('Controllo di isolamento o firma fallito.');
+                      return;
+                    }
+                    if(result.ok!==true||result.test!==true||!result.data||result.data.test!==true||result.data.person!==person||result.data.id!==id||result.data.canSave!==false||!result.data.command||result.data.command.requestId!==data.requestId||result.data.command.action!=='SEGNALA')throw Error('Anteprima centrale non confermata per '+person);
+                  }
+                  probe('sara',selected.sara,false);
+                  probe('sonia',selected.sonia,false);
+                  probe('sara',selected.sonia,false);
+                  probe('sonia',selected.sara,false);
+                  probe('sara',selected.sara,true);
+                  if(journal.getLastRow()!==1)throw Error('Registro modificato durante la prova.');
+                  p.setProperty('STAFF_CENTRAL_WRITES_TEST','true');
+                  if(p.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true'||p.getProperty('SHIFT_CORRECTIONS_ENABLED_TEST')!=='false')throw Error('Verifica modalità locale fallita.');
+                  console.log('Due anteprime firmate OK; accessi incrociati e firma errata respinti. Registrazioni ordinarie ora instradate al centro. Correzioni disattivate; nessuna prestazione o segnalazione scritta dalla prova.');
+                }finally{lock.releaseLock();}
+              }
+              """
+              import textwrap
+              staged=[]
+              for s,current in plans:
+                  helper=textwrap.dedent(central_helper if s['name']=='central' else staff_helper).strip()+'\n'
+                  for marker,value in [('__ARCHIVE__',archive),('__PROJECT__',s['id']),('__URL__',central_url)]:
+                      if marker in helper:helper=helper.replace(marker,json.dumps(value))
+                  if any(n=='VerificaCanaleCorrezioniTest' for n,t,v in current):raise ValueError('Helper already present')
+                  candidate=sorted(current+[('VerificaCanaleCorrezioniTest','SERVER_JS',helper)])
+                  with tempfile.TemporaryDirectory() as d:
+                      js=pathlib.Path(d,'combined.js')
+                      js.write_text('\n;\n'.join(v for n,t,v in candidate if t=='SERVER_JS'))
+                      if subprocess.run(['node','--check',str(js)],capture_output=True).returncode:raise ValueError('Helper syntax failed')
+                  staged.append((s,current,candidate))
+              for s,current,candidate in staged:
+                  if content(s)!=current or not matches(s,listing(s),s['new']):raise ValueError('Concurrent editor or deployment change')
+                  b=call(s['base']+'/versions',project_token,'POST',{'description':'TEST before owner runtime checks '+os.environ['GITHUB_RUN_ID']})
+                  v=b.get('versionNumber')
+                  if b.get('scriptId')!=s['id'] or type(v) is not int or content(s,v)!=current:raise ValueError('Native backup mismatch')
+                  print('Verified runtime helper backup:',s['name'],v,flush=True)
+                  if content(s)!=current:raise ValueError('Concurrent editor change')
+                  call(s['base']+'/content',project_token,'PUT',{'files':[{'name':n,'type':t,'source':v} for n,t,v in candidate]})
+                  if content(s)!=candidate or not matches(s,listing(s),s['new']) or digest(content(s,s['new']))!=s['hashes'][s['new']]:raise ValueError('Staged helper state not verified')
+                  print('Owner runtime helper installed:',s['name'],'active unchanged',s['new'],'editor digest',digest(candidate),flush=True)
+              print('No helper executed, no properties or archive changes, no deployment update.',flush=True)
+          except Exception as e:
+              print('Runtime helper staging stopped:',type(e).__name__,getattr(e,'code',''),str(e) if isinstance(e,ValueError) else '',flush=True)
+              raise SystemExit(1)
+          PY
