@@ -2010,9 +2010,9 @@ function navigateApp(tab){
  if(tab==='movimenti'&&!adminCanReuse_('movimenti',adminReadKey_([$('#movAccount').value,$('#movFrom').value,$('#movTo').value])))movLoad();
  if(tab==='pensioni')adminEconomicNavigate_('pensioni',penLoad);
  if(tab==='monte')adminEconomicNavigate_('monte',monteLoad);
- if(tab==='pressione')pressLoad();else if(typeof pressData!=='undefined'&&pressData)pressInvalidate();
+ if(tab==='pressione'){if(!pressBusy&&!adminCanReuse_('pressione',adminReadKey_([pressEl('pressFrom').value,pressEl('pressTo').value,pressEl('pressFilter').value])))pressLoad();}else if(typeof pressData!=='undefined'&&pressData)pressClearPdf();
  if(tab==='spese')adminEconomicNavigate_('spese',ecoLoad);
- if(tab==='audit')auditLoad();
+ if(tab==='audit')adminAuditNavigate_();
  if(mobileNav())setSidebar(false);
  window.scrollTo({top:0,behavior:'auto'});
 }
@@ -2399,14 +2399,14 @@ function pressResetForm(){
  pressEl('pressFormTitle').textContent='Nuova sessione di misurazione';pressEl('pressSave').textContent='Registra sessione';pressEl('pressCancel').hidden=true;pressPreview();
 }
 function pressClearPdf(){mailConfirmClose_();pressPdfSeq++;pressFile=null;pressMailTicket=null;pressMailBase64=null;pressEl('pressShare').hidden=true;pressEl('pressShareStatus').textContent='';pressEl('pressPdf').disabled=!pressData||!pressData.rows.length;}
-function pressInvalidate(){pressSeq++;pressData=null;pressClearPdf();['pressSummary','pressCharts','pressDaily','pressHistory'].forEach(id=>pressEl(id).replaceChildren());pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Aggiorna lo storico per il periodo selezionato.';}
+function pressInvalidate(){adminReadForget_('pressione');pressSeq++;pressData=null;pressClearPdf();['pressSummary','pressCharts','pressDaily','pressHistory'].forEach(id=>pressEl(id).replaceChildren());pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Aggiorna lo storico per il periodo selezionato.';}
 function pressFilterArgs(){const from=pressEl('pressFrom').value,to=pressEl('pressTo').value,period=pressEl('pressFilter').value;if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Seleziona un periodo valido, al massimo 367 giorni.');return {from,to,period};}
 function pressLoad(){
  pressInvalidate();let p;try{p=pressFilterArgs();}catch(e){pressEl('pressStatus').textContent=e.message;return;}
- const seq=pressSeq;pressEl('pressRefresh').disabled=true;pressEl('pressStatus').textContent='Caricamento…';
+ const read=adminReadStart_('pressione',adminReadKey_([p.from,p.to,p.period]));const seq=pressSeq;pressEl('pressRefresh').disabled=true;pressEl('pressStatus').textContent='Caricamento…';
  const service=portalLoadingRunner_().withSuccessHandler(d=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;
- try{if(!d||d.test!==true||d.from!==p.from||d.to!==p.to||d.period!==p.period||!Array.isArray(d.rows)||!Array.isArray(d.daily))throw Error('Risposta non valida.');pressData=d;pressRender();pressEl('pressPdf').disabled=!d.rows.length;pressEl('pressStatus').textContent=d.rows.length?'Storico aggiornato.':'Nessuna sessione nel periodo selezionato.';}catch(e){pressInvalidate();pressEl('pressStatus').textContent='Dati non disponibili. Riprova.';}
- }).withFailureHandler(()=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Diario non disponibile. Riprova.';});
+ try{if(!d||d.test!==true||d.from!==p.from||d.to!==p.to||d.period!==p.period||!Array.isArray(d.rows)||!Array.isArray(d.daily))throw Error('Risposta non valida.');if(!adminReadFinish_('pressione',read,true))return;pressData=d;pressRender();pressEl('pressPdf').disabled=!d.rows.length;pressEl('pressStatus').textContent=d.rows.length?'Storico aggiornato.':'Nessuna sessione nel periodo selezionato.';}catch(e){pressInvalidate();pressEl('pressStatus').textContent='Dati non disponibili. Riprova.';}
+ }).withFailureHandler(()=>{adminReadFinish_('pressione',read,false);if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Diario non disponibile. Riprova.';});
  service.pressioneLeggiAdminTest(p.from,p.to,p.period);
 }
 function pressSave(e){
@@ -2414,8 +2414,8 @@ function pressSave(e){
  try{p={id:pressEditing?pressEditing.id:'',revision:pressEditing?pressEditing.revision:0,date:pressEl('pressDate').value,time:pressEl('pressTime').value,period:pressEl('pressPeriod').value,readings:pressReadForm(),notes:pressEl('pressNotes').value.trim()};
  if(!p.date||!p.time||p.date>pressNow().date)throw Error('Seleziona data e ora valide.');const key=JSON.stringify(p);if(!pressRequest||pressRequest.key!==key)pressRequest={key,id:pressUuid()};p.requestId=pressRequest.id;
  }catch(e){pressEl('pressSaveStatus').textContent=e.message;return;}
- pressBusy=true;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=true);pressEl('pressSaveStatus').textContent='Registrazione…';
- const finish=()=>{pressBusy=false;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=false);};
+ adminReadForget_('pressione');adminReadForget_('audit');pressBusy=true;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=true);pressEl('pressSaveStatus').textContent='Registrazione…';
+ const finish=()=>{adminReadForget_('pressione');adminReadForget_('audit');pressBusy=false;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=false);};
  const service=portalLoadingRunner_().withSuccessHandler(r=>{finish();if(!r||r.test!==true||!r.item||r.item.revision!==p.revision+1){pressEl('pressSaveStatus').textContent='Esito non confermato. Aggiorna lo storico prima di riprovare.';return;}pressResetForm();pressEl('pressSaveStatus').textContent=p.id?'Correzione registrata; originale conservato.':'Sessione registrata.';pressLoad();}).withFailureHandler(()=>{finish();pressEl('pressSaveStatus').textContent='Registrazione non confermata. Puoi riprovare senza cambiare i campi; per una correzione verifica prima lo storico.';});
  service.pressioneSalvaAdminTest(p);
 }
@@ -2532,17 +2532,20 @@ portalLoadingRunner_().withSuccessHandler(function(result){
 function auditActorUi_(target,label,actor){const el=document.createElement('div');el.className='audit-actor';el.textContent=label+': '+(actor&&actor.name||'Non disponibile')+(actor&&actor.at?' · '+actor.at:'');target.append(el);}
 function auditTraceUi_(target,r){const trace=r.trace||{};auditActorUi_(target,'Registrato da',trace.registration);if(r.status&&r.status!=='In attesa')auditActorUi_(target,r.status==='Approvato'?'Approvato da':r.status==='Rifiutato'?'Rifiutato da':'Verifica impostata da',trace.decision);if(r.paid==='Saldato')auditActorUi_(target,'Saldato da',trace.payment);}
 let auditSeq=0;
+function adminAuditNavigate_(){const day=monteToday(),from=$('#auditFrom').value||day.slice(0,7)+'-01',to=$('#auditTo').value||day;if(!adminCanReuse_('audit',adminReadKey_([from,to])))auditLoad();}
 function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#auditStatus'),out=$('#auditResults'),btn=$('#auditRefresh');
  const now=new Date(),date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
  if(!from.value)from.value=date.slice(0,7)+'-01';if(!to.value)to.value=date;
- const seq=++auditSeq;out.replaceChildren();status.textContent='Caricamento…';btn.disabled=true;
- portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida.';return;}
+ const read=adminReadStart_('audit',adminReadKey_([from.value,to.value]));const seq=++auditSeq;out.replaceChildren();status.textContent='Caricamento…';btn.disabled=true;
+ portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){adminReadFinish_('audit',read,false);status.textContent='Risposta non valida.';return;}
+ if(!adminReadFinish_('audit',read,true))return;
  const labels={REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo libretto',RILEVA_SALDO_POSTEPAY_TEST:'Rilevazione saldo Postepay',RILEVA_CONTANTI_TEST:'Rilevazione contanti',TRASFERIMENTO_LIQUIDITA_TEST:'Trasferimento interno',MOVIMENTO_ESTERNO_TEST:'Movimento con altra persona'};
  r.entries.forEach(e=>{const card=document.createElement('article');card.className='audit-entry';const title=document.createElement('strong');title.textContent=labels[e.operation]||String(e.operation||'').replace(/_TEST$/,'').replace(/_/g,' ').toLowerCase();card.append(title);auditActorUi_(card,'Autore',{name:e.name,at:e.at});const detail=document.createElement('p');detail.textContent=e.detail||'';card.append(detail);const id=document.createElement('small');id.textContent=e.id?'Riferimento: '+e.id:'';card.append(id);out.append(card);});
  status.textContent=r.total===0?'Nessuna operazione nel periodo.':'Mostrate '+r.entries.length+' di '+r.total+' operazioni. '+(r.total>r.entries.length?'Riduci il periodo per vedere le altre.':'');
- }).withFailureHandler(()=>{if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditAdminTest(from.value,to.value);
+ }).withFailureHandler(()=>{adminReadFinish_('audit',read,false);if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditAdminTest(from.value,to.value);
 }
 $('#auditRefresh').addEventListener('click',auditLoad);
+['auditFrom','auditTo'].forEach(id=>$('#'+id).addEventListener('change',()=>{adminReadForget_('audit');auditSeq++;$('#auditRefresh').disabled=false;$('#auditResults').replaceChildren();$('#auditStatus').textContent='Periodo cambiato. Premi Aggiorna.';}));
 
 
 /* Conferma interna: nessuna finestra confirm/alert del browser. */
