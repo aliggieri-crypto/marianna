@@ -123,3 +123,43 @@ test('archive access rejects non-admin, wrong environment and wrong archive with
  props.ENVIRONMENT='PROD';assert.throws(()=>context.contestoArchivioPrestazioniTest_(admin.id));
  props.ENVIRONMENT='DEV';props.SHIFT_CORRECTIONS_DEV_ARCHIVE_ID='other';assert.throws(()=>context.contestoArchivioPrestazioniTest_(admin.id));
 });
+
+test('both report implementations exclude cancelled hours and amounts, keep actual settlements, reject inconsistent cancellation',()=>{
+ const schema=context.schemaFlussoPrestazioniTest_();
+ const cancelled=row();cancelled[0]='cancelled';cancelled[14]='Annullato';
+ const active=row();active[0]='active';
+ const settled=paid();settled[0]='paid';
+ const payHeaders=['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al','Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento'];
+ const records={Prestazioni:[schema.shifts,[active,cancelled,settled]],Persone:[schema.people,[['sara','Sara','Assistenza',10,'Sì',15]]],Pagamenti:[payHeaders,[['payment-test','2026-01-03','sara','2026-01-01','2026-01-02',3,30,'admin','2026-01-03','CONFERMATO_TEST','Poste']]],'Dettaglio saldi':[schema.details,[['payment-test','paid',30,'2026-01-03']]]};
+ const book={getSheetByName:n=>{const [head,rows]=records[n];return {getLastRow:()=>rows.length+1,getRange:(r,c,h,w)=>({getDisplayValues:()=>[head.slice(0,w)],getValues:()=>rows.map(v=>v.slice(0,w))})}}};
+ for(const file of ['ReportPrestazioniPonteTest.gs','Prestazioni.gs']){
+  const src=fs.readFileSync('backend/'+file,'utf8'),start=src.indexOf('function datiReportPrestazioniPonteTest_('),end=src.indexOf('function riepilogoEconomicoReportPonteTest_',start);
+  assert.ok(start>=0&&end>start);
+  const c=vm.createContext({archivioPonte_:()=>book,controlloDatePonte_:p=>p,dataPonte_:v=>String(v),denaroPonte_:v=>Math.round(Number(v)*100),calcolaCompensoPrestazionePonteTest_:(r,m,rate)=>({workCents:m*rate/60,forfaitCents:0,refundCents:0,totalCents:m*rate/60})});
+  vm.runInContext(src.slice(start,end),c);
+  const p={person:'sara',from:'2026-01-01',to:'2026-01-31',filter:'all'};
+  const result=c.datiReportPrestazioniPonteTest_(p);
+  assert.equal(result.rows.length,2,file);assert.equal(result.totals.minutes,360);assert.equal(result.totals.approvedDue,3000);assert.equal(result.totals.paid,3000);
+  assert.equal(c.datiReportPrestazioniPonteTest_({...p,filter:'unpaid'}).rows.length,1);
+  cancelled[20]='payment-test';assert.throws(()=>c.datiReportPrestazioniPonteTest_(p),/annullata con saldo/);cancelled[20]='';
+ }
+});
+test('both monte ore implementations preserve active hours and ignore cancelled shifts',()=>{
+ for(const file of ['ReportPrestazioniPonteTest.gs','Prestazioni.gs']){
+  const src=fs.readFileSync('backend/'+file,'utf8'),start=src.indexOf('function monteDataValida_('),end=src.indexOf('function leggiMonteOrePonteTest_(',start);
+  assert.ok(start>=0&&end>start);
+  const c=vm.createContext({});vm.runInContext(src.slice(start,end),c);
+  const active={id:'a',person:'sara',date:'2026-01-02',activity:'Assistenza',state:'Approvato',minutes:180};
+  const cancelled={...active,id:'b',state:'Annullato',minutes:240};
+  const result=c.monteCalcola_('sara','2026-01-01','2026-01-07','2026-01-10',[{from:'2025-12-01',minutes:420}],[active,cancelled]);
+  assert.equal(result.total.actual,180);assert.equal(result.total.approved,180);assert.equal(result.total.invalid,0);
+ }
+});
+test('cancelled shifts do not block a replacement; active overlaps remain rejected',()=>{
+ const other=row();other[0]='other';other[14]='Annullato';other[5]='12:30';other[6]='14:00';
+ assert.equal(plan(row(),edit(),{...ctx(),otherRows:[other]}).calculation.totalCents,4000);
+ other[14]='Approvato';assert.throws(()=>plan(row(),edit(),{...ctx(),otherRows:[other]}),/sovrapposta/);
+ const registration=fs.readFileSync('backend/RegistrazionePrestazioniPonteTest.gs','utf8'),staff=fs.readFileSync('backend/Prestazioni.gs','utf8');
+ assert.match(registration,/const overlaps=rows\.some\(function\(r\)\{\s*if\(String\(r\[14\][^\n]+Annullato/);
+ assert.match(staff,/getRange\(2, 1, count - 1, 15\)/);assert.match(staff,/for \(const row of existing\) \{\s*if\(String\(row\[14\][^\n]+Annullato/);
+});
