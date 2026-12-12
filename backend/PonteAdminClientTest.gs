@@ -321,3 +321,5 @@ function correzioniStoricoTest(from,to){return chiamaArchivioAdminMultiTest_('co
 /** Prestazioni: anteprima amministrativa, nessun endpoint di salvataggio. */
 function leggiCorrezionePrestazioneTest(id){return chiamaArchivioAdminMultiTest_('leggiCorrezionePrestazioneTest',[id]);}
 function anteprimaCorrezionePrestazioneTest(json){return chiamaArchivioAdminMultiTest_('anteprimaCorrezionePrestazioneTest',[json]);}
+function elencoSegnalazioniPrestazioniTest(){return chiamaArchivioAdminMultiTest_('elencoSegnalazioniPrestazioniTest',[]);}
+function anteprimaDecisioneSegnalazioneTest(json){return chiamaArchivioAdminMultiTest_('anteprimaDecisioneSegnalazioneTest',[json]);}
