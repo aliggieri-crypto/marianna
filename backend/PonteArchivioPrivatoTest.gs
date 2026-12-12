@@ -585,7 +585,8 @@ function storicoPagamentiPonteTest_(p){
  });
  entries.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
  if(entries.length>500)throw Error('Troppi pagamenti: riduci il periodo.');
- return {test:true,person:p.person,source:p.source,from:period.from,to:period.to,entries,totalCents:entries.reduce((a,x)=>a+x.cents,0)};
+ const regolamenti=storicoRegolamentiVisibiliTest_(notifRegistroPrestazioniTest_(book),p.person,period.from,period.to,p.source);
+ return {test:true,person:p.person,source:p.source,from:period.from,to:period.to,entries,totalCents:entries.reduce((a,x)=>a+x.cents,0),...(regolamenti.entries.length?{regolamenti}:{})};
 }
 
 
