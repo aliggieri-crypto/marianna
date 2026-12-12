@@ -142,12 +142,6 @@ jobs:
               print('Bridge TEST audit file fingerprint:',hashlib.sha256(s.encode()).hexdigest())
               print('Bridge TEST identity and patch compatibility verified; no Google mutations.')
           except urllib.error.HTTPError as e:
-                  print('Portal HTTP status:',e.code)
-                  if e.code not in (401,403):
-                      raise
-                  print('Portal access restricted; authenticated functional verification pending.')
-              print('No portal data submitted; no response body or URL logged.')
-          except urllib.error.HTTPError as e:
               try:
                   code = json.load(e).get('error')
               except Exception:
