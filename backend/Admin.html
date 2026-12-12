@@ -714,6 +714,14 @@ const visteEconomicheAdmin_=Object.freeze({
 });
 const statoVisteEconomicheAdmin_=Object.fromEntries(Object.keys(visteEconomicheAdmin_).map(name=>[name,{seq:0,key:null,at:null,pending:null,confirmed:false}]));
 let scrittureVisteEconomicheAdmin_=0;
+const adminSessionReads_=new Map();
+let adminReadEpoch_=0;
+function adminReadKey_(parts){return JSON.stringify([monteToday(),...parts]);}
+function adminCanReuse_(name,key){const x=adminSessionReads_.get(name);return !scrittureVisteEconomicheAdmin_&&!!x&&x.key===key&&x.epoch===adminReadEpoch_;}
+function adminReadStart_(name,key){const x={key,epoch:adminReadEpoch_,pending:true};adminSessionReads_.set(name,x);return x;}
+function adminReadFinish_(name,x,ok){if(adminSessionReads_.get(name)!==x)return false;if(!ok||x.epoch!==adminReadEpoch_||scrittureVisteEconomicheAdmin_){adminSessionReads_.delete(name);return false;}x.pending=false;return true;}
+function adminReadForget_(name){adminSessionReads_.delete(name);}
+function adminInvalidateSession_(){adminReadEpoch_++;adminSessionReads_.clear();}
 function adminEconomicNavigate_(name,load){const c=visteEconomicheAdmin_[name],state=statoVisteEconomicheAdmin_[name],key=filtriVistaEconomicaAdmin_(c).key;if(!scrittureVisteEconomicheAdmin_&&((state.confirmed&&state.key===key&&state.day===monteToday())||(state.pending&&state.pending.key===key&&state.pending.day===monteToday())))return;load();}
 function invalidaVistaEconomicaAdmin_(name,message){
  const c=visteEconomicheAdmin_[name],state=statoVisteEconomicheAdmin_[name];
@@ -728,11 +736,13 @@ function invalidaVisteEconomicheAdmin_(message){
 }
 function scritturaEconomicaAdmin_(success,failure,invoke){
  scrittureVisteEconomicheAdmin_++;
+ adminInvalidateSession_();
  invalidaVisteEconomicheAdmin_('Operazione in corso. Dati precedenti rimossi.');
  let settled=false;
  function finish(fn,value){
   if(settled)return;
   settled=true;scrittureVisteEconomicheAdmin_--;
+  adminInvalidateSession_();
   invalidaVisteEconomicheAdmin_(scrittureVisteEconomicheAdmin_?'Operazione in corso. Dati precedenti rimossi.':'Operazione terminata. Dati da aggiornare: premi Aggiorna.');
   fn(value);
  }
@@ -878,10 +888,14 @@ function render(){
 }
 function setBusy(next){busy=next;$('#reload').disabled=busy;$('#filter').disabled=busy;render()}
 function load(){
+ if(scrittureVisteEconomicheAdmin_)return;
+ const read=adminReadStart_('prestazioni',adminReadKey_([]));
  setBusy(true);setStatus('Caricamento delle prestazioni…');
  portalLoadingRunner_().withSuccessHandler(function(result){
-  rows=result.rows||[];setBusy(false);setStatus(rows.length+' prestazioni nell’archivio di prova.');render();
- }).withFailureHandler(function(err){setBusy(false);setStatus('Errore: '+(err.message||err),true)}).getPrestazioniTest();
+  if(!result||result.test!==true||!Array.isArray(result.rows)){adminReadFinish_('prestazioni',read,false);setBusy(false);setStatus('Risposta non valida. Premi Aggiorna.',true);return;}
+  if(!adminReadFinish_('prestazioni',read,true)){setBusy(false);return;}
+  rows=result.rows;setBusy(false);setStatus(rows.length+' prestazioni nell’archivio di prova.');render();
+ }).withFailureHandler(function(err){adminReadFinish_('prestazioni',read,false);setBusy(false);setStatus('Errore: '+(err.message||err),true)}).getPrestazioniTest();
 }
 async function changeState(p,next){
  if(busy)return;
@@ -1543,7 +1557,7 @@ $('#quadroAggiorna').addEventListener('click',quadroLoad);
 
 let movState=null,movSeq=0,movBusy=false;
 function movInvalidate(){
- ++movSeq;movState=null;$('#movResult').replaceChildren();$('#movExport').disabled=true;$('#movStatus').textContent='Premi Aggiorna.';
+ adminReadForget_('movimenti');++movSeq;movState=null;$('#movResult').replaceChildren();$('#movExport').disabled=true;$('#movStatus').textContent='Premi Aggiorna.';
 }
 
 let corrSeq=0,corrSaving=false,corrOp=null,corrData=null,corrLaunch=null;
@@ -1747,12 +1761,13 @@ function movLoad(){
  const account=$('#movAccount').value,from=$('#movFrom').value,to=$('#movTo').value;
  movInvalidate();
  if(!from||!to||from>to){$('#movStatus').textContent='Indica un periodo valido.';return;}
- const seq=movSeq;$('#movStatus').textContent='Caricamento…';
+ const read=adminReadStart_('movimenti',adminReadKey_([account,from,to]));const seq=movSeq;$('#movStatus').textContent='Caricamento…';
  letturaEconomicaAdmin_('movimentiContoTest',[account,from,to],d=>{
   if(seq!==movSeq)return;
-  if(!d||d.test!==true||d.account!==account||d.from!==from||d.to!==to||!Array.isArray(d.entries)||d.entries.some(e=>!e||e.account!==account||typeof e.key!=='string'||typeof e.fingerprint!=='string'||typeof e.verified!=='boolean'||!Number.isSafeInteger(e.cents)||!e.cents||typeof e.description!=='string'||e.date<from||e.date>to)||new Set(d.entries.map(e=>e.key)).size!==d.entries.length||d.entries.reduce((n,e)=>n+e.cents,0)!==d.totalCents){$('#movStatus').textContent='Risposta non valida.';return;}
+  if(!d||d.test!==true||d.account!==account||d.from!==from||d.to!==to||!Array.isArray(d.entries)||d.entries.some(e=>!e||e.account!==account||typeof e.key!=='string'||typeof e.fingerprint!=='string'||typeof e.verified!=='boolean'||!Number.isSafeInteger(e.cents)||!e.cents||typeof e.description!=='string'||e.date<from||e.date>to)||new Set(d.entries.map(e=>e.key)).size!==d.entries.length||d.entries.reduce((n,e)=>n+e.cents,0)!==d.totalCents){adminReadFinish_('movimenti',read,false);$('#movStatus').textContent='Risposta non valida.';return;}
+  if(!adminReadFinish_('movimenti',read,true))return;
   movState=d;$('#movStatus').textContent='Movimenti aggiornati.';movRender();
- },e=>{if(seq===movSeq)$('#movStatus').textContent='Impossibile leggere i movimenti: '+(e.message||e);});
+ },e=>{adminReadFinish_('movimenti',read,false);if(seq===movSeq)$('#movStatus').textContent='Impossibile leggere i movimenti: '+(e.message||e);});
 }
 function movMark(d,e,checked){
  if(movBusy||d!==movState)return;
@@ -1989,10 +2004,10 @@ function navigateApp(tab){
  });
  if(tab==='quadro')adminEconomicNavigate_('quadro',quadroLoad);
  if(tab==='budget')adminEconomicNavigate_('budget',budgetAdminLoad);
- if(tab==='prestazioni'){if(!busy)load();manualShiftLoad();}
+ if(tab==='prestazioni'){if(!busy&&!adminCanReuse_('prestazioni',adminReadKey_([])))load();manualShiftLoad();}
  if(tab==='pagamenti'&&!saldoPeopleLoaded)preparaPersone();
  if(tab==='liquidita')adminEconomicNavigate_('liquidita',liqLoad);
- if(tab==='movimenti')movLoad();
+ if(tab==='movimenti'&&!adminCanReuse_('movimenti',adminReadKey_([$('#movAccount').value,$('#movFrom').value,$('#movTo').value])))movLoad();
  if(tab==='pensioni')adminEconomicNavigate_('pensioni',penLoad);
  if(tab==='monte')adminEconomicNavigate_('monte',monteLoad);
  if(tab==='pressione')pressLoad();else if(typeof pressData!=='undefined'&&pressData)pressInvalidate();
