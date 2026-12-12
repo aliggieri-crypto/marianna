@@ -1,0 +1,16 @@
+name: Marianna DEV - portal metadata and performance tests
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-portal-metadata-performance-tests.yml']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 07a97b97d4014d9bf7ef56ccd667ad1a136966af
+          persist-credentials: false
+      - run: node --test tests/*.test.cjs
