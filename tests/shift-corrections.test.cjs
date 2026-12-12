@@ -192,3 +192,34 @@ test('corrected pending shifts are omitted from Marianna action queue, but remai
  vm.runInContext(source.slice(start),c);
  const r=c.homeMariannaPonteTest_({});assert.equal(r.adminPending,1);assert.equal(r.pendingCount,1);assert.equal(r.pending[0].id,'ordinary');assert.equal(r.counts.sara.hourPending,1);
 });
+
+test('administrator preview command contains only allowed edits, revision and motivation',()=>{
+ const html=fs.readFileSync('backend/Admin.html','utf8'),start=html.indexOf('function shiftCorrSummary_('),end=html.indexOf('function shiftCorrHistory_(',start);
+ assert.ok(start>=0&&end>start);const c=vm.createContext({});vm.runInContext(html.slice(start,end),c);
+ const values=row(),data={test:true,id,revision:'r1',canPreview:true,values};
+ const edit=c.shiftCorrEdit_(values);assert.equal(edit.ticketCents,0);assert.equal(edit.withForfait,false);
+ const cmd=c.shiftCorrCommand_(data,'MODIFICA',edit,'  Orario errato  ',req(2));
+ assert.equal(cmd.reason,'Orario errato');assert.equal(cmd.shiftId,id);assert.equal(cmd.revision,'r1');assert.equal(cmd.reportRevision,null);
+ assert.equal(Object.keys(c.shiftCorrCommand_(data,'ANNULLA',edit,'Errore',req(2)).edit).length,0);
+ assert.throws(()=>c.shiftCorrCommand_(data,'MODIFICA',edit,' ',req(2)));
+ assert.throws(()=>c.shiftCorrCommand_({...data,canPreview:false},'MODIFICA',edit,'Errore',req(2)));
+ assert.throws(()=>c.shiftCorrCommand_(data,'RETTIFICA',edit,'Errore',req(2)));
+});
+test('read-only preview response is bound to the exact request and has no save capability',()=>{
+ const source=fs.readFileSync('backend/ArchivioCorrezioniPrestazioniTest.gs','utf8');
+ const c=vm.createContext({anteprimaArchivioPrestazioniTest_:(who,cmd)=>workflow(snap(),cmd,{role:'amministratore',id:who})});
+ vm.runInContext(source.slice(source.indexOf('function anteprimaInterfacciaPrestazioniTest_(')),c);
+ const cmd=correction(),p=c.anteprimaInterfacciaPrestazioniTest_(admin.id,JSON.stringify(cmd));
+ assert.equal(p.canSave,false);assert.equal(p.requestId,cmd.requestId);assert.equal(p.revision,cmd.revision);assert.equal(p.calculation.totalCents,4000);
+ assert.throws(()=>c.anteprimaInterfacciaPrestazioniTest_(admin.id,JSON.stringify({...cmd,revision:'stale'})),/cambiata/);
+ assert.throws(()=>c.anteprimaInterfacciaPrestazioniTest_(admin.id,JSON.stringify({...cmd,operation:'RETTIFICA'})));
+ assert.throws(()=>c.anteprimaInterfacciaPrestazioniTest_(admin.id,JSON.stringify({...cmd,reportId:req(1),reportRevision:1})));
+});
+test('admin correction routes use signed bridge and do not expose a save operation',()=>{
+ const client=fs.readFileSync('backend/PonteAdminClientTest.gs','utf8'),server=fs.readFileSync('backend/ArchivioAdminMultiTest.gs','utf8');
+ const start=client.indexOf('function leggiCorrezionePrestazioneTest('),c=vm.createContext({chiamaArchivioAdminMultiTest_:(op,args)=>({op,args})});vm.runInContext(client.slice(start),c);
+ assert.equal(c.leggiCorrezionePrestazioneTest(id).op,'leggiCorrezionePrestazioneTest');assert.equal(c.anteprimaCorrezionePrestazioneTest('{}').op,'anteprimaCorrezionePrestazioneTest');
+ assert.match(server,/case 'leggiCorrezionePrestazioneTest':[^\n]+leggiArchivioPrestazioniTest_\(identity,/);
+ assert.match(server,/case 'anteprimaCorrezionePrestazioneTest':[^\n]+anteprimaInterfacciaPrestazioniTest_\(identity,/);
+ assert.doesNotMatch(server,/case 'salvaCorrezionePrestazioneTest'/);
+});
