@@ -323,3 +323,4 @@ function leggiCorrezionePrestazioneTest(id){return chiamaArchivioAdminMultiTest_
 function anteprimaCorrezionePrestazioneTest(json){return chiamaArchivioAdminMultiTest_('anteprimaCorrezionePrestazioneTest',[json]);}
 function elencoSegnalazioniPrestazioniTest(){return chiamaArchivioAdminMultiTest_('elencoSegnalazioniPrestazioniTest',[]);}
 function anteprimaDecisioneSegnalazioneTest(json){return chiamaArchivioAdminMultiTest_('anteprimaDecisioneSegnalazioneTest',[json]);}
+function salvaCorrezionePrestazioneTest(json,digest,confirmed){return chiamaArchivioAdminMultiTest_('salvaCorrezionePrestazioneTest',[json,digest,confirmed]);}
