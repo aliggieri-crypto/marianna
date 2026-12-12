@@ -113,6 +113,7 @@ function registraPrestazioneManualePonteTest_(p,email,role){
     }
     if(previousAudit.length)throw new Error('Registrazione da riconciliare nello storico.');
     const overlaps=rows.some(function(r){
+      if(String(r[14]||'').trim()==='Annullato')return false;
       if(String(r[3]||'').trim().toLowerCase()!==v.person||dataPonte_(r[2])!==v.date)return false;
       const a=clock(r[5]),b=clock(r[6]);
       return !a||!b||a>=b||v.start<b&&v.end>a;
