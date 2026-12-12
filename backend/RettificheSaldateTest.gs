@@ -118,3 +118,19 @@ function contestoRettifichePrecedentiTest_(plans,shiftId,paymentId,paidCents){
  if(!Number.isSafeInteger(paidCents+previousAdjustmentCents)||paidCents+previousAdjustmentCents<0)throw Error('Totale rettificato non valido.');
  return {previousAdjustmentCents,previousIds:records.map(a=>a.id)};
 }
+
+/** One cash movement per settled obligation, derived from the committed journal.
+ * No pending adjustment enters cash flows. Never duplicate in Pagamenti or Movimenti esterni.
+ */
+function movimentiRettificheSaldateTest_(plans){
+ const records=statoRettificheSaldateTest_(plans).records,events=new Map(plans.map(p=>[p.event.requestId,p.event]));
+ return records.filter(a=>a.status==='REGOLATA').map(a=>{
+  const x=a.settlement,e=events.get(x.id);
+  if(!['sara','sonia'].includes(x.person)||!e||!e.at||!Number.isFinite(Date.parse(e.at))||
+     typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date)||x.date>e.at.slice(0,10)||x.date<a.createdAt.slice(0,10))throw Error('Regolamento non riconciliato.');
+  controlloDatePonte_({from:x.date,to:x.date});
+  return {id:x.id,date:x.date,account:x.account,direction:x.direction,cents:x.cents,person:x.person==='sara'?'Sara':'Sonia',
+    channel:'Rettifica',reason:x.direction==='Uscita'?'Differenza corrisposta':'Differenza recuperata',note:'',
+    who:e.actor,at:e.at,reimbursement:false,rettifica:true,auditEvent:'REGOLA_RETTIFICA_PRESTAZIONE_TEST'};
+ });
+}
