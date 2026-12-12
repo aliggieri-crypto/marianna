@@ -116,7 +116,7 @@ function contestoRettifichePrecedentiTest_(plans,shiftId,paymentId,paidCents){
  if(records.some(a=>a.status==='PENDENTE'))throw Error('Regola prima la rettifica precedente.');
  const previousAdjustmentCents=rettificaSommaTest_(records.map(a=>a.deltaCents));
  if(!Number.isSafeInteger(paidCents+previousAdjustmentCents)||paidCents+previousAdjustmentCents<0)throw Error('Totale rettificato non valido.');
- return {previousAdjustmentCents,previousIds:records.map(a=>a.id)};
+ return {previousAdjustmentCents,previousIds:records.map(a=>a.id),effectiveBefore:records.length?records[records.length-1].corrected:null};
 }
 
 /** One cash movement per settled obligation, derived from the committed journal.
@@ -133,4 +133,26 @@ function movimentiRettificheSaldateTest_(plans){
     channel:'Rettifica',reason:x.direction==='Uscita'?'Differenza corrisposta':'Differenza recuperata',note:'',
     who:e.actor,at:e.at,reimbursement:false,rettifica:true,auditEvent:'REGOLA_RETTIFICA_PRESTAZIONE_TEST'};
  });
+}
+
+
+/** Validate the cumulative chain independently of ordinary cash readers.
+ * Each correction starts from the latest corrected row; prior money must
+ * already be settled (zero difference needs no settlement). */
+function verificaCatenaRettificheTest_(plans,row){
+ const id=String(row[0]),relevant=plans.filter(p=>p.event.shiftId===id),prior=[];
+ let effective=row,sum=0;
+ for(const p of relevant){
+  if(p.adjustment){
+   const a=p.adjustment,e=p.event;
+   if(a.paymentId!==String(row[20])||JSON.stringify(e.before)!==JSON.stringify(row)||
+      JSON.stringify(e.effectiveBefore||e.before)!==JSON.stringify(effective)||
+      JSON.stringify(a.previousIds||[])!==JSON.stringify(prior)||
+      !Array.isArray(a.corrected)||a.corrected.length!==22||[0,1,3,4,12,13,14,15,16,17,18,20,21].some(i=>JSON.stringify(a.corrected[i])!==JSON.stringify(row[i]))||
+      !a.calculation||!Number.isSafeInteger(a.calculation.totalCents)||a.calculation.totalCents!==rettificaImportoTest_(row[13])+sum+a.deltaCents)throw Error('Catena rettifiche incoerente.');
+   if(prior.length&&statoRettificheSaldateTest_(relevant.slice(0,relevant.indexOf(p))).records.some(r=>r.status==='PENDENTE'))throw Error('Rettifica precedente non regolata.');
+   prior.push(a.id);sum=rettificaSommaTest_([sum,a.deltaCents]);effective=a.corrected;
+  }
+ }
+ return effective;
 }
