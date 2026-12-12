@@ -144,7 +144,7 @@ function storicoCorrezioniVisibileTest_(plans,role,identity){
  const corrections=[],reports=new Map();
  for(const p of plans){
   const e=p.event;if(role==='staff'&&e.person!==identity)continue;
-  if(e.action==='CORREGGI')corrections.push({id:e.shiftId,at:e.at,person:e.person,operation:e.operation,before:safe(e.before),after:safe(e.after||e.corrected)});
+  if(e.action==='CORREGGI')corrections.push({id:e.shiftId,at:e.at,person:e.person,operation:e.operation,before:safe(e.effectiveBefore||e.before),after:safe(e.after||e.corrected)});
   if(role==='staff'&&p.report)reports.set(p.report.id,{id:p.report.id,shiftId:p.report.shiftId,createdAt:p.report.createdAt,status:p.report.status,category:p.report.category,description:p.report.description,decisionReason:p.report.decisionReason||''});
  }
  return {corrections:corrections.reverse(),reports:Array.from(reports.values()).reverse()};
@@ -281,4 +281,42 @@ function diagnosticaNotificheTest(){
  const ok=results.every(r=>r.esito==='ok');
  console.log(JSON.stringify({diagnostica:'notifiche-dev',fase:'fine',ms:Date.now()-start,esito:ok?'ok':'verificare'}));
  return {test:true,ok,results};
+}
+
+
+/** Operational projection, not an accounting projection. Never rewrite historical
+ * amounts, payment dates or original payment links. Full journal is authoritative. */
+function indiceRettificheEffettiveTest_(plans){
+ const index=new Map(),settled=new Set(),ids=new Set();
+ for(const p of plans){
+  const e=p.event;if(!e||ids.has(e.requestId))throw Error('Registro rettifiche incoerente.');ids.add(e.requestId);
+  if(p.adjustment){
+   const a=p.adjustment,previous=index.get(a.shiftId),row=a.corrected;
+   if(e.action!=='CORREGGI'||e.operation!=='RETTIFICA'||a.id!==e.requestId||a.shiftId!==e.shiftId||a.person!==e.person||
+      !Array.isArray(row)||row.length!==22||row[0]!==a.shiftId||row[3]!==a.person||row[20]!==a.paymentId||row[21]!=='Saldato'||
+      !Array.isArray(e.before)||e.before.length!==22||[0,1,3,4,12,13,14,15,16,17,18,20,21].some(i=>JSON.stringify(row[i])!==JSON.stringify(e.before[i]))||
+      !Number.isSafeInteger(a.deltaCents)||!a.calculation||!Number.isSafeInteger(a.calculation.totalCents)||
+      JSON.stringify(a.previousIds||[])!==JSON.stringify(previous?previous.ids:[])||
+      previous&&(previous.pending&&!settled.has(previous.id)||JSON.stringify(e.before)!==JSON.stringify(previous.original)||JSON.stringify(e.effectiveBefore)!==JSON.stringify(previous.row)))throw Error('Catena rettifiche incoerente.');
+   index.set(a.shiftId,{id:a.id,ids:(previous?previous.ids:[]).concat(a.id),row,original:e.before,person:a.person,paymentId:a.paymentId,pending:a.deltaCents!==0,calculation:a.calculation,cumulativeDelta:(previous?previous.cumulativeDelta:0)+a.deltaCents});
+  }
+  if(p.settlement){
+   const x=p.settlement,a=index.get(e.shiftId);
+   if(e.action!=='REGOLA'||!a||a.id!==x.adjustmentId||!a.pending||settled.has(x.adjustmentId)||x.person!==a.person||x.paymentId!==a.paymentId)throw Error('Regolamento incoerente.');
+   settled.add(x.adjustmentId);
+  }
+ }
+ return index;
+}
+function righeEffettiveRettificheTest_(rows,plans){
+ const index=indiceRettificheEffettiveTest_(plans),seen=new Set();
+ const result=rows.map(r=>{
+  const id=String(r[0]),a=index.get(id);if(!a)return r;
+  if(seen.has(id)||String(r[3]).trim().toLowerCase()!==a.person||String(r[20])!==a.paymentId||String(r[21])!=='Saldato')throw Error('Prestazione storica da riconciliare.');
+  seen.add(id);
+  const copy=r.slice();for(const i of [2,5,6,7,8,9,10,11,19])copy[i]=a.row[i];
+  return copy;
+ });
+ if(seen.size!==index.size)throw Error('Prestazione rettificata mancante.');
+ return result;
 }
