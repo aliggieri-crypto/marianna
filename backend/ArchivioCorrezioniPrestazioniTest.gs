@@ -131,9 +131,69 @@ function anteprimaArchivioPrestazioniTest_(identity,cmd){
     return pianoFlussoPrestazioniTest_(state.snapshot,cmd,{role:'amministratore',id:identity},new Date().toISOString());
   }finally{lock.releaseLock();}
 }
-/** Intentionally unavailable until readers, central writers and migration pass integration tests. */
-function salvaArchivioPrestazioniTest_(){
-  throw Error('Scritture correzioni prestazioni non abilitate: collaudo integrazione necessario.');
+/** Activation is deliberately separate from deployment. No browser flag enables writes. */
+function scritturePrestazioniAbilitateTest_(){
+ if(typeof PropertiesService==='undefined')return false;
+ const p=PropertiesService.getScriptProperties();
+ return p.getProperty('ENVIRONMENT')==='DEV'&&p.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&
+ p.getProperty('SHIFT_CORRECTIONS_ENABLED_TEST')==='true'&&p.getProperty('SHIFT_CORRECTIONS_CENTRAL_VERIFIED_TEST')==='true'&&
+ !p.getProperty('SHIFT_CORRECTIONS_UNCERTAIN_TEST');
+}
+/** A preview fingerprint binds the actual recalculated result, not transient timestamps. */
+function improntaAnteprimaPrestazioniTest_(plan){
+ if(!plan||plan.duplicate||!plan.event)throw Error('Anteprima non valida.');
+ const e=plan.event,r=plan.report;
+ return correzioneDigestTest_([e.fingerprint,e.before||null,e.after||null,e.corrected||null,e.calculation||null,
+ plan.shift,plan.adjustment?{paymentId:plan.adjustment.paymentId,deltaCents:plan.adjustment.deltaCents,status:plan.adjustment.status}:null,
+ r?{id:r.id,status:r.status,revision:r.revision,reason:r.decisionReason||'',correctionId:r.correctionId||''}:null]);
+}
+function anteprimaConfermaPrestazioniTest_(plan){
+ return scritturePrestazioniAbilitateTest_()?{canSave:true,previewDigest:improntaAnteprimaPrestazioniTest_(plan)}:{canSave:false};
+}
+/** Authenticated administrator route. Replan under central lock and fence any uncertain write. */
+function salvaArchivioPrestazioniTest_(identity,json,digest,confirmed){
+ if(!scritturePrestazioniAbilitateTest_())throw Error('Scritture correzioni prestazioni non abilitate: collaudo integrazione necessario.');
+ const book=contestoArchivioPrestazioniTest_(identity);
+ if(confirmed!==true||typeof json!=='string'||json.length>4000||typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest))throw Error('Conferma non valida.');
+ const cmd=JSON.parse(json);
+ if(!cmd||!['CORREGGI','ESAMINA','RESPINGI'].includes(cmd.action)||cmd.action==='CORREGGI'&&!['MODIFICA','ANNULLA'].includes(cmd.operation))throw Error('Operazione non disponibile.');
+ const lock=LockService.getScriptLock();if(!lock.tryLock(20000))throw Error('Archivio occupato.');
+ try{
+  if(!scritturePrestazioniAbilitateTest_())throw Error('Scritture non abilitate.');
+  const state=snapshotArchivioPrestazioniTest_(book,cmd.shiftId);
+  const plan=pianoFlussoPrestazioniTest_(state.snapshot,cmd,{role:'amministratore',id:identity},new Date().toISOString());
+  const props=PropertiesService.getScriptProperties(),flag='SHIFT_CORRECTIONS_UNCERTAIN_TEST';
+  function journalPlans(id){
+   const n=state.journal.getLastRow();if(n>30001)throw Error('Registro troppo grande.');
+   const rows=n>1?state.journal.getRange(2,1,n-1,7).getValues():[];
+   leggiRegistroPrestazioniTest_(rows);
+   return rows.filter(r=>r[0]===id).map(r=>JSON.parse(r[6]));
+  }
+  function auditCount(id){
+   const n=state.audit.getLastRow();if(n>30001)throw Error('Registro troppo grande.');
+   const rows=n>1?state.audit.getRange(2,1,n-1,6).getValues():[];
+   return rows.filter(r=>r[1]==='FLUSSO_PRESTAZIONI_TEST'&&r[4]===cmd.shiftId&&String(r[5]).endsWith(' · '+id)&&r[2]===identity&&r[3]==='amministratore').length;
+  }
+  if(plan.duplicate){
+   const existing=journalPlans(cmd.requestId);
+   if(existing.length!==1||auditCount(cmd.requestId)!==1||improntaAnteprimaPrestazioniTest_(existing[0])!==digest)throw Error('Richiesta da riconciliare.');
+   return {test:true,requestId:cmd.requestId,verified:true,duplicate:true};
+  }
+  if(improntaAnteprimaPrestazioniTest_(plan)!==digest)throw Error('Anteprima cambiata: ricalcolare.');
+  if(typeof Sheets==='undefined'||!Sheets.Spreadsheets)throw Error('Servizio Sheets avanzato non configurato.');
+  // Fence before transmitting. A terminated invocation must leave the gate closed.
+  props.setProperty(flag,cmd.requestId);
+  const result=eseguiPianoArchivioPrestazioniTest_(plan,state.location,state.journal,state.audit,{
+   apply:requests=>{SpreadsheetApp.flush();Sheets.Spreadsheets.batchUpdate({requests},book.getId());},
+   read:id=>{
+    const row=normalizzaRigaCorrezionePrestazioneTest_(state.location.sh.getRange(state.location.index+1,1,1,22).getValues()[0]);
+    return {envelopes:journalPlans(id),auditCount:auditCount(id),row};
+   },
+   halt:id=>props.setProperty(flag,id)
+  });
+  props.deleteProperty(flag);
+  return Object.assign({},result,{duplicate:false});
+ }finally{lock.releaseLock();}
 }
 
 /** Admin-only preview input. Never trust a client row, tariff or identity. */
@@ -151,10 +211,10 @@ function leggiArchivioPrestazioniTest_(identity,id){
 function anteprimaInterfacciaPrestazioniTest_(identity,json){
   if(typeof json!=='string'||json.length>4000)throw Error('Richiesta non valida.');
   const cmd=JSON.parse(json);
-  if(!cmd||cmd.action!=='CORREGGI'||!['MODIFICA','ANNULLA'].includes(cmd.operation)||cmd.reportId!==''||cmd.reportRevision!==null)throw Error('Operazione non disponibile.');
+  if(!cmd||cmd.action!=='CORREGGI'||!['MODIFICA','ANNULLA'].includes(cmd.operation)||(cmd.reportId===''?cmd.reportRevision!==null:typeof cmd.reportId!=='string'||!Number.isSafeInteger(cmd.reportRevision)))throw Error('Operazione non disponibile.');
   const p=anteprimaArchivioPrestazioniTest_(identity,cmd);
   if(p.duplicate||!p.shift||!p.event||p.event.revision!==cmd.revision)throw Error('Anteprima non disponibile.');
-  return {test:true,id:cmd.shiftId,revision:cmd.revision,requestId:cmd.requestId,operation:cmd.operation,before:p.event.before,after:p.shift.after,calculation:p.event.calculation,requiresNewAdminDecision:p.shift.requiresNewAdminDecision,canSave:false};
+  return {test:true,id:cmd.shiftId,revision:cmd.revision,requestId:cmd.requestId,operation:cmd.operation,before:p.event.before,after:p.shift.after,calculation:p.event.calculation,requiresNewAdminDecision:p.shift.requiresNewAdminDecision,...anteprimaConfermaPrestazioniTest_(p)};
 }
 
 /** Read-only report queue in the signed administrator bridge. */
@@ -185,7 +245,7 @@ function anteprimaDecisioneSegnalazioneTest_(identity,json){
   const {snapshot}=snapshotArchivioPrestazioniTest_(book,cmd.shiftId);
   const p=pianoFlussoPrestazioniTest_(snapshot,cmd,{role:'amministratore',id:identity},new Date().toISOString());
   if(p.duplicate||!p.report||p.shift||p.adjustment)throw Error('Anteprima non valida.');
-  return {test:true,requestId:cmd.requestId,reportId:p.report.id,status:p.report.status,canSave:false};
+  return {test:true,requestId:cmd.requestId,reportId:p.report.id,status:p.report.status,...anteprimaConfermaPrestazioniTest_(p)};
  }finally{lock.releaseLock();}
 }
 
