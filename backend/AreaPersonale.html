@@ -217,6 +217,17 @@ const portalLoadingRunner_=(()=>{
  return ()=>chain(null,null);
 })();
 </script>
+<dialog id="staffReportDialog" aria-labelledby="staffReportTitle" style="box-sizing:border-box;width:min(520px,94vw);max-height:88vh;overflow:auto;padding:20px">
+<h2 id="staffReportTitle">Segnala errore</h2><p id="staffReportShift"></p>
+<p id="staffReportStatus" role="status" aria-live="polite"></p>
+<form id="staffReportForm" hidden>
+<label>Tipo di errore<select id="staffReportCategory" required><option value="">Seleziona</option><option value="DATA_ORARIO">Data o orario</option><option value="ATTIVITA">Attività</option><option value="RIMBORSI">Rimborsi</option><option value="NOTE">Note</option><option value="ALTRO">Altro</option></select></label>
+<label>Descrizione<textarea id="staffReportDescription" required maxlength="500" rows="4" style="width:100%"></textarea></label>
+<button type="submit" id="staffReportPreview">Verifica segnalazione</button>
+</form>
+<p class="muted">Modalità di prova: la segnalazione non viene ancora inviata.</p>
+<button type="button" id="staffReportClose">Chiudi</button>
+</dialog>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -228,7 +239,7 @@ const euro=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('it-IT',{style:'curr
 const dateIt=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().join('/'):String(v||'');
 const duration=m=>Number.isSafeInteger(m)?Math.floor(m/60)+' h '+(m%60)+' min':'Non disponibile';
 const errText=e=>String(e&&e.message?e.message:e||'Servizio non disponibile.');
-function setGate(title,message){if(window.notifichePortalClear)window.notifichePortalClear();if($('conflictPage').open)$('conflictPage').close();$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
+function setGate(title,message){if($('staffReportDialog').open)$('staffReportDialog').close();staffReportClear_();if(window.notifichePortalClear)window.notifichePortalClear();if($('conflictPage').open)$('conflictPage').close();$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
 function secureFailure(e){const msg=errText(e);if(/collegamento non valido|accesso revocato|accesso non autorizzato/i.test(msg)){token='';summaryRead=null;staffPdfReset();sequence++;monteInvalidate();summary=null;$('rows').replaceChildren();$('payments').replaceChildren();$('summaryData').hidden=true;setGate('Collegamento non valido','Chiedi all’amministratore un nuovo collegamento personale.');return true;}return false;}
 function today(){const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');}
 function init(location){
@@ -328,6 +339,40 @@ $('workForm').addEventListener('submit',async e=>{
  }).withFailureHandler(e=>{release();if(!secureFailure(e))$('workStatus').textContent='Invio non confermato. Controlla il riepilogo prima di riprovare.';}).registraPersonaleTest(token,p);
 });
 function elem(tag,value,cls){const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;return node;}
+
+let staffReportSeq_=0,staffReportData_=null,staffReportLaunch_=null;
+function staffReportRead_(method,...args){return new Promise((resolve,reject)=>portalLoadingRunner_().withSuccessHandler(resolve).withFailureHandler(reject)[method](...args));}
+function staffReportClear_(){
+ staffReportSeq_++;staffReportData_=null;$('staffReportShift').textContent='';$('staffReportDescription').value='';$('staffReportCategory').value='';$('staffReportStatus').textContent='';$('staffReportForm').hidden=true;$('staffReportPreview').disabled=false;
+}
+async function staffReportOpen_(button,id){
+ const dialog=$('staffReportDialog');if(!token||dialog.open)return;
+ staffReportClear_();const seq=staffReportSeq_,active=token,who=person.toLowerCase();staffReportLaunch_=button;
+ $('staffReportStatus').textContent='Verifica della prestazione…';dialog.showModal();
+ try{
+  const d=await staffReportRead_('datiSegnalazionePersonaleTest',active,id);
+  if(seq!==staffReportSeq_||!dialog.open||token!==active)return;
+  if(!d||d.test!==true||d.id!==id||d.person!==who||d.canSave!==false)throw Error('Risposta non valida.');
+  staffReportData_=d;$('staffReportShift').textContent=dateIt(d.date)+' · '+d.start+'–'+d.end+' · '+d.activity;$('staffReportForm').hidden=false;$('staffReportStatus').textContent='Indica cosa deve controllare l’amministratore.';
+ }catch(e){if(seq===staffReportSeq_&&dialog.open&&!secureFailure(e))$('staffReportStatus').textContent='Prestazione non disponibile. Aggiorna il riepilogo.';}
+}
+$('staffReportForm').addEventListener('submit',async e=>{
+ e.preventDefault();const d=staffReportData_,active=token,seq=staffReportSeq_,dialog=$('staffReportDialog');
+ if(!d||!active||$('staffReportPreview').disabled)return;
+ const category=$('staffReportCategory').value,description=$('staffReportDescription').value.trim();
+ if(!category||!description){$('staffReportStatus').textContent='Compila tipo e descrizione.';return;}
+ const fields=[$('staffReportCategory'),$('staffReportDescription'),$('staffReportPreview')];fields.forEach(x=>x.disabled=true);$('staffReportStatus').textContent='Verifica in corso…';
+ try{
+  const r=await staffReportRead_('anteprimaSegnalazionePersonaleTest',active,d.id,category,description);
+  if(seq!==staffReportSeq_||!dialog.open||active!==token)return;
+  if(!r||r.test!==true||r.id!==d.id||r.person!==person.toLowerCase()||r.category!==category||r.description!==description||r.canSave!==false)throw Error('Risposta non valida.');
+  $('staffReportStatus').textContent='Segnalazione verificata. Non è stata inviata.';
+ }catch(e){if(seq===staffReportSeq_&&dialog.open&&!secureFailure(e))$('staffReportStatus').textContent='Verifica non riuscita. Nessuna segnalazione inviata.';}
+ finally{fields.forEach(x=>x.disabled=false);}
+});
+$('staffReportClose').addEventListener('click',()=>$('staffReportDialog').close());
+$('staffReportDialog').addEventListener('close',()=>{staffReportClear_();if(staffReportLaunch_?.isConnected)staffReportLaunch_.focus();staffReportLaunch_=null;});
+
 function renderRows(){
  const target=$('rows');target.replaceChildren();if(!summary)return;
  const f=$('filter').value;
@@ -336,7 +381,7 @@ function renderRows(){
  rows.forEach(r=>{
  const item=elem('article','','entry');item.append(elem('h3',dateIt(r.date)+' · '+r.start+'–'+r.end),elem('p',r.activity),elem('p',(r.accompaniment?'Durata informativa: ':'Durata: ')+duration(r.minutes),'muted'),elem('span',r.state+' · '+r.payment,'badge'+(r.paid?' paid':'')));
  if(Number.isSafeInteger(r.workCents)&&Number.isSafeInteger(r.forfaitCents)&&Number.isSafeInteger(r.refunds)&&r.workCents+r.forfaitCents+r.refunds===r.total)item.append(elem('p',(r.accompaniment?'Forfait '+euro(r.forfaitCents)+(r.workCents?' · Compenso storico '+euro(r.workCents):''):'Compenso ore '+euro(r.workCents))+(r.accompaniment||r.refunds?' · Rimborso '+euro(r.refunds):''),'muted'));
- item.append(elem('p',(r.paid?'Saldato: ':r.state==='Approvato'&&r.payment==='Non saldato'?'Da saldare (stima): ':'Importo indicativo, non liquidabile ora: ')+euro(r.total),'total'));target.append(item);
+ item.append(elem('p',(r.paid?'Saldato: ':r.state==='Approvato'&&r.payment==='Non saldato'?'Da saldare (stima): ':'Importo indicativo, non liquidabile ora: ')+euro(r.total),'total'));if(typeof r.id==='string'&&r.id){const b=elem('button','Segnala errore');b.type='button';b.onclick=()=>staffReportOpen_(b,r.id);item.append(b);}target.append(item);
  });
 }
 
