@@ -25,3 +25,10 @@ test('assistant navigation and mutations respect invalidation and manual reload'
  assert.match(html,/monteEl\('monteRefresh'\)\.addEventListener\('click',monteLoad\)/);
  assert.match(html,/token='';summaryRead=null;staffPdfReset\(\);sequence\+\+;monteInvalidate\(\)/);
 });
+
+test('same period refresh retains previous assistant views',()=>{
+ assert.match(html,/const keep=!!\(summary&&summary.from===from&&summary.to===to\)/);
+ assert.match(html,/keep=panel.dataset.renderedFrom===from&&panel.dataset.renderedTo===to/);
+ assert.match(html,/if\(keep\)\{monteRead=null;panel.dataset.seq/);
+ assert.match(html,/!summaryRead\|\|summaryRead.pending/);
+});
