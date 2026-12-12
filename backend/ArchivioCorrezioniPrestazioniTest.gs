@@ -127,3 +127,24 @@ function anteprimaArchivioPrestazioniTest_(identity,cmd){
 function salvaArchivioPrestazioniTest_(){
   throw Error('Scritture correzioni prestazioni non abilitate: collaudo integrazione necessario.');
 }
+
+/** Admin-only preview input. Never trust a client row, tariff or identity. */
+function leggiArchivioPrestazioniTest_(identity,id){
+  const book=contestoArchivioPrestazioniTest_(identity);
+  if(typeof id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id))throw Error('Prestazione non valida.');
+  const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+  try{
+    const {snapshot:s}=snapshotArchivioPrestazioniTest_(book,id);
+    const history=storicoFlussoPrestazioniTest_(s.events,{role:'amministratore',id:identity}).filter(e=>e.shiftId===id);
+    const paid=String(s.row[21]).trim()==='Saldato'||!!String(s.row[20]).trim()||s.calculationContext.hasPaymentDetail;
+    return {test:true,id,revision:s.revision,values:s.row,history,canPreview:!paid&&String(s.row[14])!=='Annullato',paid,canSave:false};
+  }finally{lock.releaseLock();}
+}
+function anteprimaInterfacciaPrestazioniTest_(identity,json){
+  if(typeof json!=='string'||json.length>4000)throw Error('Richiesta non valida.');
+  const cmd=JSON.parse(json);
+  if(!cmd||cmd.action!=='CORREGGI'||!['MODIFICA','ANNULLA'].includes(cmd.operation)||cmd.reportId!==''||cmd.reportRevision!==null)throw Error('Operazione non disponibile.');
+  const p=anteprimaArchivioPrestazioniTest_(identity,cmd);
+  if(p.duplicate||!p.shift||!p.event||p.event.revision!==cmd.revision)throw Error('Anteprima non disponibile.');
+  return {test:true,id:cmd.shiftId,revision:cmd.revision,requestId:cmd.requestId,operation:cmd.operation,before:p.event.before,after:p.shift.after,calculation:p.event.calculation,requiresNewAdminDecision:p.shift.requiresNewAdminDecision,canSave:false};
+}
