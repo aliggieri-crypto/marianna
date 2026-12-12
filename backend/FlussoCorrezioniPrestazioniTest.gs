@@ -69,12 +69,12 @@ function pianoFlussoPrestazioniTest_(snapshot,cmd,actor,now){
   const report=cmd.reportId===''?null:openReport();
   const context=Object.assign({},snapshot.calculationContext,{role:'amministratore',reason:event.reason,operation:cmd.operation});
   const plan=pianoCorrezionePrestazioneTest_(snapshot.row,cmd.edit,context);
-  event.operation=cmd.operation;event.before=plan.before;event.after=plan.after;event.corrected=plan.corrected||null;event.calculation=plan.calculation||null;
+  event.operation=cmd.operation;event.before=plan.before;if(plan.effectiveBefore)event.effectiveBefore=plan.effectiveBefore;event.after=plan.after;event.corrected=plan.corrected||null;event.calculation=plan.calculation||null;
   if(plan.after!==null){
     result.shift={id,expectedRevision:snapshot.revision,after:plan.after,editable:plan.editable,requiresNewAdminDecision:plan.requiresNewAdminDecision};
   }else{
     result.adjustment={id:cmd.requestId,shiftId:id,person,paymentId:plan.paymentId,deltaCents:plan.deltaCents,direction:plan.direction,
-      status:plan.deltaCents===0?'NESSUNA_DIFFERENZA':'PENDENTE',corrected:plan.corrected,calculation:plan.calculation,reason:event.reason,createdAt:now};
+      status:plan.deltaCents===0?'NESSUNA_DIFFERENZA':'PENDENTE',previousIds:(context.previousIds||[]).slice(),corrected:plan.corrected,calculation:plan.calculation,reason:event.reason,createdAt:now};
   }
   if(report){
     result.report=Object.assign(reportNext(report,'ACCOLTA',event.reason),{correctionId:cmd.requestId});
@@ -92,6 +92,6 @@ function storicoFlussoPrestazioniTest_(events,actor){
   return events.filter(e=>e&&e.action==='CORREGGI'&&(actor.role!=='staff'||e.person===actor.id)).map(e=>{
     if(actor.role==='amministratore')return JSON.parse(JSON.stringify(e));
     const safe=row=>Array.isArray(row)?{date:row[2],start:row[5],end:row[6],hours:row[7],activity:row[8],mezzo:row[9],ticket:row[10],forfait:row[11],status:row[14]}:null;
-    return {shiftId:e.shiftId,person:e.person,at:e.at,operation:e.operation,before:safe(e.before),after:safe(e.after||e.corrected)};
+    return {shiftId:e.shiftId,person:e.person,at:e.at,operation:e.operation,before:safe(e.effectiveBefore||e.before),after:safe(e.after||e.corrected)};
   });
 }
