@@ -53,6 +53,31 @@
   .app-nav{display:flex;gap:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;margin:14px 0 20px;padding:4px 0 12px;position:sticky;top:0;background:#f2f6f2;z-index:5}
   .app-nav button{white-space:nowrap;flex:0 0 auto;padding:10px 16px;font-weight:600}
   .app-nav button[aria-pressed="true"]{background:#234e40;color:#fff;border-color:#234e40}
+
+  /* Segnalazioni e correzioni: stili locali, senza modifiche agli altri portali. */
+  #shiftReportsList{gap:16px}
+  #shiftReportsList .shift-report-card{padding:22px;display:grid;gap:14px;min-width:0}
+  .shift-report-card h3,.shift-report-card p{margin:0}
+  .shift-report-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .shift-report-heading h3{font-size:20px}
+  .shift-report-heading .pill{font-size:13px;font-weight:650;background:#fff0d4;color:#774907}
+  .shift-report-detail{display:grid;gap:6px;border:1px solid #e8ded6;border-radius:12px;padding:14px;background:#fcfaf7;overflow-wrap:anywhere}
+  .shift-report-detail strong{font-size:15px}
+  .shift-report-card .shift-report-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0}
+  .shift-report-card .shift-report-decisions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+  .shift-report-card button{min-width:0;min-height:44px;white-space:normal;line-height:1.35}
+  .shift-report-card .shift-report-label,#shiftCorrForm>label{display:flex;flex-direction:column;gap:6px;font-weight:600}
+  .shift-report-card textarea,#shiftCorrReason{display:block;width:100%;min-height:88px;padding:10px 12px;border:1px solid #d5c9c4;border-radius:10px;background:#fff;font:inherit;resize:vertical;color:inherit}
+  .shift-report-card .shift-report-secondary{border-top:1px solid #e8ded6;padding-top:14px;display:grid;gap:12px}
+  #shiftCorrDialog{color:inherit;background:#fff}
+  #shiftCorrDialog::backdrop{background:#24101699}
+  #shiftCorrDialog h2{margin:0 0 12px}
+  #shiftCorrDialog #shiftCorrOriginal,#shiftCorrDialog #shiftCorrResult:not(:empty){border:1px solid #e8ded6;border-radius:12px;padding:12px;margin:12px 0;background:#fcfaf7;overflow-wrap:anywhere}
+  #shiftCorrDialog #shiftCorrOriginal:empty{display:none}
+  #shiftCorrDialog #shiftCorrFields{gap:12px}
+  #shiftCorrDialog [data-shift-corr-field="notes"]{min-height:72px}
+  #shiftCorrDialog #shiftCorrClose{min-height:44px}
+  @media(max-width:680px){#shiftReportsList .shift-report-card{padding:14px}.shift-report-card .shift-report-actions,.shift-report-card .shift-report-decisions{grid-template-columns:1fr}}
   [data-view][hidden]{display:none!important}
   [data-view]{margin-top:16px}
   @media(max-width:680px){main{padding:10px 12px 70px}.app-nav{margin:8px -12px 18px;padding:8px 12px;top:0}.app-nav button{padding:10px 12px}.card{padding:14px}header h1{font-size:23px}}
@@ -477,7 +502,7 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
  </form>
  <div id="shiftCorrResult" aria-live="polite"></div>
  <div id="shiftCorrHistory"></div>
- <p class="meta" id="shiftCorrMode">Il salvataggio è disponibile solo dopo l'abilitazione del servizio TEST.</p>
+ <p class="meta" id="shiftCorrMode">Il salvataggio richiede un'anteprima valida e la conferma esplicita.</p>
  <div class="actions"><button type="button" id="shiftCorrClose">Chiudi</button></div>
 </dialog>
 
@@ -2169,14 +2194,19 @@ function shiftReportsRender_(r){
  const list=$('#shiftReportsList');list.replaceChildren();$('#shiftReportsCount').textContent=r.openCount?'('+r.openCount+')':'';
  if(!r.entries.length)list.append(node('p','meta','Nessuna segnalazione registrata.'));
  r.entries.forEach(report=>{
-  const card=node('article','card');
-  card.append(node('h3','',report.person==='sara'?'Sara':'Sonia'),node('p','',shiftReportStatusNames_[report.status]||'Stato non riconosciuto'),node('p','meta',corrHistoryDate(report.createdAt)),node('p','',shiftReportCategoryNames_[report.category]||'Altro'),node('p','',report.description));
+  const card=node('article','card shift-report-card');
+  const heading=node('div','shift-report-heading');
+  heading.append(node('h3','',report.person==='sara'?'Sara':'Sonia'),node('span','pill',shiftReportStatusNames_[report.status]||'Stato non riconosciuto'));
+  const detail=node('div','shift-report-detail');
+  detail.append(node('p','meta',corrHistoryDate(report.createdAt)),node('strong','',shiftReportCategoryNames_[report.category]||'Altro'),node('p','',report.description));
+  card.append(heading,detail);
   if(report.decisionReason)card.append(node('p','','Motivazione: '+report.decisionReason));
   const open=['IN_ATTESA','IN_ESAME'].includes(report.status);
   if(open){
    const reason=document.createElement('textarea');reason.rows=3;reason.maxLength=500;reason.setAttribute('aria-label','Motivazione della decisione');
-   const label=node('label','','Motivazione obbligatoria');label.append(reason);card.append(label);
-   const actions=node('div','actions'),status=node('p','meta','');status.setAttribute('role','status');
+   const label=node('label','shift-report-label','Motivazione per presa in esame o rifiuto');label.append(reason);
+   const secondary=node('div','shift-report-secondary'),decisions=node('div','shift-report-decisions');
+   const actions=node('div','shift-report-actions'),status=node('p','meta','');status.setAttribute('role','status');
    const buttons=[];
    for(const [action,title] of [['ESAMINA','Prendi in esame'],['RESPINGI','Respingi']]){
     if(action==='ESAMINA'&&report.status!=='IN_ATTESA')continue;
@@ -2202,12 +2232,13 @@ function shiftReportsRender_(r){
       }
      }catch(e){if(seq===shiftReportsSeq_&&card.isConnected)status.textContent='Operazione non confermata. Aggiorna la sezione prima di riprovare.';}
      finally{buttons.forEach(x=>x.disabled=false);reason.disabled=false;}
-    };actions.append(b);
+    };decisions.append(b);
    }
    for(const [operation,title] of [['MODIFICA','Accogli e modifica'],['ANNULLA','Accogli e annulla'],['RETTIFICA','Accogli e rettifica']]){
-    const b=node('button','',title);b.type='button';b.onclick=()=>shiftCorrOpen_(b,{id:report.shiftId},operation,report);actions.append(b);
+    const b=node('button',operation==='MODIFICA'?'primary':'',title);b.type='button';b.onclick=()=>shiftCorrOpen_(b,{id:report.shiftId},operation,report);actions.append(b);
    }
-   card.append(actions,status,node('p','meta','La segnalazione sarà accolta soltanto con una correzione effettivamente registrata.'));
+   secondary.append(label,decisions);
+   card.append(actions,node('p','meta','La segnalazione sarà accolta soltanto con una correzione effettivamente registrata.'),secondary,status);
   }
   list.append(card);
  });
