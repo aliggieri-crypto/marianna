@@ -551,6 +551,26 @@ let requestSequence=0;
 let paymentRequest=null;
 let expenseRequest=null;
 let expensesCanRegister=false;
+// Only consultation views may reuse successfully rendered data, in memory, for 60 seconds.
+const mariannaReuseMs=60000;
+let mariannaReadEpoch=0,mariannaWrites=0;
+const mariannaReadViews=new Map();
+function mariannaInvalidateReads_(){mariannaReadEpoch++;mariannaReadViews.clear();}
+function mariannaReadKey_(view){return view==='home'?monteToday():[monteToday(),$('#start').value,$('#end').value].join('|');}
+function mariannaCanReuse_(view){const r=mariannaReadViews.get(view);return !!(!mariannaWrites&&r&&r.key===mariannaReadKey_(view)&&Date.now()-r.at<mariannaReuseMs);}
+function mariannaRemember_(view,key,epoch){if(!mariannaWrites&&epoch===mariannaReadEpoch&&key===mariannaReadKey_(view))mariannaReadViews.set(view,{key,at:Date.now()});}
+function mariannaWriteRunner_(){
+ function chain(success,failure){return new Proxy({}, {get(_,name){
+  if(name==='withSuccessHandler')return fn=>chain(fn,failure);
+  if(name==='withFailureHandler')return fn=>chain(success,fn);
+  if(typeof name!=='string'||name==='then')return undefined;
+  return (...args)=>{mariannaInvalidateReads_();mariannaWrites++;let done=false;
+   const finish=()=>{if(!done){done=true;mariannaWrites--;mariannaInvalidateReads_();}};
+   try{return portalLoadingRunner_().withSuccessHandler((...v)=>{finish();if(success)success(...v);}).withFailureHandler((...v)=>{finish();if(failure)failure(...v);})[name](...args);}catch(e){finish();throw e;}
+  };
+ }});}
+ return chain(null,null);
+}
 
 
 /** Finestra interna: evita l'intestazione del dominio mostrata da Chrome
@@ -662,7 +682,7 @@ $('#expenseForm').addEventListener('submit',async function(ev){
  if(!expenseRequest)expenseRequest={key:key,id:'mexp-'+window.crypto.randomUUID()};
  const button=$('#expenseSubmit');button.disabled=true;
  $('#expenseStatus').textContent='Registrazione in corso…';
- portalLoadingRunner_().withSuccessHandler(function(result){
+ mariannaWriteRunner_().withSuccessHandler(function(result){
   expenseRequest=null;button.disabled=false;
   $('#expenseStatus').textContent='Hai registrato la spesa di '+eur(cents)+'.';if(tab==='newexpense')simpleFeedback_('Hai registrato la spesa di '+eur(cents)+'.');
   $('#expenseForm').reset();$('#expenseDate').value=periodoMeseCorrenteRoma(new Date()).today;
@@ -673,7 +693,7 @@ $('#expenseForm').addEventListener('submit',async function(ev){
    ' Verifica lo storico prima di riprovare.';
  }).registraSpesaMariannaPonteTest(expenseRequest.id,date,categoryId,description,cents,notes,source);
 });
-function renderBudgetPersonale(data){
+function renderBudgetPersonale(data,readKey,readEpoch){
  const output=$('#budgetResult');output.replaceChildren();const seq=requestSequence;
  if(!data||data.test!==true||!Array.isArray(data.months)||!/^\d{4}-\d{2}-\d{2}$/.test(data.asOf)){output.textContent='Riepilogo non disponibile. Riprova.';return;}
  const current=simpleNode('section',undefined,'simple-card simple-money');
@@ -682,7 +702,7 @@ function renderBudgetPersonale(data){
  portalLoadingRunner_().withSuccessHandler(r=>{
   if(seq!==requestSequence||tab!=='budget')return;
   if(!r||r.test!==true||!r.month||typeof r.today!=='string'||r.today.slice(0,7)!==data.asOf.slice(0,7)){amount.textContent='Non disponibile';detail.replaceChildren(simpleNode('h3','Le spese di questo mese'),simpleNode('p','Non riesco a leggere le spese. Premi Aggiorna.'));return;}
-  const m=r.month,a=r.available;simpleBudgetExpenses(seq,r,detail);
+  const m=r.month,a=r.available;simpleBudgetExpenses(seq,r,detail,readKey,readEpoch);
   values.append(monteLine('Pensione del mese',Number.isSafeInteger(m.budgetBaseCents)?eur(m.budgetBaseCents):'Non disponibile'),monteLine('Hai già speso',eur(m.outgoingCents)),monteLine('Devi ancora pagare Sara e Sonia',r.complete?eur(r.due):'Da controllare'));
   if(!a||!Number.isSafeInteger(a.remaining)||!Number.isSafeInteger(a.over)){amount.textContent='Non disponibile';note.textContent='Chiedi aiuto prima di spendere.';return;}
   amount.textContent=eur(a.remaining);
@@ -702,7 +722,7 @@ function renderBudgetPersonale(data){
  }
  output.append(history,simpleButton('Segna una spesa',()=>changeTab('newexpense'),'simple-primary simple-full'));
 }
-function simpleBudgetExpenses(seq,snapshot,detail){
+function simpleBudgetExpenses(seq,snapshot,detail,readKey,readEpoch){
  const from=snapshot.today.slice(0,7)+'-01',to=snapshot.today,expected=snapshot.month.outgoingCents;
  const header=()=>detail.replaceChildren(simpleNode('h3','Le spese di questo mese'));
  const failed=()=>{if(seq!==requestSequence||tab!=='budget')return;header();detail.append(simpleNode('p','Non riesco a leggere le spese. Premi Aggiorna.'));};
@@ -729,6 +749,7 @@ function simpleBudgetExpenses(seq,snapshot,detail){
     });
     detail.append(monteLine('Totale speso',eur(d.totalCents)));
     if(d.extra)detail.append(simpleNode('p','Sono mostrate le ultime '+d.entries.length+' spese. Altre '+d.extra+' sono comprese nei totali. Chiedi ad Alessandro o Valentina per vederle.','simple-small'));
+    if(d.totalCents===expected&&snapshot.complete&&snapshot.available&&Number.isSafeInteger(snapshot.available.remaining)&&Number.isSafeInteger(snapshot.available.over)&&snapshot.today===monteToday())mariannaRemember_('budget',readKey,readEpoch);
    }catch(e){failed();}
  }).withFailureHandler(failed).leggiDatiMariannaPonteTest('spese',from,to);
 }
@@ -747,7 +768,7 @@ async function salvaEntrataEsternaMarianna(e){
  if(!await chiediConfermaPagamento('Hai ricevuto '+eur(cents)+' da '+person+' il '+displayDate(date)+'?')){release();return;}
  if(!externalIncomeRequest)externalIncomeRequest={key,id:'eco-'+crypto.randomUUID()};
  const id=externalIncomeRequest.id;status.textContent='Salvataggio…';
- portalLoadingRunner_().withSuccessHandler(r=>{
+ mariannaWriteRunner_().withSuccessHandler(r=>{
   release();if(!r||r.test!==true||r.id!==id){status.textContent='Salvataggio non confermato. Chiedi aiuto prima di riprovare.';return;}
   externalIncomeRequest=null;$('#externalIncomeForm').reset();$('#externalIncomeDate').value=monteToday();
   status.textContent='Hai registrato '+eur(cents)+' ricevuti da '+person+'.';
@@ -779,7 +800,7 @@ $('#moveForm').addEventListener('submit',async e=>{
  if(!await chiediConfermaPagamento(moveLabels[kind]+' di '+eur(cents)+(person?' a '+person:'')+' il '+displayDate(date)+'. Confermi?')){release();return;}
  if(!moveRequest)moveRequest={key,id:'eco-'+crypto.randomUUID()};
  const id=moveRequest.id;status.textContent='Salvataggio…';
- portalLoadingRunner_().withSuccessHandler(r=>{
+ mariannaWriteRunner_().withSuccessHandler(r=>{
   if(!r||r.test!==true||r.id!==id){release();status.textContent='Salvataggio non confermato. Chiedi aiuto.';return;}
   moveRequest=null;release();$('#moveForm').hidden=true;$('#moveSaved').hidden=false;$('#moveSavedText').textContent=moveLabels[kind]+' di '+eur(cents)+' registrato.';status.textContent='';
  }).withFailureHandler(()=>{release();status.textContent='Potrebbe essere già salvato. Chiedi ad Alessandro o Valentina prima di riprovare.';}).registraSpostamentoMariannaTest(id,date,kind,amount,person,reason,notes);
@@ -807,7 +828,7 @@ function changeTab(next,options){
   if(tab==='budget'){const [y,m]=period.from.split('-').map(Number);$('#start').value=new Date(Date.UTC(y-1,m-1,1)).toISOString().slice(0,10);$('#end').value=new Date(Date.UTC(y,m-1,0)).toISOString().slice(0,10);}
  }
  aggiornaFiltriPagamentiMarianna();
- if(tab==='home'||tab==='review'){simpleReviewDeferred.clear();simpleReviewFilter=options&&options.reviewTarget||null;simplePayFocusId=null;simpleApprovalNotice=null;simpleLoad();}
+ if(tab==='home'||tab==='review'){simpleReviewDeferred.clear();simpleReviewFilter=options&&options.reviewTarget||null;simplePayFocusId=null;simpleApprovalNotice=null;if(tab!=='home'||!mariannaCanReuse_('home'))simpleLoad();}
  else if(tab==='newwork'){manualShiftUpdate();manualShiftLoad();}
  else if(tab==='newexpense')loadExpenseCategories();
  else if(tab==='movemoney'){if(!moveRequest)resetMoveMoney();}
@@ -815,7 +836,7 @@ function changeTab(next,options){
  else if(tab==='audit')auditLoad();
  else if(tab==='pressione'){if(!pressRequest&&!pressEditing&&!Array.from($('#pressForm').querySelectorAll('input[type=number]')).some(x=>x.value))pressResetForm();pressLoad();}
  else if(tab==='monte')monteLoad();
- else if(tab!=='report')refresh();
+ else if(tab!=='report'&&(tab!=='budget'||!mariannaCanReuse_('budget')))refresh();
  if(options&&options.focus===false)return;
  window.scrollTo({top:0,behavior:'auto'});$('#heading').focus({preventScroll:true});
 }
@@ -974,12 +995,13 @@ function refresh(embedded){
  $('#refresh').disabled=true;$('#list').replaceChildren();$('#summary').textContent='';
  $('#status').textContent='Caricamento…';
  if(requestedTab==='budget'){
+  mariannaReadViews.delete('budget');const readEpoch=mariannaReadEpoch,readKey=mariannaReadKey_('budget');
   $('#budgetResult').textContent='Caricamento del budget…';
   portalLoadingRunner_().withSuccessHandler(function(data){
    if(currentRequest!==requestSequence||tab!=='budget')return;
    $('#refresh').disabled=false;
    $('#status').textContent='Budget aggiornato dai dati di prova.';
-   renderBudgetPersonale(data);
+   renderBudgetPersonale(data,readKey,readEpoch);
   }).withFailureHandler(function(e){
    if(currentRequest!==requestSequence||tab!=='budget')return;
    $('#refresh').disabled=false;
@@ -1060,7 +1082,7 @@ function refresh(embedded){
          }
          button.disabled=true;sourceButtons.forEach(b=>b.disabled=true);
          $('#status').textContent='Registrazione del pagamento fittizio in corso…';
-         portalLoadingRunner_().withSuccessHandler(function(result){
+         mariannaWriteRunner_().withSuccessHandler(function(result){
            paymentRequest=null;if(!['pagamenti','review'].includes(tab)||currentRequest!==requestSequence)return;$('#status').textContent='Pagamento registrato: '+eur(result.totalCents)+'.';simpleFeedback_('Hai registrato il pagamento di '+eur(result.totalCents)+' a '+data.name+'.');
            refresh();
          }).withFailureHandler(function(e){
@@ -1141,7 +1163,7 @@ function refresh(embedded){
           const ok=await chiediConfermaPagamento('Vuoi '+opt[1].toLowerCase()+' il lavoro di '+r.person+' del '+displayDate(r.date)+'?'+(opt[0]==='Approvato'?' '+breakdown.total:'')+(r.date>periodoMeseCorrenteRoma(new Date()).today?' Attenzione: la data è futura.':'')+' È una prova.');
           if(!ok||tab!=='turni'||currentRequest!==requestSequence){buttons.forEach((x,i)=>x.disabled=states[i]);return;}
           $('#status').textContent='Registrazione della decisione in corso…';
-          portalLoadingRunner_().withSuccessHandler(function(result){
+          mariannaWriteRunner_().withSuccessHandler(function(result){
             $('#status').textContent='Decisione registrata: '+result.status+'.';simpleFeedback_(result.status==='Approvato'?'Hai approvato il lavoro.':'Hai rifiutato il lavoro.');
             refresh();
           }).withFailureHandler(function(e){
@@ -1324,7 +1346,7 @@ async function manualShiftSave(event){
  function release(){manualShiftSaving=false;$('#manualShiftFields').disabled=false;manualShiftUpdate();}
  function failed(e){release();manualShiftStatus('Registrazione non confermata: '+String(e&&e.message?e.message:e)+'. Controlla l’elenco prima di riprovare con gli stessi dati.');}
  try{
-  portalLoadingRunner_().withSuccessHandler(function(r){
+  mariannaWriteRunner_().withSuccessHandler(function(r){
    if(!r||r.test!==true){failed('Risposta non valida');return;}
    if(r.conflict===true){
     manualShiftPending=null;release();
@@ -1568,7 +1590,7 @@ function pressSave(e){
  }catch(e){pressEl('pressSaveStatus').textContent=e.message;return;}
  pressBusy=true;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=true);pressEl('pressSaveStatus').classList.remove('simple-success-note');pressEl('pressSaveStatus').textContent='Salvataggio…';
  const finish=()=>{pressBusy=false;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=false);};
- const service=portalLoadingRunner_().withSuccessHandler(r=>{finish();if(!r||r.test!==true||!r.item||r.item.revision!==p.revision+1){pressEl('pressSaveStatus').textContent='Esito non confermato. Aggiorna lo storico prima di riprovare.';return;}pressResetForm();pressEl('pressSaveStatus').textContent=p.id?'Hai salvato la correzione.':'Hai salvato la pressione!';pressEl('pressSaveStatus').classList.add('simple-success-note');pressLoad();}).withFailureHandler(()=>{finish();pressEl('pressSaveStatus').textContent='Registrazione non confermata. Puoi riprovare senza cambiare i campi; per una correzione verifica prima lo storico.';});
+ const service=mariannaWriteRunner_().withSuccessHandler(r=>{finish();if(!r||r.test!==true||!r.item||r.item.revision!==p.revision+1){pressEl('pressSaveStatus').textContent='Esito non confermato. Aggiorna lo storico prima di riprovare.';return;}pressResetForm();pressEl('pressSaveStatus').textContent=p.id?'Hai salvato la correzione.':'Hai salvato la pressione!';pressEl('pressSaveStatus').classList.add('simple-success-note');pressLoad();}).withFailureHandler(()=>{finish();pressEl('pressSaveStatus').textContent='Registrazione non confermata. Puoi riprovare senza cambiare i campi; per una correzione verifica prima lo storico.';});
  service.pressioneSalvaMariannaTest(p);
 }
 function pressEdit(r){
@@ -1750,13 +1772,14 @@ function simpleResetHome(){
 function simpleLoad(){
  if(simplePayBusy||simpleReviewBusy)return;
  const current=tab,seq=++simpleSeq;if(!['home','review'].includes(current))return;
+ const readEpoch=mariannaReadEpoch,readKey=mariannaReadKey_('home');if(current==='home')mariannaReadViews.delete('home');
  if(current==='review'){const area=$('#simpleReviewArea');area.parentNode.insertBefore(area,simpleReviewFilter&&simpleReviewFilter.id?$('#simpleHours'):$('#simplePayArea'));}
  if(current==='home'){simpleResetHome();simpleText('simpleHomeStatus','Carico le informazioni…');$('#simpleReload').disabled=true;}
  else{simpleText('simpleHoursStatus','Caricamento…');$('#simpleHours').replaceChildren();$('#simpleReviewArea').hidden=true;$('#simplePayArea').hidden=true;$('#simpleReviewList').replaceChildren();$('#simplePayList').replaceChildren();$('#simpleReviewReload').disabled=true;}
  const fail=()=>{if(seq!==simpleSeq||tab!==current)return;simpleSnapshot=null;$('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;simpleText(current==='home'?'simpleHomeStatus':'simpleHoursStatus','Non riesco a leggere i dati. Premi Aggiorna. Se non funziona, chiedi aiuto ad Alessandro o Valentina.');};
  portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==simpleSeq||tab!==current)return;
   try{if(!r||r.test!==true||!Array.isArray(r.pending)||!Array.isArray(r.people)||!Number.isSafeInteger(r.pendingCount)||r.pendingCount<r.pending.length||!Number.isSafeInteger(r.due)||r.due<0||typeof r.complete!=='boolean'||!/^\d{4}-\d{2}-\d{2}$/.test(r.today))throw Error('Dati incompleti');simpleSnapshot=r;
-   if(current==='home')simpleRenderHome(r);else{simpleRenderReview(r);simpleLoadHours(seq,r);simpleLoadPayments(seq,r);if(simpleReviewFilter&&simpleReviewFilter.id&&!$('#simpleReviewArea').hidden){const jump=()=>{if(seq===simpleSeq&&tab==='review')simpleJump('simpleReviewHeading');};requestAnimationFrame(jump);}}
+   if(current==='home'){simpleRenderHome(r);if(r.complete&&r.month&&r.available&&r.today===readKey)mariannaRemember_('home',readKey,readEpoch);}else{simpleRenderReview(r);simpleLoadHours(seq,r);simpleLoadPayments(seq,r);if(simpleReviewFilter&&simpleReviewFilter.id&&!$('#simpleReviewArea').hidden){const jump=()=>{if(seq===simpleSeq&&tab==='review')simpleJump('simpleReviewHeading');};requestAnimationFrame(jump);}}
    $('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;
   }catch(e){fail();}
  }).withFailureHandler(fail).homeMariannaTest();
@@ -1886,7 +1909,7 @@ function simplePayControls(card,r,items,name,seq,label){
   if(!window.crypto||typeof crypto.randomUUID!=='function'){release();status.textContent='Non riesco a registrare il pagamento. Chiedi aiuto.';return;}
   if(!simplePayRequests.has(key))simplePayRequests.set(key,'mpay-'+crypto.randomUUID());
   const requestId=simplePayRequests.get(key);status.textContent='Registro il pagamento…';
-  portalLoadingRunner_().withSuccessHandler(result=>{
+  mariannaWriteRunner_().withSuccessHandler(result=>{
    release();if(!result||result.test!==true||result.paymentId!==requestId||result.totalCents!==total||result.count!==ids.length||result.source!==source||result.paymentDate!==paymentDate){simplePayNeedsRefresh=true;confirm.disabled=true;if(tab==='review'&&seq===simpleSeq)status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';return;}
    simplePayRequests.delete(key);if(tab!=='review'||seq!==simpleSeq)return;simpleApprovalNotice=null;simpleFeedback_('Hai registrato '+eur(total)+' pagati a '+name+'.');simpleReviewFilter=null;simpleLoad();
   }).withFailureHandler(()=>{release();simplePayNeedsRefresh=true;if(tab==='review'&&seq===simpleSeq){status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';confirm.disabled=true;}}).confermaPagamentoMariannaPonteTest(requestId,r.person,r.from,r.to,ids,total,source,paymentDate);
@@ -1903,7 +1926,7 @@ async function simpleDecision(p,decision,card){
  const accepted=await chiediConfermaPagamento(decision==='Approvato'?'Vuoi approvare '+(p.activity==='Accompagnamento'?'l’accompagnamento':'le ore')+' di '+p.person+' di '+dayLabel+' per '+eur(p.compensation.totalCents)+'?':'Vuoi non approvare l’attività di '+p.person+' di '+dayLabel+'?');
  if(!accepted||tab!=='review'||seq!==simpleSeq){restore();return;}
  simpleText('simpleReviewStatus','Salvo la tua scelta…');
- portalLoadingRunner_().withSuccessHandler(r=>{restore();if(tab!=='review'||seq!==simpleSeq)return;if(!r||r.status!==decision){simpleText('simpleReviewStatus','Non riesco a confermare il risultato. Premi Aggiorna.');return;}simpleFeedback_(decision==='Approvato'?'Hai approvato. Puoi registrare il pagamento di '+p.person+'.':'Non hai approvato la registrazione di '+p.person+'.');if(decision==='Approvato'){simplePayFocusId=p.id;simpleApprovalNotice={id:p.id,message:'Hai approvato '+(p.activity==='Accompagnamento'?'l’accompagnamento':'le ore')+' di '+p.person+'. Puoi registrare il pagamento quando hai dato i soldi.'};}else simpleApprovalNotice=null;simpleReviewFilter=null;simpleLoad();}).withFailureHandler(()=>{restore();if(tab==='review'&&seq===simpleSeq)simpleText('simpleReviewStatus','Non riesco a salvare. Premi Aggiorna prima di riprovare.');}).decidiTurnoMariannaPonteTest(p.id,p.status,decision);
+ mariannaWriteRunner_().withSuccessHandler(r=>{restore();if(tab!=='review'||seq!==simpleSeq)return;if(!r||r.status!==decision){simpleText('simpleReviewStatus','Non riesco a confermare il risultato. Premi Aggiorna.');return;}simpleFeedback_(decision==='Approvato'?'Hai approvato. Puoi registrare il pagamento di '+p.person+'.':'Non hai approvato la registrazione di '+p.person+'.');if(decision==='Approvato'){simplePayFocusId=p.id;simpleApprovalNotice={id:p.id,message:'Hai approvato '+(p.activity==='Accompagnamento'?'l’accompagnamento':'le ore')+' di '+p.person+'. Puoi registrare il pagamento quando hai dato i soldi.'};}else simpleApprovalNotice=null;simpleReviewFilter=null;simpleLoad();}).withFailureHandler(()=>{restore();if(tab==='review'&&seq===simpleSeq)simpleText('simpleReviewStatus','Non riesco a salvare. Premi Aggiorna prima di riprovare.');}).decidiTurnoMariannaPonteTest(p.id,p.status,decision);
 }
 changeTab('home',{focus:false});
 
