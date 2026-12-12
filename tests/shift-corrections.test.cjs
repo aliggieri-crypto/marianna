@@ -135,7 +135,7 @@ test('both report implementations exclude cancelled hours and amounts, keep actu
  for(const file of ['ReportPrestazioniPonteTest.gs','Prestazioni.gs']){
   const src=fs.readFileSync('backend/'+file,'utf8'),start=src.indexOf('function datiReportPrestazioniPonteTest_('),end=src.indexOf('function riepilogoEconomicoReportPonteTest_',start);
   assert.ok(start>=0&&end>start);
-  const c=vm.createContext({archivioPonte_:()=>book,controlloDatePonte_:p=>p,dataPonte_:v=>String(v),denaroPonte_:v=>Math.round(Number(v)*100),calcolaCompensoPrestazionePonteTest_:(r,m,rate)=>({workCents:m*rate/60,forfaitCents:0,refundCents:0,totalCents:m*rate/60})});
+  const c=vm.createContext({notifRegistroPrestazioniTest_:()=>[],dettagliRettificheReportTest_:()=>[],archivioPonte_:()=>book,controlloDatePonte_:p=>p,dataPonte_:v=>String(v),denaroPonte_:v=>Math.round(Number(v)*100),calcolaCompensoPrestazionePonteTest_:(r,m,rate)=>({workCents:m*rate/60,forfaitCents:0,refundCents:0,totalCents:m*rate/60})});
   vm.runInContext(src.slice(start,end),c);
   const p={person:'sara',from:'2026-01-01',to:'2026-01-31',filter:'all'};
   const result=c.datiReportPrestazioniPonteTest_(p);
@@ -160,7 +160,7 @@ test('cancelled shifts do not block a replacement; active overlaps remain reject
  assert.equal(plan(row(),edit(),{...ctx(),otherRows:[other]}).calculation.totalCents,4000);
  other[14]='Approvato';assert.throws(()=>plan(row(),edit(),{...ctx(),otherRows:[other]}),/sovrapposta/);
  const registration=fs.readFileSync('backend/RegistrazionePrestazioniPonteTest.gs','utf8'),staff=fs.readFileSync('backend/Prestazioni.gs','utf8');
- assert.match(registration,/const overlaps=rows\.some\(function\(r\)\{\s*if\(String\(r\[14\][^\n]+Annullato/);
+ assert.match(registration,/const overlaps=effectiveRows\.some\(function\(r\)\{\s*if\(String\(r\[14\][^\n]+Annullato/);
  assert.match(staff,/getRange\(2, 1, count - 1, 15\)/);assert.match(staff,/for \(const row of existing\) \{\s*if\(String\(row\[14\][^\n]+Annullato/);
 });
 
@@ -455,7 +455,7 @@ test('central staff writer uses same lock as existing roles and commits row and 
  const book={getId:()=> 'fake',getName:()=> 'Archivio TEST Prestazioni'};
  const sh={getParent:()=>book,getSheetId:()=>1,getLastRow:()=>rows.length+1,getRange:()=>({getValues:()=>rows}),appendRow:()=>{throw Error('direct write')}};
  const audit={getSheetId:()=>2,getLastRow:()=>auditRows.length+1,getRange:()=>({getValues:()=>auditRows}),appendRow:()=>{throw Error('direct audit')}};
- const c=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]})},LockService:{getScriptLock:()=>({tryLock(){assert.equal(held,false);held=true;return true},releaseLock(){held=false}})},schedeRegistrazioneAdminPonteTest_:()=>{assert.equal(held,true);return {shifts:sh,people:{},audit}},leggiPersoneRegistrazioneAdminPonteTest_:()=>[{id:'sara',name:'Sara',forfaitCents:1500}],validaRegistrazionePrestazioneAdminPonteTest_:p=>({...p,minutes:180}),dataPonte_:String,denaroPonte_:v=>Math.round(Number(v||0)*100),SpreadsheetApp:{flush(){}},correzioneAppendTest_:(sh,rows)=>({sheet:sh.getSheetId(),rows}),Sheets:{Spreadsheets:{batchUpdate:(p,id)=>{assert.equal(held,true);assert.equal(id,'fake');assert.equal(p.requests.length,2);batches++;rows.push(p.requests[0].rows[0]);auditRows.push(p.requests[1].rows[0]);}}}});
+ const c=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]})},LockService:{getScriptLock:()=>({tryLock(){assert.equal(held,false);held=true;return true},releaseLock(){held=false}})},notifRegistroPrestazioniTest_:()=>[],righeEffettiveRettificheTest_:r=>r,schedeRegistrazioneAdminPonteTest_:()=>{assert.equal(held,true);return {shifts:sh,people:{},audit}},leggiPersoneRegistrazioneAdminPonteTest_:()=>[{id:'sara',name:'Sara',forfaitCents:1500}],validaRegistrazionePrestazioneAdminPonteTest_:p=>({...p,minutes:180}),dataPonte_:String,denaroPonte_:v=>Math.round(Number(v||0)*100),SpreadsheetApp:{flush(){}},correzioneAppendTest_:(sh,rows)=>({sheet:sh.getSheetId(),rows}),Sheets:{Spreadsheets:{batchUpdate:(p,id)=>{assert.equal(held,true);assert.equal(id,'fake');assert.equal(p.requests.length,2);batches++;rows.push(p.requests[0].rows[0]);auditRows.push(p.requests[1].rows[0]);}}}});
  vm.runInContext(src.slice(a,b),c);
  const p={id,person:'sara',date:'2026-01-02',start:'09:00',end:'12:00',activity:'Assistenza',mezzo:'',notes:'=1+1',ticketCents:0,withForfait:false};
  assert.equal(c.registraPrestazioneManualePonteTest_(p,'sara','assistente').duplicate,false);
@@ -630,4 +630,33 @@ test('settlement archive confirms exact preview and original payment, commits on
  assert.throws(()=>c.salvaRegolamentoArchivioTest_(admin.id,json,preview.previewDigest,true),/Archivio bloccato/);
  assert.equal(batches,2);assert.equal(locked,false);assert.equal(props.SHIFT_CORRECTIONS_UNCERTAIN_TEST,cmd.requestId);
  assert.throws(()=>c.salvaRegolamentoArchivioTest_(admin.id,json,preview.previewDigest,true),/non abilitate/);assert.equal(batches,2);
+});
+
+
+test('cumulative paid correction can return to original hours and calculates difference from money already settled',()=>{
+ const first=paidPlan('13:00',120),settlement=settle([first],settlementCommand(first,121)),original=paidRecord();
+ const plans=[first,settlement],prior=context.contestoRettifichePrecedentiTest_(plans,id,'payment-test',3000);
+ assert.equal(prior.previousAdjustmentCents,1000);assert.equal(prior.effectiveBefore[6],'13:00');
+ const state={...snap(),row:original,calculationContext:{...pc(),...prior}};
+ const cmd={...correction(),requestId:req(122),operation:'RETTIFICA',edit:{...edit(),end:'12:00'}};
+ const second=workflow(state,cmd,admin);
+ assert.equal(second.adjustment.deltaCents,-1000);assert.equal(second.event.before[6],'12:00');assert.equal(second.event.effectiveBefore[6],'13:00');assert.equal(second.adjustment.previousIds[0],first.adjustment.id);
+ assert.equal(context.verificaCatenaRettificheTest_([...plans,second],original)[6],'12:00');
+ assert.throws(()=>context.verificaCatenaRettificheTest_([first,second],original),/non regolata/);
+ assert.throws(()=>context.verificaCatenaRettificheTest_([...plans,{...second,adjustment:{...second.adjustment,previousIds:[]}}],original),/Catena/);
+ assert.throws(()=>workflow(state,{...cmd,edit:{...edit(),end:'13:00'}},admin),/Nessuna variazione/);
+ assert.equal(original[13],30);
+});
+test('operational projection applies corrected times once and preserves historical cash; report shows cumulative difference independently',()=>{
+ const c=notifCorrectionContext();c.dataPonte_=String;c.denaroPonte_=v=>Math.round(Number(v)*100);
+ const first=paidPlan('13:00',123),original=paidRecord();
+ const rows=c.righeEffettiveRettificheTest_([original],[first]);
+ assert.equal(rows[0][6],'13:00');assert.equal(rows[0][13],30);assert.equal(original[6],'12:00');
+ const overlaps=row();overlaps[0]=req(124);
+ assert.throws(()=>plan(overlaps,{...edit(),start:'12:30',end:'13:30'},{...ctx(),otherRows:rows}),/sovrapposta/);
+ const report=c.dettagliRettificheReportTest_([first],'sara','2026-01-01','2026-01-31','all');
+ assert.equal(report.length,1);assert.equal(report[0].historicalCents,3000);assert.equal(report[0].correctedCents,4000);assert.equal(report[0].pendingDeltaCents,1000);
+ assert.equal(c.dettagliRettificheReportTest_([first],'sonia','2026-01-01','2026-01-31','all').length,0);
+ const s=settle([first],settlementCommand(first,125));const settled=c.dettagliRettificheReportTest_([first,s],'sara','2026-01-01','2026-01-31','all')[0];assert.equal(settled.settledDeltaCents,1000);assert.equal(settled.pendingDeltaCents,0);
+ assert.throws(()=>c.righeEffettiveRettificheTest_([], [first]),/mancante/);
 });
