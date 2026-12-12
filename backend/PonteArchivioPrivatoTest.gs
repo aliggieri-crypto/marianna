@@ -643,16 +643,24 @@ function auditElencoTest_(p,role){
  const period=controlloDatePonte_(p);if((Date.parse(period.to)-Date.parse(period.from))/86400000>366)throw Error('Seleziona al massimo un anno.');
  const book=archivioPonte_(),rows=auditRigheTest_(book,'Audit',6),entries=[],seen=new Set();
  const allowed=new Set(['REGISTRA_PRESTAZIONE_TEST','MODIFICA_STATO_PRESTAZIONE','CONFERMA_PAGAMENTO_TEST','REGISTRA_SPESA_TEST','REGISTRA_PRESSIONE_TEST','IMPOSTA_FORFAIT_TEST','IMPOSTA_MONTE_ORE_TEST']);
+ const stamps=new Map(),days=new Map();
  function add(at,operation,who,actorRole,id,detail){
-  const stamp=auditOraTest_(at),m=/^(\d{2})\/(\d{2})\/(\d{4})/.exec(stamp),day=m?m[3]+'-'+m[2]+'-'+m[1]:stamp.slice(0,10);
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day<period.from||day>period.to||role==='marianna'&&!allowed.has(operation))return;
+  if(role==='marianna'&&!allowed.has(operation))return;
+  const key=at instanceof Date?at.getTime():null;
+  let stamp,day;
+  if(key!==null&&stamps.has(key)){stamp=stamps.get(key);day=days.get(key);}
+  else{
+   stamp=auditOraTest_(at);const m=/^(\d{2})\/(\d{2})\/(\d{4})/.exec(stamp);day=m?m[3]+'-'+m[2]+'-'+m[1]:stamp.slice(0,10);
+   if(key!==null){stamps.set(key,stamp);days.set(key,day);}
+  }
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day<period.from||day>period.to)return;
   if(operation==='REGISTRA_PRESTAZIONE_TEST'&&actorRole==='amministratore'&&String(who).trim().toLowerCase()===auditPortalEmailTest_())who='';
-  entries.push({at:stamp,day,operation,name:auditNomeTest_(who),role:String(actorRole||''),id:String(id||''),detail:String(detail||'')});
+  entries.push({at:stamp,day,operation,name:auditNomeTest_(who),role:String(actorRole||''),id:String(id||''),detail:String((typeof detail==='function'?detail():detail)||'')});
  }
  rows.forEach(r=>{seen.add(String(r[1])+'|'+String(r[4]));add(r[0],String(r[1]),r[2],String(r[3]),r[4],r[5]);});
  // Le registrazioni dell'area personale hanno l'identità assistente già salvata nella riga.
- auditRigheTest_(book,'Prestazioni',22).forEach(r=>{if(String(r[16])==='Area personale TEST'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!seen.has('REGISTRA_PRESTAZIONE_TEST|'+r[0]))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',r[0],String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});
- auditRigheTest_(book,'Monte ore assistenti',5).forEach(r=>{if(r[0]&&r[1]&&r[3])add(r[3],'IMPOSTA_MONTE_ORE_TEST',r[4],'amministratore',String(r[0])+' '+dataPonte_(r[1]),String(r[0])+' · '+Number(r[2])+' minuti settimanali · decorrenza '+dataPonte_(r[1]));});
+ auditRigheTest_(book,'Prestazioni',22).forEach(r=>{if(String(r[16])==='Area personale TEST'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!seen.has('REGISTRA_PRESTAZIONE_TEST|'+r[0]))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',r[0],()=>String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});
+ auditRigheTest_(book,'Monte ore assistenti',5).forEach(r=>{if(r[0]&&r[1]&&r[3])add(r[3],'IMPOSTA_MONTE_ORE_TEST',r[4],'amministratore',String(r[0])+' '+dataPonte_(r[1]),()=>String(r[0])+' · '+Number(r[2])+' minuti settimanali · decorrenza '+dataPonte_(r[1]));});
  entries.sort((a,b)=>b.day.localeCompare(a.day)||b.at.localeCompare(a.at));
  return {test:true,from:period.from,to:period.to,total:entries.length,entries:entries.slice(0,200)};
 }
