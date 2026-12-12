@@ -1,0 +1,294 @@
+name: Marianna DEV - Bridge TEST dashboard optimization 12 release
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-bridge-quadro12-release.yml']
+permissions: {}
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  oauth:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 15
+    steps:
+      - name: Backup, write, version, publish and verify TEST
+        env:
+          GOOGLE_SCRIPT_ID_TEST: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          GOOGLE_DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, time, urllib.request, urllib.parse, urllib.error
+          try:
+              keys = ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN')
+              if not all(os.environ.get(k) for k in keys):
+                  print('Required credential missing.')
+                  raise SystemExit(1)
+              data = urllib.parse.urlencode({
+                  'client_id': os.environ[keys[0]],
+                  'client_secret': os.environ[keys[1]],
+                  'refresh_token': os.environ[keys[2]],
+                  'grant_type': 'refresh_token',
+              }).encode()
+              req = urllib.request.Request('https://oauth2.googleapis.com/token', data=data)
+              with urllib.request.urlopen(req, timeout=20) as res:
+                  result = json.load(res)
+              if not result.get('access_token'):
+                  raise ValueError()
+              if 'https://www.googleapis.com/auth/script.projects' not in set(result.get('scope', '').split()) or not set(result.get('scope', '').split()).issubset({'https://www.googleapis.com/auth/script.projects', 'https://www.googleapis.com/auth/script.projects.readonly'}):
+                  print('Unexpected OAuth scope; test stopped.')
+                  raise SystemExit(1)
+              print('OAuth authentication OK; write scope confirmed; no write performed.')
+              script_id = os.environ.get('GOOGLE_SCRIPT_ID_TEST', '').strip()
+              if not script_id:
+                  print('Test project ID missing.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe=''),
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project = json.load(res)
+              if project.get('scriptId') != script_id or project.get('title', '').strip().casefold().replace('–', '-').replace('—', '-') != 'marianna - ponte archivio test':
+                  print('Test project identity mismatch; stopped.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/content',
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project_content = json.load(res)
+              files = project_content.get('files', [])
+              if not files or not any(f.get('type') == 'SERVER_JS' and 'function auditNomeTest_(identity)' in f.get('source','') for f in files):
+                  print('Expected test content missing.')
+                  raise SystemExit(1)
+              print('TEST project identity and source read confirmed; no source logged.')
+              data = urllib.parse.urlencode({
+                  'client_id': os.environ[keys[0]],
+                  'client_secret': os.environ[keys[1]],
+                  'refresh_token': os.environ['GOOGLE_DEPLOY_TOKEN'],
+                  'grant_type': 'refresh_token',
+              }).encode()
+              with urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token', data=data), timeout=20) as res:
+                  deploy = json.load(res)
+              scopes = set(deploy.get('scope', '').split())
+              if 'https://www.googleapis.com/auth/script.deployments' not in scopes or not scopes.issubset({'https://www.googleapis.com/auth/script.deployments', 'https://www.googleapis.com/auth/script.deployments.readonly'}):
+                  print('Unexpected deployment scope; stopped.')
+                  raise SystemExit(1)
+              base = 'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/deployments'
+              count = 0
+              candidates = []
+              page = None
+              for _ in range(100):
+                  url = base if not page else base + '?' + urllib.parse.urlencode({'pageToken': page})
+                  req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + deploy['access_token']})
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      listing = json.load(res)
+                  for item in listing.get('deployments', []):
+                      if item.get('deploymentConfig', {}).get('scriptId') != script_id:
+                          raise ValueError('Deployment project mismatch')
+                      count += 1
+                      cfg = item.get('deploymentConfig', {})
+                      ver = cfg.get('versionNumber')
+                      web = any(e.get('entryPointType') == 'WEB_APP' for e in item.get('entryPoints', []))
+                      if type(ver) is int and ver > 0 and web:
+                          candidates.append(item)
+                      print('Deployment classification: versioned=', type(ver) is int and ver > 0, 'web app=', web, 'version=', ver if type(ver) is int else 'HEAD')
+                  page = listing.get('nextPageToken')
+                  if not page:
+                      break
+              else:
+                  raise ValueError('Pagination limit')
+              print('Deployment permission confirmed; TEST deployments found:', count)
+              if len(candidates) != 1:
+                  print('Ambiguous versioned web app target; stopped.')
+                  raise SystemExit(1)
+              ver = candidates[0]['deploymentConfig']['versionNumber']
+              import hashlib
+              fingerprint = hashlib.sha256(candidates[0]['deploymentId'].encode()).hexdigest()
+              # Print a one-way fingerprint, never the ID or URL.
+              print('Unique TEST web app fingerprint:', fingerprint)
+              def content(version=None):
+                  url = base.removesuffix('/deployments') + '/content'
+                  if version is not None:
+                      url += '?' + urllib.parse.urlencode({'versionNumber': version})
+                  req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + result['access_token']})
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      doc = json.load(res)
+                  if doc.get('scriptId') != script_id:
+                      raise ValueError('Project mismatch')
+                  return sorted((f['name'], f['type'], f['source']) for f in doc['files'])
+              deployed = content(ver)
+              current = content()
+              def digest(rows):
+                  return hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+              if fingerprint!='76605ad0ba895b5738bf6fcb0c06c8400015d3ffc2060e94310e4899ed538d93' or ver!=50:
+                  raise ValueError('Pinned deployment mismatch')
+              published46=content(46)
+              editor47=content(47)
+              if digest(published46)!='54e6129e3a8c96478edae548e8e9936c383fc102403b2463ab0dcaebf5cad73c' or digest(editor47)!='705799c7f7d7e205356ff273dbe3aa7be5aacbbd3c2d8e91b3a912cf71c56752':
+                  raise ValueError('Historical baseline mismatch')
+              def apply_previous_patch(rows):
+                  hits=0
+                  out=[]
+                  for n,t,source in rows:
+                      if t=='SERVER_JS' and 'function auditNomeTest_(identity)' in source:
+                          hits+=1
+                          if hashlib.sha256(source.encode()).hexdigest()!='f8a95cb808f7ee927561b5eb006b54153b36ebd1294552011ad526e0635fcbd1':
+                              raise ValueError('Audit source mismatch')
+                          a=source.index('function auditNomeTest_(identity){')
+                          b=source.index('function auditOraTest_',a)
+                          if hashlib.sha256(source[a:b].encode()).hexdigest()!='8cf27fb22b625bec1c8c12aba0545d019ebc79e2f8659ac9cabe9ee06f221f34':
+                              raise ValueError('Audit block mismatch')
+                          source=source[:a]+"// Execution-local lazy cache; never CacheService, never persisted across requests.\nlet auditIdentitaLocaleTest_;\nfunction auditIdentitaConfigTest_(){\n if(auditIdentitaLocaleTest_)return auditIdentitaLocaleTest_;\n const props=PropertiesService.getScriptProperties();\n let names={};\n try{names=JSON.parse(props.getProperty('AUDIT_NAMES_TEST')||'{}');}catch(e){}\n auditIdentitaLocaleTest_={names,props,portalEmail:undefined};\n return auditIdentitaLocaleTest_;\n}\nfunction auditPortalEmailTest_(){\n const c=auditIdentitaConfigTest_();\n if(c.portalEmail===undefined)c.portalEmail=String(c.props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();\n return c.portalEmail;\n}\nfunction auditNomeTest_(identity){\n const s=String(identity||'').trim();if(!s)return 'Non disponibile';\n if(['sara','sonia'].includes(s.toLowerCase()))return s[0].toUpperCase()+s.slice(1).toLowerCase();\n try{const names=auditIdentitaConfigTest_().names,k=s.toLowerCase();if(Object.prototype.hasOwnProperty.call(names,k)&&typeof names[k]==='string'&&names[k].trim()&&names[k].length<=100)return names[k].trim();}catch(e){}\n return s;\n}\n"+source[b:]
+                          old="String(PropertiesService.getScriptProperties().getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase()"
+                          if source.count(old)!=2:raise ValueError('Audit call count mismatch')
+                          source=source.replace(old,'auditPortalEmailTest_()')
+                      out.append((n,t,source))
+                  if hits!=1:raise ValueError('Audit source ambiguous')
+                  return sorted(out)
+              if content(48)!=apply_previous_patch(published46) or content(49)!=apply_previous_patch(editor47):
+                  raise ValueError('Version 48 or editor diverged')
+              def apply_audit11_patch(rows):
+                  old="function auditElencoTest_(p,role){\n if(!p||Object.keys(p).sort().join(',')!=='from,to')throw Error('Filtri non validi.');\n const period=controlloDatePonte_(p);if((Date.parse(period.to)-Date.parse(period.from))/86400000>366)throw Error('Seleziona al massimo un anno.');\n const book=archivioPonte_(),rows=auditRigheTest_(book,'Audit',6),entries=[],seen=new Set();\n const allowed=new Set(['REGISTRA_PRESTAZIONE_TEST','MODIFICA_STATO_PRESTAZIONE','CONFERMA_PAGAMENTO_TEST','REGISTRA_SPESA_TEST','REGISTRA_PRESSIONE_TEST','IMPOSTA_FORFAIT_TEST','IMPOSTA_MONTE_ORE_TEST']);\n function add(at,operation,who,actorRole,id,detail){\n  const stamp=auditOraTest_(at),m=/^(\\d{2})\\/(\\d{2})\\/(\\d{4})/.exec(stamp),day=m?m[3]+'-'+m[2]+'-'+m[1]:stamp.slice(0,10);\n  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)||day<period.from||day>period.to||role==='marianna'&&!allowed.has(operation))return;\n  if(operation==='REGISTRA_PRESTAZIONE_TEST'&&actorRole==='amministratore'&&String(who).trim().toLowerCase()===auditPortalEmailTest_())who='';\n  entries.push({at:stamp,day,operation,name:auditNomeTest_(who),role:String(actorRole||''),id:String(id||''),detail:String(detail||'')});\n }\n rows.forEach(r=>{seen.add(String(r[1])+'|'+String(r[4]));add(r[0],String(r[1]),r[2],String(r[3]),r[4],r[5]);});\n // Le registrazioni dell'area personale hanno l'identità assistente già salvata nella riga.\n auditRigheTest_(book,'Prestazioni',22).forEach(r=>{if(String(r[16])==='Area personale TEST'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!seen.has('REGISTRA_PRESTAZIONE_TEST|'+r[0]))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',r[0],String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});\n auditRigheTest_(book,'Monte ore assistenti',5).forEach(r=>{if(r[0]&&r[1]&&r[3])add(r[3],'IMPOSTA_MONTE_ORE_TEST',r[4],'amministratore',String(r[0])+' '+dataPonte_(r[1]),String(r[0])+' · '+Number(r[2])+' minuti settimanali · decorrenza '+dataPonte_(r[1]));});\n entries.sort((a,b)=>b.day.localeCompare(a.day)||b.at.localeCompare(a.at));\n return {test:true,from:period.from,to:period.to,total:entries.length,entries:entries.slice(0,200)};\n}"
+                  new="function auditElencoTest_(p,role){\n if(!p||Object.keys(p).sort().join(',')!=='from,to')throw Error('Filtri non validi.');\n const period=controlloDatePonte_(p);if((Date.parse(period.to)-Date.parse(period.from))/86400000>366)throw Error('Seleziona al massimo un anno.');\n const book=archivioPonte_(),rows=auditRigheTest_(book,'Audit',6),entries=[],seen=new Set();\n const allowed=new Set(['REGISTRA_PRESTAZIONE_TEST','MODIFICA_STATO_PRESTAZIONE','CONFERMA_PAGAMENTO_TEST','REGISTRA_SPESA_TEST','REGISTRA_PRESSIONE_TEST','IMPOSTA_FORFAIT_TEST','IMPOSTA_MONTE_ORE_TEST']);\n const stamps=new Map(),days=new Map();\n function add(at,operation,who,actorRole,id,detail){\n  if(role==='marianna'&&!allowed.has(operation))return;\n  const key=at instanceof Date?at.getTime():null;\n  let stamp,day;\n  if(key!==null&&stamps.has(key)){stamp=stamps.get(key);day=days.get(key);}\n  else{\n   stamp=auditOraTest_(at);const m=/^(\\d{2})\\/(\\d{2})\\/(\\d{4})/.exec(stamp);day=m?m[3]+'-'+m[2]+'-'+m[1]:stamp.slice(0,10);\n   if(key!==null){stamps.set(key,stamp);days.set(key,day);}\n  }\n  if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(day)||day<period.from||day>period.to)return;\n  if(operation==='REGISTRA_PRESTAZIONE_TEST'&&actorRole==='amministratore'&&String(who).trim().toLowerCase()===auditPortalEmailTest_())who='';\n  entries.push({at:stamp,day,operation,name:auditNomeTest_(who),role:String(actorRole||''),id:String(id||''),detail:String((typeof detail==='function'?detail():detail)||'')});\n }\n rows.forEach(r=>{seen.add(String(r[1])+'|'+String(r[4]));add(r[0],String(r[1]),r[2],String(r[3]),r[4],r[5]);});\n // Le registrazioni dell'area personale hanno l'identità assistente già salvata nella riga.\n auditRigheTest_(book,'Prestazioni',22).forEach(r=>{if(String(r[16])==='Area personale TEST'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!seen.has('REGISTRA_PRESTAZIONE_TEST|'+r[0]))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',r[0],()=>String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});\n auditRigheTest_(book,'Monte ore assistenti',5).forEach(r=>{if(r[0]&&r[1]&&r[3])add(r[3],'IMPOSTA_MONTE_ORE_TEST',r[4],'amministratore',String(r[0])+' '+dataPonte_(r[1]),()=>String(r[0])+' · '+Number(r[2])+' minuti settimanali · decorrenza '+dataPonte_(r[1]));});\n entries.sort((a,b)=>b.day.localeCompare(a.day)||b.at.localeCompare(a.at));\n return {test:true,from:period.from,to:period.to,total:entries.length,entries:entries.slice(0,200)};\n}"
+                  hits=0
+                  out=[]
+                  for n,t,source in rows:
+                      if t=='SERVER_JS' and 'function auditElencoTest_(' in source:
+                          if source.count(old)!=1:raise ValueError('Exact tested patch context mismatch')
+                          source=source.replace(old,new,1)
+                          hits+=1
+                      out.append((n,t,source))
+                  if hits!=1:raise ValueError('Ambiguous audit register source')
+                  return sorted(out)
+              if deployed!=apply_audit11_patch(content(48)) or current!=apply_audit11_patch(content(49)):
+                  raise ValueError('Version 50 or editor diverged')
+              def apply_patch(rows):
+                  pairs=[["function calcolaSaldoTest_(personId, from, to, expectedIds, letture) {\n  checkAdmin_();\n  const person = String(personId || '').trim().toLowerCase();\n  const periodStart = String(from || '').trim();\n  const periodEnd = String(to || '').trim();\n  if (!validDateSaldoTest_(periodStart) || !validDateSaldoTest_(periodEnd) ||\n      periodStart > periodEnd) throw new Error('Seleziona un periodo valido.');\n\n  const dati=letture||lettureCompensiTest_(getPrestazioniSheet_());\n  const sheet=dati.sheet;\n  const book=dati.book;\n  const people = book.getSheetByName(SALDI_TEST.persone);\n  const payment = book.getSheetByName(SALDI_TEST.pagamenti);\n  const detail = book.getSheetByName(SALDI_TEST.dettagli);\n  if (!people || !payment || !detail) throw new Error('Schede contabili non disponibili.');\n\n  const peopleData=dati.read(people,8);\n  const personRows = peopleData.filter(function(r) {\n    return String(r[0] || '').trim().toLowerCase() === person;\n  });\n  if (personRows.length !== 1) throw new Error('Persona non riconosciuta.');\n  const name = String(personRows[0][1] || '').trim();\n  const rate = centsSaldoTest_(personRows[0][3]);\n\n  // Tariffe di Sara e Sonia confermate nel foglio Persone dall'amministratore.\n  const rateConfirmed = rate !== null && rate > 0;\n  const raw=dati.read(sheet,22);\n  const allPaidDetails=dati.read(detail,4);\n  const referenced = new Set(allPaidDetails.map(function(r) { return String(r[1] || '').trim(); }));\n  const items = [], blocked = [];\n  raw.forEach(function(row, idx) {\n    if (String(row[3] || '').trim().toLowerCase() !== person) return;\n    const day = isoDate_(row[2]);\n    if (day < periodStart || day > periodEnd) return;\n    if (String(row[14] || '').trim() !== 'Approvato') return;\n    const id = String(row[0] || '').trim();\n    if (!id) return;\n    const state = String(row[21] || '').trim();\n    const payId = String(row[20] || '').trim();\n    if (state === 'Saldato' || payId || referenced.has(id)) return;\n    if (state && state !== 'Non saldato') {\n      blocked.push({ id: id, date: day, reason: 'Stato di pagamento non riconosciuto' }); return;\n    }\n    const begin = clock_(row[5]), end = clock_(row[6]);\n    const startMin = minutesSaldoTest_(begin), endMin = minutesSaldoTest_(end);\n    if (startMin === null || endMin === null || endMin <= startMin) {\n      blocked.push({ id: id, date: day, reason: 'Orari non validi' }); return;\n    }\n    const minutes = endMin - startMin;\n    const accompaniment=String(row[8]||'').trim()==='Accompagnamento';\n    const workCents = accompaniment?0:rateConfirmed?Math.round(minutes * rate / 60):null;\n    const ticketCents = centsSaldoTest_(row[10], true);\n    const forfaitCents = centsSaldoTest_(row[11], true);\n    if (workCents===null||ticketCents===null||forfaitCents===null||\n       (accompaniment?(!['Treno','Automobile','Autobus'].includes(String(row[9]||'').trim())||forfaitCents<=0||row[10]===''||row[10]===null||row[10]===undefined):forfaitCents!==0)) {\n      blocked.push({ id: id, date: day, reason: 'Compenso, mezzo o rimborsi da verificare' }); return;\n    }\n    const cents = workCents + ticketCents + forfaitCents;\n    if (!Number.isSafeInteger(cents) || cents <= 0 || cents > SALDI_TEST.centsLimit) {\n      blocked.push({ id: id, date: day, reason: 'Importo fuori limite' }); return;\n    }\n    items.push({ id: id, row: idx + 2, date: day,\n      person: name, start: begin, end: end, minutes: minutes,\n      workCents: workCents, extrasCents: ticketCents + forfaitCents, forfaitCents:forfaitCents, refundCents:ticketCents, activity:String(row[8]||''),mezzo:String(row[9]||''), cents: cents\n    });\n  });\n  // Non permettere di confermare il pagamento se ci sono voci da chiarire.\n  const ids = items.map(function(x) { return x.id; });\n  if (new Set(ids).size !== ids.length) {\n    throw new Error('Identificativi duplicati in Prestazioni.');\n  }\n  if (expectedIds !== null) {\n    if (!Array.isArray(expectedIds) || expectedIds.length !== ids.length ||\n        new Set(expectedIds).size !== expectedIds.length ||\n        expectedIds.some(function(x) { return ids.indexOf(String(x)) < 0; })) {\n      throw new Error('Le prestazioni sono cambiate. Aggiorna il riepilogo.');\n    }\n  }\n  const totalCents = items.reduce(function(a, x) { return a + x.cents; }, 0);\n  if (!Number.isSafeInteger(totalCents) || totalCents > SALDI_TEST.centsLimit) {\n    throw new Error('Importo complessivo fuori limite.');\n  }\n  return {\n    person: name, personId: person, from: periodStart, to: periodEnd,\n    items: items.map(function(x) { return x; }), blocked: blocked,\n    totalCents: totalCents, totalHours: Math.round(items.reduce(function(a, x) { return a + x.minutes; }, 0) / 60 * 100) / 100,\n    test: true\n  };\n}\n\n","function calcolaSaldoTest_(personId, from, to, expectedIds, letture) {\n  checkAdmin_();\n  const person = String(personId || '').trim().toLowerCase();\n  const periodStart = String(from || '').trim();\n  const periodEnd = String(to || '').trim();\n  if (!validDateSaldoTest_(periodStart) || !validDateSaldoTest_(periodEnd) ||\n      periodStart > periodEnd) throw new Error('Seleziona un periodo valido.');\n\n  const dati=letture||lettureCompensiTest_(getPrestazioniSheet_());\n  const sheet=dati.sheet;\n  const book=dati.book;\n  const people = book.getSheetByName(SALDI_TEST.persone);\n  const payment = book.getSheetByName(SALDI_TEST.pagamenti);\n  const detail = book.getSheetByName(SALDI_TEST.dettagli);\n  if (!people || !payment || !detail) throw new Error('Schede contabili non disponibili.');\n\n  const peopleData=dati.read(people,8);\n  const personRows = peopleData.filter(function(r) {\n    return String(r[0] || '').trim().toLowerCase() === person;\n  });\n  if (personRows.length !== 1) throw new Error('Persona non riconosciuta.');\n  const name = String(personRows[0][1] || '').trim();\n  const rate = centsSaldoTest_(personRows[0][3]);\n\n  // Tariffe di Sara e Sonia confermate nel foglio Persone dall'amministratore.\n  const rateConfirmed = rate !== null && rate > 0;\n  const raw=dati.read(sheet,22);\n  const allPaidDetails=dati.read(detail,4);\n  const referenced = dati.referencedForReadOnly ? dati.referencedForReadOnly(allPaidDetails) : new Set(allPaidDetails.map(function(r) { return String(r[1] || '').trim(); }));\n  const items = [], blocked = [];\n  raw.forEach(function(row, idx) {\n    if (String(row[3] || '').trim().toLowerCase() !== person) return;\n    const day = isoDate_(row[2]);\n    if (day < periodStart || day > periodEnd) return;\n    if (String(row[14] || '').trim() !== 'Approvato') return;\n    const id = String(row[0] || '').trim();\n    if (!id) return;\n    const state = String(row[21] || '').trim();\n    const payId = String(row[20] || '').trim();\n    if (state === 'Saldato' || payId || referenced.has(id)) return;\n    if (state && state !== 'Non saldato') {\n      blocked.push({ id: id, date: day, reason: 'Stato di pagamento non riconosciuto' }); return;\n    }\n    const begin = clock_(row[5]), end = clock_(row[6]);\n    const startMin = minutesSaldoTest_(begin), endMin = minutesSaldoTest_(end);\n    if (startMin === null || endMin === null || endMin <= startMin) {\n      blocked.push({ id: id, date: day, reason: 'Orari non validi' }); return;\n    }\n    const minutes = endMin - startMin;\n    const accompaniment=String(row[8]||'').trim()==='Accompagnamento';\n    const workCents = accompaniment?0:rateConfirmed?Math.round(minutes * rate / 60):null;\n    const ticketCents = centsSaldoTest_(row[10], true);\n    const forfaitCents = centsSaldoTest_(row[11], true);\n    if (workCents===null||ticketCents===null||forfaitCents===null||\n       (accompaniment?(!['Treno','Automobile','Autobus'].includes(String(row[9]||'').trim())||forfaitCents<=0||row[10]===''||row[10]===null||row[10]===undefined):forfaitCents!==0)) {\n      blocked.push({ id: id, date: day, reason: 'Compenso, mezzo o rimborsi da verificare' }); return;\n    }\n    const cents = workCents + ticketCents + forfaitCents;\n    if (!Number.isSafeInteger(cents) || cents <= 0 || cents > SALDI_TEST.centsLimit) {\n      blocked.push({ id: id, date: day, reason: 'Importo fuori limite' }); return;\n    }\n    items.push({ id: id, row: idx + 2, date: day,\n      person: name, start: begin, end: end, minutes: minutes,\n      workCents: workCents, extrasCents: ticketCents + forfaitCents, forfaitCents:forfaitCents, refundCents:ticketCents, activity:String(row[8]||''),mezzo:String(row[9]||''), cents: cents\n    });\n  });\n  // Non permettere di confermare il pagamento se ci sono voci da chiarire.\n  const ids = items.map(function(x) { return x.id; });\n  if (new Set(ids).size !== ids.length) {\n    throw new Error('Identificativi duplicati in Prestazioni.');\n  }\n  if (expectedIds !== null) {\n    if (!Array.isArray(expectedIds) || expectedIds.length !== ids.length ||\n        new Set(expectedIds).size !== expectedIds.length ||\n        expectedIds.some(function(x) { return ids.indexOf(String(x)) < 0; })) {\n      throw new Error('Le prestazioni sono cambiate. Aggiorna il riepilogo.');\n    }\n  }\n  const totalCents = items.reduce(function(a, x) { return a + x.cents; }, 0);\n  if (!Number.isSafeInteger(totalCents) || totalCents > SALDI_TEST.centsLimit) {\n    throw new Error('Importo complessivo fuori limite.');\n  }\n  return {\n    person: name, personId: person, from: periodStart, to: periodEnd,\n    items: items.map(function(x) { return x; }), blocked: blocked,\n    totalCents: totalCents, totalHours: Math.round(items.reduce(function(a, x) { return a + x.minutes; }, 0) / 60 * 100) / 100,\n    test: true\n  };\n}\n\n"],["function quadroEconomicoTest(from,to,probe){\n  checkAdmin_();\n  verificaPeriodoEconomico_(from,to);\n  const sheet=getPrestazioniSheet_(),book=sheet.getParent();\n  // DEV: lettura condivisa collaudata; i due interruttori batch restano rispettati.\n  let shared=null;\n  const combined=probe?probe.mode==='combined':true;\n  const flags=combined?PropertiesService.getScriptProperties():null;\n  if(combined&&flags.getProperty('COMPENSI_BATCH_TEST')!=='false'&&flags.getProperty('ECON_BATCH_TEST')!=='false'){\n    const started=Date.now();\n    shared=letturaCondivisaQuadroTest_(book);\n    console.log(JSON.stringify({diagnostica:'quadro-dev',fase:'lettura_condivisa',ms:Date.now()-started,esito:shared?'combined':'fallback'}));\n  }\n  const lettureCompensi=lettureCompensiTest_(sheet,true,undefined,shared&&shared.compensi);\n  const dati=lettureRiepilogoTest_(book,true,combined&&!shared&&probe?{mode:'batch'}:probe,undefined,shared&&shared.economia);\n  if(combined&&probe)probe.used=shared?'combined':'fallback';\n  const pensioni=elencoPensioniTest(from,to,combined?book:undefined);\n  // Riusiamo le stesse regole del riepilogo pagamenti: solo prestazioni\n  // approvate, non saldate e con importi calcolabili. Le voci bloccate\n  // restano separate: non vanno conteggiate come zero da pagare.\n  const persons=elencoPersoneSaldoTest(lettureCompensi);\n  const outstanding={totalCents:0,itemCount:0,blockedCount:0,people:[]};\n  persons.forEach(function(person){\n    const summary=calcolaSaldoTest_(person.id,from,to,null,lettureCompensi);\n    outstanding.totalCents+=summary.totalCents;\n    outstanding.itemCount+=summary.items.length;\n    outstanding.blockedCount+=summary.blocked.length;\n    if(summary.items.length||summary.blocked.length){\n      outstanding.people.push({\n        name:summary.person,\n        cents:summary.totalCents,\n        items:summary.items.length,\n        blocked:summary.blocked.length\n      });\n    }\n  });\n  if(!Number.isSafeInteger(outstanding.totalCents))\n    throw new Error('Totale compensi da saldare non valido.');\n  const entrate=dati.read('Entrate ricevute',8);\n  const spese=dati.read('Spese',9);\n  const pagamenti=dati.read('Pagamenti',11);\n  const saldi=dati.read('Saldi Poste',5);\n  const saldiContanti=dati.read('Saldi contanti',5);\n  const saldiPostepay=dati.read(LIQ_TEST.card,5);\n  const movimenti=[];\n  const warnings=[];\n  let incomeCents=0,expenseCents=0,paidCents=0,externalInCents=0,externalOtherOutCents=0;\n  dati.external().filter(r=>r.date>=from&&r.date<=to).forEach(r=>{\n    const incoming=r.direction==='Entrata';\n    if(incoming){incomeCents+=r.cents;externalInCents+=r.cents;}else if(r.reimbursement)expenseCents+=r.cents;else externalOtherOutCents+=r.cents;\n    movimenti.push({date:r.date,kind:r.reimbursement?'spesa':'esterno',title:descrizioneMovimentoEsternoTest_(r),cents:incoming?r.cents:-r.cents});\n  });\n  let sourceUnknownExpenseCents=0,sourceUnknownPaymentCents=0;\n  let sourceUnknownExpenseCount=0,sourceUnknownPaymentCount=0;\n  entrate.forEach(function(r){\n    const d=isoDate_(r[1]);if(d<from||d>to)return;\n    const cents=centesimiLettura_(r[3]);\n    if(cents<0)throw new Error('Entrata negativa nel foglio.');\n    incomeCents+=cents;\n    movimenti.push({date:d,kind:'entrata',title:String(r[2]||'Entrata'),cents:cents});\n  });\n  spese.forEach(function(r){\n    const d=isoDate_(r[2]);if(d<from||d>to)return;\n    const cents=centesimiLettura_(r[5]);\n    if(cents<0)throw new Error('Spesa negativa nel foglio.');\n    expenseCents+=cents;\n    if(!LIQ_TEST.accounts.includes(String(r[8]||''))){\n      sourceUnknownExpenseCents+=cents;sourceUnknownExpenseCount++;\n    }\n    movimenti.push({date:d,kind:'spesa',title:String(r[3]||'')+' · '+String(r[4]||''),cents:-cents});\n  });\n  pagamenti.forEach(function(r){\n    const d=isoDate_(r[1]);if(d<from||d>to)return;\n    const status=String(r[9]||'').trim();\n    if(status!=='CONFERMATO_TEST'){\n      warnings.push('È presente un pagamento non definitivo; non è incluso nel totale delle uscite.');\n      return;\n    }\n    const cents=centesimiLettura_(r[6]);\n    if(cents<0)throw new Error('Pagamento negativo nel foglio.');\n    paidCents+=cents;\n    if(!LIQ_TEST.accounts.includes(String(r[10]||''))){\n      sourceUnknownPaymentCents+=cents;sourceUnknownPaymentCount++;\n    }\n    movimenti.push({date:d,kind:'personale',title:'Compenso personale · '+String(r[2]||''),cents:-cents});\n  });\n  const eligible=saldi.map(function(r){\n    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};\n  }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});\n  const poste=eligible.length?eligible[eligible.length-1]:null;\n  const isBeforePeriod=poste&&poste.date<from;\n  const cashEligible=saldiContanti.map(function(r){\n    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};\n  }).filter(function(r){return r.date<=to;})\n    .sort(function(a,b){return a.date.localeCompare(b.date);});\n  const contanti=cashEligible.length?cashEligible[cashEligible.length-1]:null;\n  const cashBeforePeriod=contanti&&contanti.date<from;\n  const cardEligible=saldiPostepay.map(r=>({date:isoDate_(r[1]),cents:centesimiLettura_(r[2])})).filter(r=>r.date<=to).sort((a,b)=>a.date.localeCompare(b.date));\n  const postepay=cardEligible.length?cardEligible[cardEligible.length-1]:null;\n  movimenti.sort(function(a,b){return b.date.localeCompare(a.date);});\n  return {\n    test:true,from:from,to:to,\n    pensioniPrevisteCents:pensioni.totalCents,\n    pensioniPerMese:pensioni.months,\n    incomeCents:incomeCents,expenseCents:expenseCents,\n    paidCents:paidCents,outgoingCents:expenseCents+paidCents+externalOtherOutCents,externalInCents,externalOtherOutCents,\n    outstanding:outstanding,\n    netRecordedCents:incomeCents-expenseCents-paidCents-externalOtherOutCents,\n    calculated:saldiCalcolatiTest_(book,to,dati),\n    poste:poste,\n    posteBeforePeriod:!!isBeforePeriod,\n    contanti:contanti,\n    contantiBeforePeriod:!!cashBeforePeriod,\n    postepay:postepay,postepayBeforePeriod:!!(postepay&&postepay.date<from),\n    sourcesUnspecified:{\n      expenseCents:sourceUnknownExpenseCents,\n      personnelCents:sourceUnknownPaymentCents,\n      expenseCount:sourceUnknownExpenseCount,\n      personnelCount:sourceUnknownPaymentCount,\n      totalCents:sourceUnknownExpenseCents+sourceUnknownPaymentCents\n    },\n    allObservedSameDate:!!(poste&&postepay&&contanti&&poste.date===postepay.date&&poste.date===contanti.date),\n    movimenti:movimenti.slice(0,100),\n    otherMovements:Math.max(0,movimenti.length-100),\n    warnings:warnings,\n    note:'Il risultato netto riguarda soltanto i movimenti registrati nel periodo, '+\n      'non i saldi di libretto, Postepay e contanti. I saldi calcolati sono stime dai movimenti registrati; '+\n      'le rilevazioni manuali restano distinte. Le pensioni previste non sono incassi; '+\n      'per il confronto tra rilevazioni e movimenti usa Disponibilità economiche → Verifica dei saldi.'\n  };\n}\n","function quadroEconomicoTest(from,to,probe){\n  checkAdmin_();\n  verificaPeriodoEconomico_(from,to);\n  const sheet=getPrestazioniSheet_(),book=sheet.getParent();\n  // DEV: lettura condivisa collaudata; i due interruttori batch restano rispettati.\n  let shared=null;\n  const combined=probe?probe.mode==='combined':true;\n  const flags=combined?PropertiesService.getScriptProperties():null;\n  if(combined&&flags.getProperty('COMPENSI_BATCH_TEST')!=='false'&&flags.getProperty('ECON_BATCH_TEST')!=='false'){\n    const started=Date.now();\n    shared=letturaCondivisaQuadroTest_(book);\n    console.log(JSON.stringify({diagnostica:'quadro-dev',fase:'lettura_condivisa',ms:Date.now()-started,esito:shared?'combined':'fallback'}));\n  }\n  const lettureCompensi=lettureCompensiTest_(sheet,true,undefined,shared&&shared.compensi);\n  const dati=lettureRiepilogoTest_(book,true,combined&&!shared&&probe?{mode:'batch'}:probe,undefined,shared&&shared.economia);\n  if(combined&&probe)probe.used=shared?'combined':'fallback';\n  const pensioni=elencoPensioniTest(from,to,combined?book:undefined);\n  // Riusiamo le stesse regole del riepilogo pagamenti: solo prestazioni\n  // approvate, non saldate e con importi calcolabili. Le voci bloccate\n  // restano separate: non vanno conteggiate come zero da pagare.\n  const persons=elencoPersoneSaldoTest(lettureCompensi);\n  // Shared only by the read-only summaries within this request.\n  let referencedRows,referencedIds;\n  lettureCompensi.referencedForReadOnly=rows=>{\n    if(rows!==referencedRows){referencedIds=new Set(rows.map(r=>String(r[1]||'').trim()));referencedRows=rows;}\n    return referencedIds;\n  };\n  const outstanding={totalCents:0,itemCount:0,blockedCount:0,people:[]};\n  persons.forEach(function(person){\n    const summary=calcolaSaldoTest_(person.id,from,to,null,lettureCompensi);\n    outstanding.totalCents+=summary.totalCents;\n    outstanding.itemCount+=summary.items.length;\n    outstanding.blockedCount+=summary.blocked.length;\n    if(summary.items.length||summary.blocked.length){\n      outstanding.people.push({\n        name:summary.person,\n        cents:summary.totalCents,\n        items:summary.items.length,\n        blocked:summary.blocked.length\n      });\n    }\n  });\n  if(!Number.isSafeInteger(outstanding.totalCents))\n    throw new Error('Totale compensi da saldare non valido.');\n  const entrate=dati.read('Entrate ricevute',8);\n  const spese=dati.read('Spese',9);\n  const pagamenti=dati.read('Pagamenti',11);\n  const saldi=dati.read('Saldi Poste',5);\n  const saldiContanti=dati.read('Saldi contanti',5);\n  const saldiPostepay=dati.read(LIQ_TEST.card,5);\n  const movimenti=[];\n  const warnings=[];\n  let incomeCents=0,expenseCents=0,paidCents=0,externalInCents=0,externalOtherOutCents=0;\n  dati.external().filter(r=>r.date>=from&&r.date<=to).forEach(r=>{\n    const incoming=r.direction==='Entrata';\n    if(incoming){incomeCents+=r.cents;externalInCents+=r.cents;}else if(r.reimbursement)expenseCents+=r.cents;else externalOtherOutCents+=r.cents;\n    movimenti.push({date:r.date,kind:r.reimbursement?'spesa':'esterno',title:descrizioneMovimentoEsternoTest_(r),cents:incoming?r.cents:-r.cents});\n  });\n  let sourceUnknownExpenseCents=0,sourceUnknownPaymentCents=0;\n  let sourceUnknownExpenseCount=0,sourceUnknownPaymentCount=0;\n  entrate.forEach(function(r){\n    const d=isoDate_(r[1]);if(d<from||d>to)return;\n    const cents=centesimiLettura_(r[3]);\n    if(cents<0)throw new Error('Entrata negativa nel foglio.');\n    incomeCents+=cents;\n    movimenti.push({date:d,kind:'entrata',title:String(r[2]||'Entrata'),cents:cents});\n  });\n  spese.forEach(function(r){\n    const d=isoDate_(r[2]);if(d<from||d>to)return;\n    const cents=centesimiLettura_(r[5]);\n    if(cents<0)throw new Error('Spesa negativa nel foglio.');\n    expenseCents+=cents;\n    if(!LIQ_TEST.accounts.includes(String(r[8]||''))){\n      sourceUnknownExpenseCents+=cents;sourceUnknownExpenseCount++;\n    }\n    movimenti.push({date:d,kind:'spesa',title:String(r[3]||'')+' · '+String(r[4]||''),cents:-cents});\n  });\n  pagamenti.forEach(function(r){\n    const d=isoDate_(r[1]);if(d<from||d>to)return;\n    const status=String(r[9]||'').trim();\n    if(status!=='CONFERMATO_TEST'){\n      warnings.push('È presente un pagamento non definitivo; non è incluso nel totale delle uscite.');\n      return;\n    }\n    const cents=centesimiLettura_(r[6]);\n    if(cents<0)throw new Error('Pagamento negativo nel foglio.');\n    paidCents+=cents;\n    if(!LIQ_TEST.accounts.includes(String(r[10]||''))){\n      sourceUnknownPaymentCents+=cents;sourceUnknownPaymentCount++;\n    }\n    movimenti.push({date:d,kind:'personale',title:'Compenso personale · '+String(r[2]||''),cents:-cents});\n  });\n  // Select the latest observation in one pass; equal dates retain the last physical row.\n  const latestObservation=rows=>{\n    let latest=null;\n    rows.forEach(r=>{\n      const item={date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};\n      if(item.date<=to&&(!latest||item.date.localeCompare(latest.date)>=0))latest=item;\n    });\n    return latest;\n  };\n  const poste=latestObservation(saldi);\n  const isBeforePeriod=poste&&poste.date<from;\n  const contanti=latestObservation(saldiContanti);\n  const cashBeforePeriod=contanti&&contanti.date<from;\n  const postepay=latestObservation(saldiPostepay);\n  movimenti.sort(function(a,b){return b.date.localeCompare(a.date);});\n  return {\n    test:true,from:from,to:to,\n    pensioniPrevisteCents:pensioni.totalCents,\n    pensioniPerMese:pensioni.months,\n    incomeCents:incomeCents,expenseCents:expenseCents,\n    paidCents:paidCents,outgoingCents:expenseCents+paidCents+externalOtherOutCents,externalInCents,externalOtherOutCents,\n    outstanding:outstanding,\n    netRecordedCents:incomeCents-expenseCents-paidCents-externalOtherOutCents,\n    calculated:saldiCalcolatiTest_(book,to,dati),\n    poste:poste,\n    posteBeforePeriod:!!isBeforePeriod,\n    contanti:contanti,\n    contantiBeforePeriod:!!cashBeforePeriod,\n    postepay:postepay,postepayBeforePeriod:!!(postepay&&postepay.date<from),\n    sourcesUnspecified:{\n      expenseCents:sourceUnknownExpenseCents,\n      personnelCents:sourceUnknownPaymentCents,\n      expenseCount:sourceUnknownExpenseCount,\n      personnelCount:sourceUnknownPaymentCount,\n      totalCents:sourceUnknownExpenseCents+sourceUnknownPaymentCents\n    },\n    allObservedSameDate:!!(poste&&postepay&&contanti&&poste.date===postepay.date&&poste.date===contanti.date),\n    movimenti:movimenti.slice(0,100),\n    otherMovements:Math.max(0,movimenti.length-100),\n    warnings:warnings,\n    note:'Il risultato netto riguarda soltanto i movimenti registrati nel periodo, '+\n      'non i saldi di libretto, Postepay e contanti. I saldi calcolati sono stime dai movimenti registrati; '+\n      'le rilevazioni manuali restano distinte. Le pensioni previste non sono incassi; '+\n      'per il confronto tra rilevazioni e movimenti usa Disponibilità economiche → Verifica dei saldi.'\n  };\n}\n"]]
+                  hits=0
+                  out=[]
+                  for n,t,source in rows:
+                      if t=='SERVER_JS' and 'function quadroEconomicoTest(' in source:
+                          for old,new in pairs:
+                              if source.count(old)!=1:raise ValueError('Exact tested dashboard context mismatch')
+                              source=source.replace(old,new,1)
+                          hits+=1
+                      out.append((n,t,source))
+                  if hits!=1:raise ValueError('Ambiguous dashboard source')
+                  return sorted(out)
+              candidate=apply_patch(deployed)
+              editor_candidate=apply_patch(current)
+              print('Verified version 50 and editor against previous release; exact tested dashboard patch prepared.')
+              target = candidates[0]
+              project_url = base.removesuffix('/deployments')
+              deployment_url = base + '/' + urllib.parse.quote(target['deploymentId'], safe='')
+              def request_json(url, token, method='GET', body=None):
+                  req = urllib.request.Request(url, method=method,
+                      headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'},
+                      data=None if body is None else json.dumps(body).encode())
+                  with urllib.request.urlopen(req, timeout=30) as res:
+                      return json.load(res)
+              def project_call(path, method='GET', body=None):
+                  return request_json(project_url + path, result['access_token'], method, body)
+              def deployment_call(method='GET', cfg=None):
+                  return request_json(deployment_url, deploy['access_token'], method,
+                      None if cfg is None else {'deploymentConfig': cfg})
+              old = target['deploymentConfig']
+              def config(v):
+                  return dict({k:old[k] for k in ('scriptId','manifestFileName','description') if k in old},versionNumber=v)
+              def matches(item,v):
+                  cfg = item.get('deploymentConfig', {})
+                  return item.get('deploymentId') == target['deploymentId'] and all(cfg.get(k)==val for k,val in config(v).items()) and item.get('entryPoints') == target.get('entryPoints')
+              def listed_target():
+                  page = None
+                  found = []
+                  for _ in range(100):
+                      suffix = '' if not page else '?' + urllib.parse.urlencode({'pageToken':page})
+                      doc = request_json(base + suffix, deploy['access_token'])
+                      found.extend(x for x in doc.get('deployments',[]) if x.get('deploymentId') == target['deploymentId'])
+                      page = doc.get('nextPageToken')
+                      if not page:
+                          break
+                  else:
+                      raise ValueError('Pagination limit')
+                  if len(found) != 1:
+                      raise ValueError('Pinned target not unique in listing')
+                  return found[0]
+              def stable(v, expected_version, expected_head):
+                  streak=0
+                  for i in range(15):
+                      direct=deployment_call()
+                      listed=listed_target()
+                      source_ok=content(v)==expected_version and content()==expected_head
+                      if not source_ok: return False
+                      ok=matches(direct,v) and matches(listed,v)
+                      streak=streak+1 if ok else 0
+                      if streak>=3:return True
+                      time.sleep(5)
+                  return False
+              def snapshot(label, expected):
+                  data=project_call('/versions','POST',{'description':'Marianna bridge TEST '+label+' run '+os.environ['GITHUB_RUN_ID']})
+                  v=data.get('versionNumber')
+                  if data.get('scriptId')!=script_id or type(v) is not int or v<1 or content(v)!=expected:
+                      raise ValueError('Snapshot verification failed')
+                  return v
+              def put(rows):
+                  if len({(n,t) for n,t,s in rows})!=len(rows):raise ValueError('Duplicate file')
+                  project_call('/content','PUT',{'files':[{'name':n,'type':t,'source':s} for n,t,s in rows]})
+              if not stable(ver,deployed,current):raise ValueError('Unstable baseline')
+              saved=snapshot('editor backup',current)
+              print('Verified editor backup version:',saved)
+              release=None
+              try:
+                  if not stable(ver,deployed,current):raise ValueError('Concurrent edit')
+                  put(candidate)
+                  if content()!=candidate:raise ValueError('Source mismatch')
+                  release=snapshot('audit register optimization 11 release',candidate)
+                  print('Verified selective release version:',release)
+                  if not stable(ver,deployed,candidate):raise ValueError('Prepublication mismatch')
+                  deployment_call('PUT',config(release))
+                  if not stable(release,candidate,candidate):raise ValueError('Publication stability failure')
+                  if content()!=candidate:raise ValueError('Concurrent editor change')
+                  put(editor_candidate)
+                  if not stable(release,candidate,editor_candidate):raise ValueError('Editor preservation check failed')
+                  print('Bridge TEST release verified:',release)
+                  print('Original web manifest preserved in release; original editor manifest preserved in HEAD.')
+              except Exception as exc:
+                  print('Release failure category:',type(exc).__name__)
+                  # Require consistent observations before any rollback; preserve unknown edits.
+                  state=deployment_call(); listed=listed_target()
+                  if release is not None and matches(state,release) and matches(listed,release):
+                      deployment_call('PUT',config(ver))
+                  elif not (matches(state,ver) and matches(listed,ver)):
+                      print('Ambiguous deployment state; manual investigation required.')
+                      raise SystemExit(1)
+                  actual=content()
+                  if actual in (candidate,editor_candidate) and content(saved)==current:
+                      put(current)
+                  elif actual!=current:
+                      print('Unknown editor state; no overwrite.')
+                      raise SystemExit(1)
+                  if not stable(ver,deployed,current):raise ValueError('Rollback not verified')
+                  print('Original TEST deployment and editor recovered.')
+                  raise SystemExit(1)
+          except urllib.error.HTTPError as e:
+              try:
+                  code = json.load(e).get('error')
+              except Exception:
+                  code = None
+              allowed = ('invalid_grant', 'invalid_client', 'unauthorized_client', 'invalid_request', 'invalid_scope', 'access_denied', 'unsupported_grant_type')
+              print('OAuth HTTP status:', e.code)
+              print('OAuth error category:', code if code in allowed else 'unclassified')
+              raise SystemExit(1)
+          except urllib.error.URLError:
+              print('OAuth network error.')
+              raise SystemExit(1)
+          except Exception:
+              print('OAuth authentication failed; no credentials or response body logged.')
+              raise SystemExit(1)
+          PY
