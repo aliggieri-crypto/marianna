@@ -114,13 +114,14 @@ function snapshotArchivioPrestazioniTest_(book,id){
   const allDetails=rows(sheet('Dettaglio saldi',schema.details),4),details=allDetails.filter(d=>String(d[1])===id);
   const people=rows(sheet('Persone',schema.people),8).filter(p=>String(p[0]).trim().toLowerCase()===String(row[3]).trim().toLowerCase());
   if(people.length!==1)throw Error('Configurazione persona non univoca.');
-  const context={otherRows:all.filter(r=>String(r[0]).trim()).map(normalizzaRigaCorrezionePrestazioneTest_),
+  const historicalRows=all.filter(r=>String(r[0]).trim()).map(normalizzaRigaCorrezionePrestazioneTest_),plans=journalRows.map(r=>JSON.parse(r[6]));
+  const context={otherRows:righeEffettiveRettificheTest_(historicalRows,plans),
     hasPaymentDetail:details.length>0,rateCents:denaroPonte_(people[0][3]),forfaitCents:denaroPonte_(people[0][5])};
   // Paid correction context is loaded separately, only when requested. Never infer a current rate.
   return {snapshot:{row,revision:revisioneArchivioPrestazioniTest_(raw,reg.events),events:reg.events,reports:reg.reports,calculationContext:context},
-    paidContext:()=>{const plans=journalRows.map(r=>JSON.parse(r[6]));const p=riconciliaRettificaSaldataTest_(row,rows(sheet('Pagamenti',schema.payments),11),allDetails,context.otherRows);return Object.assign({},p,contestoRettifichePrecedentiTest_(plans,id,p.confirmedPaymentId,p.paidCents));},
-    originalPayment:()=>riconciliaRettificaSaldataTest_(row,rows(sheet('Pagamenti',schema.payments),11),allDetails,context.otherRows),
-    location:{sh,index:i+1},journal,audit};
+    paidContext:()=>{const p=riconciliaRettificaSaldataTest_(row,rows(sheet('Pagamenti',schema.payments),11),allDetails,historicalRows);verificaCatenaRettificheTest_(plans,row);return Object.assign({},p,contestoRettifichePrecedentiTest_(plans,id,p.confirmedPaymentId,p.paidCents));},
+    originalPayment:()=>riconciliaRettificaSaldataTest_(row,rows(sheet('Pagamenti',schema.payments),11),allDetails,historicalRows),
+    location:{sh,index:i+1},journal,audit,plans};
 }
 /** Read-only admin preview: all authoritative inputs are loaded on the server. */
 function anteprimaArchivioPrestazioniTest_(identity,cmd){
@@ -145,8 +146,8 @@ function scritturePrestazioniAbilitateTest_(){
 function improntaAnteprimaPrestazioniTest_(plan){
  if(!plan||plan.duplicate||!plan.event)throw Error('Anteprima non valida.');
  const e=plan.event,r=plan.report;
- return correzioneDigestTest_([e.fingerprint,e.before||null,e.after||null,e.corrected||null,e.calculation||null,
- plan.shift,plan.adjustment?{paymentId:plan.adjustment.paymentId,deltaCents:plan.adjustment.deltaCents,status:plan.adjustment.status}:null,
+ return correzioneDigestTest_([e.fingerprint,e.before||null,e.effectiveBefore||null,e.after||null,e.corrected||null,e.calculation||null,
+ plan.shift,plan.adjustment?{paymentId:plan.adjustment.paymentId,deltaCents:plan.adjustment.deltaCents,previousIds:plan.adjustment.previousIds||[],status:plan.adjustment.status}:null,
  r?{id:r.id,status:r.status,revision:r.revision,reason:r.decisionReason||'',correctionId:r.correctionId||''}:null]);
 }
 function anteprimaConfermaPrestazioniTest_(plan){
@@ -206,10 +207,12 @@ function leggiArchivioPrestazioniTest_(identity,id){
   if(typeof id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id))throw Error('Prestazione non valida.');
   const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Archivio occupato.');
   try{
-    const {snapshot:s}=snapshotArchivioPrestazioniTest_(book,id);
+    const {snapshot:s,plans}=snapshotArchivioPrestazioniTest_(book,id);
     const history=storicoFlussoPrestazioniTest_(s.events,{role:'amministratore',id:identity}).filter(e=>e.shiftId===id);
     const paid=String(s.row[21]).trim()==='Saldato'||!!String(s.row[20]).trim()||s.calculationContext.hasPaymentDetail;
-    return {test:true,id,revision:s.revision,values:s.row,history,canPreview:!paid&&String(s.row[14])!=='Annullato',canAdjust:paid&&s.row[21]==='Saldato'&&s.row[14]==='Approvato'&&!s.events.some(e=>e.shiftId===id&&e.operation==='RETTIFICA'),paid,canSave:false};
+    const records=statoRettificheSaldateTest_(plans).records.filter(a=>a.shiftId===id);
+    const effective=records.length?verificaCatenaRettificheTest_(plans,s.row):s.row;
+    return {test:true,id,revision:s.revision,values:effective,originalValues:s.row,history,canPreview:!paid&&String(s.row[14])!=='Annullato',canAdjust:paid&&s.row[21]==='Saldato'&&s.row[14]==='Approvato'&&!records.some(a=>a.status==='PENDENTE'),paid,canSave:false};
   }finally{lock.releaseLock();}
 }
 function anteprimaInterfacciaPrestazioniTest_(identity,json){
@@ -218,7 +221,7 @@ function anteprimaInterfacciaPrestazioniTest_(identity,json){
   if(!cmd||cmd.action!=='CORREGGI'||!['MODIFICA','ANNULLA','RETTIFICA'].includes(cmd.operation)||(cmd.reportId===''?cmd.reportRevision!==null:typeof cmd.reportId!=='string'||!Number.isSafeInteger(cmd.reportRevision)))throw Error('Operazione non disponibile.');
   const p=anteprimaArchivioPrestazioniTest_(identity,cmd);
   if(p.duplicate||!p.event||p.event.revision!==cmd.revision||(cmd.operation==='RETTIFICA'?(!p.adjustment||p.shift):!p.shift))throw Error('Anteprima non disponibile.');
-  return {test:true,id:cmd.shiftId,revision:cmd.revision,requestId:cmd.requestId,operation:cmd.operation,before:p.event.before,after:p.shift?p.shift.after:p.adjustment.corrected,calculation:p.event.calculation,requiresNewAdminDecision:!!(p.shift&&p.shift.requiresNewAdminDecision),...(p.adjustment?{adjustment:{deltaCents:p.adjustment.deltaCents,direction:p.adjustment.direction,status:p.adjustment.status}}:{}),...anteprimaConfermaPrestazioniTest_(p)};
+  return {test:true,id:cmd.shiftId,revision:cmd.revision,requestId:cmd.requestId,operation:cmd.operation,before:p.event.effectiveBefore||p.event.before,after:p.shift?p.shift.after:p.adjustment.corrected,calculation:p.event.calculation,requiresNewAdminDecision:!!(p.shift&&p.shift.requiresNewAdminDecision),...(p.adjustment?{adjustment:{deltaCents:p.adjustment.deltaCents,direction:p.adjustment.direction,status:p.adjustment.status}}:{}),...anteprimaConfermaPrestazioniTest_(p)};
 }
 
 /** Read-only report queue in the signed administrator bridge. */
@@ -300,13 +303,11 @@ function salvaSegnalazioneCentraleTest_(person,data){
 }
 
 
-/** Reconcile original payment before any paid correction. Repeated paid
- * corrections stay blocked until their effective historical rows are integrated
- * into all overlap and report readers. Identical request replay remains safe. */
+/** Reconcile the original and all previous settled differences before another correction. */
 function preparaContestoRettificaArchivioTest_(state,cmd){
  if(cmd.action!=='CORREGGI'||cmd.operation!=='RETTIFICA'||state.snapshot.events.some(e=>e.requestId===cmd.requestId))return;
  const paid=state.paidContext();
- if(paid.previousIds.length)throw Error('Rettifica precedente presente: riconciliazione necessaria.');
+ if(paid.previousIds.length&&(!Array.isArray(paid.effectiveBefore)||paid.effectiveBefore.length!==22))throw Error('Rettifica precedente presente: riconciliazione necessaria.');
  // An accompaniment has no recoverable hourly rate. Do not invent one.
  if(state.snapshot.row[8]==='Accompagnamento'&&cmd.edit&&cmd.edit.activity!=='Accompagnamento')throw Error('Tariffa oraria storica non verificabile.');
  Object.assign(state.snapshot.calculationContext,paid);
