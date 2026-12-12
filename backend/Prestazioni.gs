@@ -59,8 +59,14 @@ function identitaLinkPersonale_(token){
  if(found.length!==1)throw Error('Collegamento non valido o revocato.');
  return found[0];
 }
-function doGet(){
- return HtmlService.createHtmlOutputFromFile('AreaPersonale').setTitle('Collaboratori - DEV').setFaviconUrl('https://raw.githubusercontent.com/aliggieri-crypto/marianna/837598728611e5e591d0afe4c3de26572515ce83/assets/favicon-dev.svg').addMetaTag('viewport','width=device-width, initial-scale=1');
+function doGet(e){
+ // Cosmetic hint only. The existing fragment token remains the sole access credential.
+ const hint=e&&e.parameter&&e.parameter.profilo;
+ const name=hint==='sara'?'Sara':hint==='sonia'?'Sonia':'Collaboratori';
+ const output=HtmlService.createHtmlOutputFromFile('AreaPersonale').addMetaTag('viewport','width=device-width, initial-scale=1');
+ try{output.setTitle('Gestionale Marianna - '+name+' - DEV');}catch(e){}
+ try{output.setFaviconUrl('https://raw.githubusercontent.com/aliggieri-crypto/marianna/b3d9466766917f97b25ddb91753b1b7f614b9f10/assets/favicon-dev.png');}catch(e){console.warn('Favicon DEV non disponibile.');}
+ return output;
 }
 function doPost(){return ContentService.createTextOutput('Usa esclusivamente il nuovo collegamento personale.');}
 function verificaLinkPersonaleTest(token){
