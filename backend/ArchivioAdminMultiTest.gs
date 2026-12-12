@@ -1757,6 +1757,7 @@ if(localDiagnostic===true){
   return payload.operation==='confrontoQuadroLocale'?confrontoQuadroCondivisoLocaleTest_():eseguiCollaudoPrestazioniLocaleTest_();
 }
 switch(payload.operation){
+ case 'salvaCorrezionePrestazioneTest': if(args.length!==3)throw Error('Parametri non validi.');return salvaArchivioPrestazioniTest_(identity,...args);
  case 'elencoSegnalazioniPrestazioniTest': if(args.length!==0)throw Error('Parametri non validi.');return elencoSegnalazioniPrestazioniTest_(identity);
  case 'anteprimaDecisioneSegnalazioneTest': if(args.length!==1)throw Error('Parametri non validi.');return anteprimaDecisioneSegnalazioneTest_(identity,...args);
  case 'leggiCorrezionePrestazioneTest': if(args.length!==1)throw Error('Parametri non validi.');return leggiArchivioPrestazioniTest_(identity,...args);
