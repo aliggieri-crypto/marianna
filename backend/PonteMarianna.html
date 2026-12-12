@@ -1161,7 +1161,8 @@ function refresh(embedded){
     row.append(cost);
     if(r.note){const note=document.createElement('div');note.className='page-subtitle';note.textContent='Note: '+r.note;row.append(note);}
     auditTraceUi_(row,r);
-    if(['In attesa','Da verificare'].includes(r.status)&&
+    if(r.adminOnly)row.append(simpleNode('p','Questa prestazione corretta sarà controllata da Alessandro o Valentina. Non devi approvarla.'));
+    if(!r.adminOnly&&['In attesa','Da verificare'].includes(r.status)&&
        (!r.paid||r.paid==='Non saldato')){
       const actions=document.createElement('div');actions.className='decision';
       [['Approvato','Approva'],['Rifiutato','Rifiuta']].forEach(function(opt){
@@ -1800,7 +1801,7 @@ function simpleLoad(){
 function simpleRenderHome(r){
  simpleText('simpleToday',new Date(r.today+'T12:00:00Z').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Rome'}));simpleText('homeMonthLabel',new Date(r.today+'T12:00:00Z').toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'Europe/Rome'}));
  simpleText('simpleHomeStatus','Dati aggiornati.');simpleText('homePending',r.pendingCount);
- simpleText('homePendingHelp',r.pendingCount===0?'Non c’è niente da approvare.':r.pendingCount+(r.pendingCount===1?' registrazione da controllare.':' registrazioni da controllare.')+' Approva solo se i dati sono giusti.');
+ simpleText('homePendingHelp',(r.pendingCount===0?'Non c’è niente da approvare.':r.pendingCount+(r.pendingCount===1?' registrazione da controllare.':' registrazioni da controllare.')+' Approva solo se i dati sono giusti.')+(r.adminPending>0?' Alessandro o Valentina controlleranno le prestazioni corrette.':''));
  simpleText('homeDue',r.complete?eur(r.due):r.due>0?'Almeno '+eur(r.due):'Da controllare');
  simpleText('homeDueHelp',!r.complete?'Ci sono dati da controllare. Chiedi aiuto.':r.due===0?'Non devi pagare Sara o Sonia.':'Sono i soldi che devi ancora dare a Sara e Sonia.');
  const m=r.month,a=r.available;simpleText('homeReserve',r.complete?eur(r.due):'Da controllare');
@@ -1842,8 +1843,9 @@ function simpleLoadHours(seq,snapshot){
      if(t.missing>0)card.append(monteLine('Ore non fatte nelle settimane finite',monteHours(t.missing)));
      if(t.extra>0)card.append(simpleNode('p','Attenzione: hai superato le ore previste in una o più settimane di '+monteHours(t.extra)+'.','simple-warning'));
     }else card.append(simpleNode('p','Non riesco a confrontare le ore. Chiedi aiuto.','simple-warning'));
-    if(counts.hourPending>0)card.append(simpleButton(t.pending>0?'Ore da approvare: '+monteHours(t.pending):'Ore dei mesi passati da approvare',()=>simplePendingOpen(person,false),'simple-primary'));
-    else card.append(monteLine('Ore da approvare',monteHours(t.pending)));
+    if(counts.hourPending>0)card.append(simpleButton('Controlla '+counts.hourPending+(counts.hourPending===1?' prestazione':' prestazioni'),()=>simplePendingOpen(person,false),'simple-primary'));
+    else card.append(monteLine('Prestazioni da approvare',0));
+    if(t.pending>0)card.append(monteLine('Ore non ancora approvate (totali)',monteHours(t.pending)));
     const acc=simpleNode('article',undefined,'simple-card');acc.append(simpleNode('h3','Accompagnamenti'),monteLine('Accompagnamenti fatti',counts.accomp));
     if(counts.accompPending>0)acc.append(simpleButton('Da approvare: '+counts.accompPending,()=>simplePendingOpen(person,true),'simple-primary'));
     else acc.append(monteLine('Da approvare',0));
@@ -1859,7 +1861,7 @@ function simpleLoadHours(seq,snapshot){
 function simpleRenderReview(r,message){
  const out=$('#simpleReviewList');out.replaceChildren();const area=$('#simpleReviewArea');
  const match=p=>!simpleReviewFilter||(String(p.person).toLowerCase()===simpleReviewFilter.person&&(p.activity==='Accompagnamento')===simpleReviewFilter.accomp&&(!simpleReviewFilter.id||p.id===simpleReviewFilter.id));
- const remaining=r.pending.filter(p=>match(p)&&!simpleReviewDeferred.has(p.id));
+ const remaining=r.pending.filter(p=>!p.adminOnly&&match(p)&&!simpleReviewDeferred.has(p.id));
  area.hidden=!r.pendingCount&&!simpleReviewFilter;$('#simpleReviewAll').hidden=!simpleReviewFilter||!r.pendingCount;
  $('#simpleReviewHeading').textContent=simpleReviewFilter?(simpleReviewFilter.person==='sara'?'Sara':'Sonia')+' – '+(simpleReviewFilter.accomp?'Accompagnamenti da approvare':'Ore da approvare'):'Da approvare';
  simpleText('simpleReviewStatus',message||(!remaining.length?'Non ci sono altre schede da approvare in questo elenco.':remaining.length+' da controllare.'));
