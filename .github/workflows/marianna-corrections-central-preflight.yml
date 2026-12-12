@@ -153,7 +153,16 @@ jobs:
               norm=lambda s:s.rstrip('\n')
               print('Active version:',ver)
               print('Editor equals published:',current==deployed)
-              if current!=deployed:raise ValueError('Editor differs from published')
+              if ver!=52:raise ValueError('Unexpected active bridge version')
+              before={(n,t):v for n,t,v in deployed}
+              after={(n,t):v for n,t,v in current}
+              print('Editor divergence file names:',','.join(n+' ('+t+')' for n,t in sorted(before.keys()|after.keys()) if before.get((n,t))!=after.get((n,t))))
+              def manifest(rows):
+                  return json.loads(next(v for n,t,v in rows if t=='JSON' and n=='appsscript'))
+              x,y=manifest(deployed),manifest(current)
+              print('Manifest differs:',x!=y)
+              print('Manifest changed top-level keys:',','.join(sorted(k for k in x.keys()|y.keys() if x.get(k)!=y.get(k))))
+              print('Editor advanced Sheets service enabled:',any(x.get('serviceId')=='sheets' and x.get('userSymbol')=='Sheets' for x in y.get('dependencies',{}).get('enabledAdvancedServices',[])))
               print('Active version content verified:',bool(deployed))
               print('Native backup version 51 readable:',bool(content(51)))
               # Match every file against the last reviewed baseline and current candidate.
@@ -182,6 +191,7 @@ jobs:
               # The source/deployment APIs cannot read Script Properties.
               print('Runtime property values not inspected; activation remains blocked.')
               print('Read-only audit complete; no source or deployment writes.')
+              if current!=deployed:raise ValueError('Editor divergence blocks deployment')
           except Exception as e:
               print('Audit failed:',type(e).__name__,getattr(e,'code',''))
               raise SystemExit(1)
