@@ -124,7 +124,7 @@ function notifCorrezioniPrestazioniTest_(plans,start){
    emit('SHIFT_REPORT_NEW','admin','Nuova segnalazione',name+' ha segnalato un errore in una prestazione.','segnalazioni');
   }else if(e.action==='RESPINGI'){
    if(e.role!=='amministratore'||!p.report||p.report.status!=='RESPINTA')throw Error('Decisione incoerente.');
-   emit('SHIFT_REPORT_REJECTED','staff','Segnalazione respinta','L’amministratore ha esaminato la tua segnalazione e l’ha respinta. Consulta lo storico.','shifts');
+   emit('SHIFT_REPORT_REJECTED','staff','Segnalazione respinta','L’amministratore ha esaminato la tua segnalazione e l’ha respinta. Consulta lo storico.','correzioni');
    emit('SHIFT_REPORT_REJECTED_ADMIN','admin','Segnalazione respinta','Segnalazione di '+name+' respinta.','segnalazioni');
   }else if(e.action==='CORREGGI'){
    if(e.role!=='amministratore'||!['MODIFICA','ANNULLA','RETTIFICA'].includes(e.operation))throw Error('Correzione incoerente.');
@@ -132,7 +132,7 @@ function notifCorrezioniPrestazioniTest_(plans,start){
    const title='Prestazione '+verb;
    emit('SHIFT_CORRECTION_ADMIN','admin',title,'Prestazione di '+name+' '+verb+'.','prestazioni');
    emit('SHIFT_CORRECTION_MARIANNA','marianna',title,'La prestazione di '+name+' è stata '+verb+'. Non devi approvarla di nuovo. Consulta il registro.','audit');
-   emit('SHIFT_CORRECTION_STAFF','staff',p.report?'Segnalazione accolta':title,'Una tua prestazione è stata '+verb+'. Consulta lo storico.','shifts');
+   emit('SHIFT_CORRECTION_STAFF','staff',p.report?'Segnalazione accolta':title,'Una tua prestazione è stata '+verb+'. Consulta lo storico.','correzioni');
   }
  }
  return events;
@@ -221,7 +221,7 @@ function notifVisibleTest_(e,role,identity){
 function notifRecipientTest_(role,id){return role+':'+String(id).trim().toLowerCase();}
 function notifViewTest_(e,role,read){
  return {id:e.key,at:new Date(e.time).toISOString(),title:e.title,detail:role==='admin'?e.actorName+' · '+e.description:role==='marianna'?e.mariannaDetail:e.staffDetail,read,
- section:e.audience?e.section:role==='admin'?e.section:role==='marianna'?['prestazioni','approvazioni','pagamenti'].includes(e.category)&&['prestazioni','pagamenti'].includes(e.section)?'review':e.section==='spese'?'budget':'home':e.section==='pagamenti'?'payments':e.section==='monte'?'monte':'shifts'};
+ ...(e.audience?{correction:true}:{}),section:e.audience?e.section:role==='admin'?e.section:role==='marianna'?['prestazioni','approvazioni','pagamenti'].includes(e.category)&&['prestazioni','pagamenti'].includes(e.section)?'review':e.section==='spese'?'budget':'home':e.section==='pagamenti'?'payments':e.section==='monte'?'monte':'shifts'};
 }
 function notifListCoreTest_(book,role,identity,probe){
  let lookups=null;
