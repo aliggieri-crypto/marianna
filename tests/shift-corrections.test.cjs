@@ -428,3 +428,57 @@ test('missing or partial atomic readback blocks further operations and never ret
  }
  assert.throws(()=>context.salvaArchivioPrestazioniTest_(),/non abilitate/);
 });
+
+test('dedicated staff bridge verifies the exact signed action and person, excludes admin key and stale requests',()=>{
+ const source=fs.readFileSync('backend/PonteArchivioPrivatoTest.gs','utf8');
+ const props={STAFF_CENTRAL_WRITES_TEST:'true',STAFF_CENTRAL_SECRET_TEST:'s'.repeat(64),BRIDGE_SECRET:'a'.repeat(64)};
+ const sign=(message,key)=>Array.from(crypto.createHmac('sha256',key).update(message).digest());
+ const c=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]})},Utilities:{computeHmacSha256Signature:sign},confrontoHexPonte_:(a,b)=>a===b});
+ vm.runInContext(source.slice(source.indexOf('function verificaFirmaStaffCentraleTest_(')),c);
+ const req={version:1,person:'sara',action:'staffRegistraPrestazioneTest',data:{person:'sara',id},timestamp:Date.now(),nonce:id};
+ const signed=x=>({...x,signature:Buffer.from(sign(['staff-central-v1',x.timestamp,x.nonce,x.person,x.action,JSON.stringify(x.data)].join('\n'),props.STAFF_CENTRAL_SECRET_TEST)).toString('hex')});
+ const valid=signed(req);assert.equal(c.verificaFirmaStaffCentraleTest_(valid).person,'sara');
+ assert.throws(()=>c.verificaFirmaStaffCentraleTest_({...valid,data:{...valid.data,person:'sonia'}}));
+ assert.throws(()=>c.verificaFirmaStaffCentraleTest_(signed({...req,action:'adminOperazioneArchivioTest'})));
+ assert.throws(()=>c.verificaFirmaStaffCentraleTest_(signed({...req,timestamp:Date.now()-121000})));
+ assert.throws(()=>c.verificaFirmaStaffCentraleTest_({...valid,email:'admin@example.invalid'}));
+ props.STAFF_CENTRAL_SECRET_TEST=props.BRIDGE_SECRET;assert.throws(()=>c.verificaFirmaStaffCentraleTest_(signed(req)));
+ props.STAFF_CENTRAL_SECRET_TEST='s'.repeat(64);props.STAFF_CENTRAL_WRITES_TEST='false';assert.throws(()=>c.verificaFirmaStaffCentraleTest_(valid));
+});
+test('central staff writer uses same lock as existing roles and commits row and audit atomically',()=>{
+ const src=fs.readFileSync('backend/RegistrazionePrestazioniPonteTest.gs','utf8');
+ const a=src.indexOf('function registraPrestazioneManualePonteTest_('),b=src.indexOf('function diagnosticaRegistrazionePrestazioniAdminTest(',a);
+ let held=false,batches=0,rows=[],auditRows=[];
+ const props={STAFF_CENTRAL_WRITES_TEST:'true',SPREADSHEET_ID:'fake',SHIFT_CORRECTIONS_DEV_ARCHIVE_ID:'fake'};
+ const book={getId:()=> 'fake',getName:()=> 'Archivio TEST Prestazioni'};
+ const sh={getParent:()=>book,getSheetId:()=>1,getLastRow:()=>rows.length+1,getRange:()=>({getValues:()=>rows}),appendRow:()=>{throw Error('direct write')}};
+ const audit={getSheetId:()=>2,getLastRow:()=>auditRows.length+1,getRange:()=>({getValues:()=>auditRows}),appendRow:()=>{throw Error('direct audit')}};
+ const c=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]})},LockService:{getScriptLock:()=>({tryLock(){assert.equal(held,false);held=true;return true},releaseLock(){held=false}})},schedeRegistrazioneAdminPonteTest_:()=>{assert.equal(held,true);return {shifts:sh,people:{},audit}},leggiPersoneRegistrazioneAdminPonteTest_:()=>[{id:'sara',name:'Sara',forfaitCents:1500}],validaRegistrazionePrestazioneAdminPonteTest_:p=>({...p,minutes:180}),dataPonte_:String,denaroPonte_:v=>Math.round(Number(v||0)*100),SpreadsheetApp:{flush(){}},correzioneAppendTest_:(sh,rows)=>({sheet:sh.getSheetId(),rows}),Sheets:{Spreadsheets:{batchUpdate:(p,id)=>{assert.equal(held,true);assert.equal(id,'fake');assert.equal(p.requests.length,2);batches++;rows.push(p.requests[0].rows[0]);auditRows.push(p.requests[1].rows[0]);}}}});
+ vm.runInContext(src.slice(a,b),c);
+ const p={id,person:'sara',date:'2026-01-02',start:'09:00',end:'12:00',activity:'Assistenza',mezzo:'',notes:'=1+1',ticketCents:0,withForfait:false};
+ assert.equal(c.registraPrestazioneManualePonteTest_(p,'sara','assistente').duplicate,false);
+ assert.equal(rows[0][16],'Area personale TEST');assert.equal(rows[0][14],'In attesa');assert.equal(rows[0][19],p.notes);assert.equal(auditRows[0][3],'assistente');
+ assert.equal(c.registraPrestazioneManualePonteTest_(p,'sara','assistente').duplicate,true);assert.equal(batches,1);
+ assert.throws(()=>c.registraPrestazioneManualePonteTest_(p,'sonia','assistente'));
+ assert.equal(c.registraPrestazioneManualePonteTest_({...p,id:req(99)},'sara','assistente').conflict,true);
+ assert.equal(held,false);assert.equal(batches,1);
+ props.STAFF_CENTRAL_WRITES_TEST='false';assert.throws(()=>c.registraPrestazioneManualePonteTest_(p,'sara','assistente'));
+});
+test('staff forwarding sends no personal access token or admin secret and never falls back on uncertain response',()=>{
+ const src=fs.readFileSync('backend/Prestazioni.gs','utf8'),start=src.indexOf('function registraPersonaleCentraleTest_(');
+ const props={STAFF_CENTRAL_URL_TEST:'https://script.google.com/macros/s/test/exec',STAFF_CENTRAL_SECRET_TEST:'s'.repeat(64),BRIDGE_SECRET:'a'.repeat(64),SPREADSHEET_ID:'fake'};
+ let count=0,fail=false;
+ const c=vm.createContext({MARIANNA:{testSpreadsheetId:'fake',allowedPeople:['Sara','Sonia']},pageResult_:(ok,message,kind)=>({ok,message,kind}),Utilities:{getUuid:()=>req(1),computeHmacSha256Signature:(m,k)=>Array.from(crypto.createHmac('sha256',k).update(m).digest())},UrlFetchApp:{fetch(url,opt){count++;const request=JSON.parse(opt.payload);assert.equal(request.person,'sara');assert.equal(request.action,'staffRegistraPrestazioneTest');assert.equal(request.token,undefined);assert.equal(request.email,undefined);if(fail)throw Error('timeout');return {getResponseCode:()=>200,getContentText:()=>JSON.stringify({ok:true,test:true,data:{test:true,id,duplicate:false}})};}}});
+ vm.runInContext(src.slice(start),c);
+ const config={getProperty:k=>props[k]},p={id,person:'sara'};
+ assert.equal(c.registraPersonaleCentraleTest_(config,'Sara',p).ok,true);
+ fail=true;assert.equal(c.registraPersonaleCentraleTest_(config,'Sara',p).ok,false);assert.equal(count,2);
+ assert.equal(c.registraPersonaleCentraleTest_(config,'Sonia',p).ok,false);assert.equal(count,2);
+ assert.match(src,/if\(mode==='true'\)return registraPersonaleCentraleTest_/);
+});
+test('staff retry identity is retained only for an identical payload and cleared after completion',()=>{
+ const html=fs.readFileSync('backend/AreaPersonale.html','utf8'),start=html.indexOf('let staffRegistrationAttempt_=null;'),end=html.indexOf("$('workForm').addEventListener('submit'",start);let seq=0;
+ const c=vm.createContext({window:{crypto:true},crypto:{randomUUID:()=>req(++seq)}});vm.runInContext(html.slice(start,end),c);
+ assert.equal(c.staffRegistrationId_({data:'2026-12-12'}),req(1));assert.equal(c.staffRegistrationId_({data:'2026-12-12'}),req(1));
+ assert.equal(c.staffRegistrationId_({data:'2026-12-13'}),req(2));assert.match(html,/if\(r.ok\)\{staffRegistrationAttempt_=null;/);
+});
