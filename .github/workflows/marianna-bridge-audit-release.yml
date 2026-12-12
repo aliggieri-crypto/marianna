@@ -1,0 +1,260 @@
+name: Marianna DEV - Bridge TEST audit optimization selective release
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-bridge-audit-release.yml']
+permissions: {}
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  oauth:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 15
+    steps:
+      - name: Backup, write, version, publish and verify TEST
+        env:
+          GOOGLE_SCRIPT_ID_TEST: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          GOOGLE_DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, time, urllib.request, urllib.parse, urllib.error
+          try:
+              keys = ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN')
+              if not all(os.environ.get(k) for k in keys):
+                  print('Required credential missing.')
+                  raise SystemExit(1)
+              data = urllib.parse.urlencode({
+                  'client_id': os.environ[keys[0]],
+                  'client_secret': os.environ[keys[1]],
+                  'refresh_token': os.environ[keys[2]],
+                  'grant_type': 'refresh_token',
+              }).encode()
+              req = urllib.request.Request('https://oauth2.googleapis.com/token', data=data)
+              with urllib.request.urlopen(req, timeout=20) as res:
+                  result = json.load(res)
+              if not result.get('access_token'):
+                  raise ValueError()
+              if 'https://www.googleapis.com/auth/script.projects' not in set(result.get('scope', '').split()) or not set(result.get('scope', '').split()).issubset({'https://www.googleapis.com/auth/script.projects', 'https://www.googleapis.com/auth/script.projects.readonly'}):
+                  print('Unexpected OAuth scope; test stopped.')
+                  raise SystemExit(1)
+              print('OAuth authentication OK; write scope confirmed; no write performed.')
+              script_id = os.environ.get('GOOGLE_SCRIPT_ID_TEST', '').strip()
+              if not script_id:
+                  print('Test project ID missing.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe=''),
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project = json.load(res)
+              if project.get('scriptId') != script_id or project.get('title', '').strip().casefold().replace('–', '-').replace('—', '-') != 'marianna - ponte archivio test':
+                  print('Test project identity mismatch; stopped.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/content',
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project_content = json.load(res)
+              files = project_content.get('files', [])
+              if not files or not any(f.get('type') == 'SERVER_JS' and 'function auditNomeTest_(identity)' in f.get('source','') for f in files):
+                  print('Expected test content missing.')
+                  raise SystemExit(1)
+              print('TEST project identity and source read confirmed; no source logged.')
+              data = urllib.parse.urlencode({
+                  'client_id': os.environ[keys[0]],
+                  'client_secret': os.environ[keys[1]],
+                  'refresh_token': os.environ['GOOGLE_DEPLOY_TOKEN'],
+                  'grant_type': 'refresh_token',
+              }).encode()
+              with urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token', data=data), timeout=20) as res:
+                  deploy = json.load(res)
+              scopes = set(deploy.get('scope', '').split())
+              if 'https://www.googleapis.com/auth/script.deployments' not in scopes or not scopes.issubset({'https://www.googleapis.com/auth/script.deployments', 'https://www.googleapis.com/auth/script.deployments.readonly'}):
+                  print('Unexpected deployment scope; stopped.')
+                  raise SystemExit(1)
+              base = 'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/deployments'
+              count = 0
+              candidates = []
+              page = None
+              for _ in range(100):
+                  url = base if not page else base + '?' + urllib.parse.urlencode({'pageToken': page})
+                  req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + deploy['access_token']})
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      listing = json.load(res)
+                  for item in listing.get('deployments', []):
+                      if item.get('deploymentConfig', {}).get('scriptId') != script_id:
+                          raise ValueError('Deployment project mismatch')
+                      count += 1
+                      cfg = item.get('deploymentConfig', {})
+                      ver = cfg.get('versionNumber')
+                      web = any(e.get('entryPointType') == 'WEB_APP' for e in item.get('entryPoints', []))
+                      if type(ver) is int and ver > 0 and web:
+                          candidates.append(item)
+                      print('Deployment classification: versioned=', type(ver) is int and ver > 0, 'web app=', web, 'version=', ver if type(ver) is int else 'HEAD')
+                  page = listing.get('nextPageToken')
+                  if not page:
+                      break
+              else:
+                  raise ValueError('Pagination limit')
+              print('Deployment permission confirmed; TEST deployments found:', count)
+              if len(candidates) != 1:
+                  print('Ambiguous versioned web app target; stopped.')
+                  raise SystemExit(1)
+              ver = candidates[0]['deploymentConfig']['versionNumber']
+              import hashlib
+              fingerprint = hashlib.sha256(candidates[0]['deploymentId'].encode()).hexdigest()
+              # Print a one-way fingerprint, never the ID or URL.
+              print('Unique TEST web app fingerprint:', fingerprint)
+              def content(version=None):
+                  url = base.removesuffix('/deployments') + '/content'
+                  if version is not None:
+                      url += '?' + urllib.parse.urlencode({'versionNumber': version})
+                  req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + result['access_token']})
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      doc = json.load(res)
+                  if doc.get('scriptId') != script_id:
+                      raise ValueError('Project mismatch')
+                  return sorted((f['name'], f['type'], f['source']) for f in doc['files'])
+              deployed = content(ver)
+              current = content()
+              def digest(rows):
+                  return hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+              if fingerprint!='76605ad0ba895b5738bf6fcb0c06c8400015d3ffc2060e94310e4899ed538d93' or ver!=46 or digest(deployed)!='54e6129e3a8c96478edae548e8e9936c383fc102403b2463ab0dcaebf5cad73c' or digest(current)!='705799c7f7d7e205356ff273dbe3aa7be5aacbbd3c2d8e91b3a912cf71c56752':
+                  raise ValueError('Pinned baseline mismatch')
+              def apply_patch(rows):
+                  hits=0
+                  out=[]
+                  for n,t,source in rows:
+                      if t=='SERVER_JS' and 'function auditNomeTest_(identity)' in source:
+                          hits+=1
+                          if hashlib.sha256(source.encode()).hexdigest()!='f8a95cb808f7ee927561b5eb006b54153b36ebd1294552011ad526e0635fcbd1':
+                              raise ValueError('Audit source mismatch')
+                          a=source.index('function auditNomeTest_(identity){')
+                          b=source.index('function auditOraTest_',a)
+                          if hashlib.sha256(source[a:b].encode()).hexdigest()!='8cf27fb22b625bec1c8c12aba0545d019ebc79e2f8659ac9cabe9ee06f221f34':
+                              raise ValueError('Audit block mismatch')
+                          source=source[:a]+"// Execution-local lazy cache; never CacheService, never persisted across requests.\nlet auditIdentitaLocaleTest_;\nfunction auditIdentitaConfigTest_(){\n if(auditIdentitaLocaleTest_)return auditIdentitaLocaleTest_;\n const props=PropertiesService.getScriptProperties();\n let names={};\n try{names=JSON.parse(props.getProperty('AUDIT_NAMES_TEST')||'{}');}catch(e){}\n auditIdentitaLocaleTest_={names,props,portalEmail:undefined};\n return auditIdentitaLocaleTest_;\n}\nfunction auditPortalEmailTest_(){\n const c=auditIdentitaConfigTest_();\n if(c.portalEmail===undefined)c.portalEmail=String(c.props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();\n return c.portalEmail;\n}\nfunction auditNomeTest_(identity){\n const s=String(identity||'').trim();if(!s)return 'Non disponibile';\n if(['sara','sonia'].includes(s.toLowerCase()))return s[0].toUpperCase()+s.slice(1).toLowerCase();\n try{const names=auditIdentitaConfigTest_().names,k=s.toLowerCase();if(Object.prototype.hasOwnProperty.call(names,k)&&typeof names[k]==='string'&&names[k].trim()&&names[k].length<=100)return names[k].trim();}catch(e){}\n return s;\n}\n"+source[b:]
+                          old="String(PropertiesService.getScriptProperties().getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase()"
+                          if source.count(old)!=2:raise ValueError('Audit call count mismatch')
+                          source=source.replace(old,'auditPortalEmailTest_()')
+                      out.append((n,t,source))
+                  if hits!=1:raise ValueError('Audit source ambiguous')
+                  return sorted(out)
+              candidate=apply_patch(deployed)
+              editor_candidate=apply_patch(current)
+              print('Pinned published and editor snapshots verified; selective patch prepared.')
+              target = candidates[0]
+              project_url = base.removesuffix('/deployments')
+              deployment_url = base + '/' + urllib.parse.quote(target['deploymentId'], safe='')
+              def request_json(url, token, method='GET', body=None):
+                  req = urllib.request.Request(url, method=method,
+                      headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'},
+                      data=None if body is None else json.dumps(body).encode())
+                  with urllib.request.urlopen(req, timeout=30) as res:
+                      return json.load(res)
+              def project_call(path, method='GET', body=None):
+                  return request_json(project_url + path, result['access_token'], method, body)
+              def deployment_call(method='GET', cfg=None):
+                  return request_json(deployment_url, deploy['access_token'], method,
+                      None if cfg is None else {'deploymentConfig': cfg})
+              old = target['deploymentConfig']
+              def config(v):
+                  return dict({k:old[k] for k in ('scriptId','manifestFileName','description') if k in old},versionNumber=v)
+              def matches(item,v):
+                  cfg = item.get('deploymentConfig', {})
+                  return item.get('deploymentId') == target['deploymentId'] and all(cfg.get(k)==val for k,val in config(v).items()) and item.get('entryPoints') == target.get('entryPoints')
+              def listed_target():
+                  page = None
+                  found = []
+                  for _ in range(100):
+                      suffix = '' if not page else '?' + urllib.parse.urlencode({'pageToken':page})
+                      doc = request_json(base + suffix, deploy['access_token'])
+                      found.extend(x for x in doc.get('deployments',[]) if x.get('deploymentId') == target['deploymentId'])
+                      page = doc.get('nextPageToken')
+                      if not page:
+                          break
+                  else:
+                      raise ValueError('Pagination limit')
+                  if len(found) != 1:
+                      raise ValueError('Pinned target not unique in listing')
+                  return found[0]
+              def stable(v, expected_version, expected_head):
+                  streak=0
+                  for i in range(15):
+                      direct=deployment_call()
+                      listed=listed_target()
+                      source_ok=content(v)==expected_version and content()==expected_head
+                      if not source_ok: return False
+                      ok=matches(direct,v) and matches(listed,v)
+                      streak=streak+1 if ok else 0
+                      if streak>=3:return True
+                      time.sleep(5)
+                  return False
+              def snapshot(label, expected):
+                  data=project_call('/versions','POST',{'description':'Marianna bridge TEST '+label+' run '+os.environ['GITHUB_RUN_ID']})
+                  v=data.get('versionNumber')
+                  if data.get('scriptId')!=script_id or type(v) is not int or v<1 or content(v)!=expected:
+                      raise ValueError('Snapshot verification failed')
+                  return v
+              def put(rows):
+                  if len({(n,t) for n,t,s in rows})!=len(rows):raise ValueError('Duplicate file')
+                  project_call('/content','PUT',{'files':[{'name':n,'type':t,'source':s} for n,t,s in rows]})
+              if not stable(ver,deployed,current):raise ValueError('Unstable baseline')
+              saved=snapshot('editor backup',current)
+              print('Verified editor backup version:',saved)
+              release=None
+              try:
+                  if not stable(ver,deployed,current):raise ValueError('Concurrent edit')
+                  put(candidate)
+                  if content()!=candidate:raise ValueError('Source mismatch')
+                  release=snapshot('audit optimization release',candidate)
+                  print('Verified selective release version:',release)
+                  if not stable(ver,deployed,candidate):raise ValueError('Prepublication mismatch')
+                  deployment_call('PUT',config(release))
+                  if not stable(release,candidate,candidate):raise ValueError('Publication stability failure')
+                  if content()!=candidate:raise ValueError('Concurrent editor change')
+                  put(editor_candidate)
+                  if not stable(release,candidate,editor_candidate):raise ValueError('Editor preservation check failed')
+                  print('Bridge TEST release verified:',release)
+                  print('Original web manifest preserved in release; original editor manifest preserved in HEAD.')
+              except Exception as exc:
+                  print('Release failure category:',type(exc).__name__)
+                  # Require consistent observations before any rollback; preserve unknown edits.
+                  state=deployment_call(); listed=listed_target()
+                  if release is not None and matches(state,release) and matches(listed,release):
+                      deployment_call('PUT',config(ver))
+                  elif not (matches(state,ver) and matches(listed,ver)):
+                      print('Ambiguous deployment state; manual investigation required.')
+                      raise SystemExit(1)
+                  actual=content()
+                  if actual in (candidate,editor_candidate) and content(saved)==current:
+                      put(current)
+                  elif actual!=current:
+                      print('Unknown editor state; no overwrite.')
+                      raise SystemExit(1)
+                  if not stable(ver,deployed,current):raise ValueError('Rollback not verified')
+                  print('Original TEST deployment and editor recovered.')
+                  raise SystemExit(1)
+          except urllib.error.HTTPError as e:
+              try:
+                  code = json.load(e).get('error')
+              except Exception:
+                  code = None
+              allowed = ('invalid_grant', 'invalid_client', 'unauthorized_client', 'invalid_request', 'invalid_scope', 'access_denied', 'unsupported_grant_type')
+              print('OAuth HTTP status:', e.code)
+              print('OAuth error category:', code if code in allowed else 'unclassified')
+              raise SystemExit(1)
+          except urllib.error.URLError:
+              print('OAuth network error.')
+              raise SystemExit(1)
+          except Exception:
+              print('OAuth authentication failed; no credentials or response body logged.')
+              raise SystemExit(1)
+          PY
