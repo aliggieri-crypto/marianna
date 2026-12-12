@@ -1748,6 +1748,8 @@ if(localDiagnostic===true){
   return payload.operation==='confrontoQuadroLocale'?confrontoQuadroCondivisoLocaleTest_():eseguiCollaudoPrestazioniLocaleTest_();
 }
 switch(payload.operation){
+ case 'elencoSegnalazioniPrestazioniTest': if(args.length!==0)throw Error('Parametri non validi.');return elencoSegnalazioniPrestazioniTest_(identity);
+ case 'anteprimaDecisioneSegnalazioneTest': if(args.length!==1)throw Error('Parametri non validi.');return anteprimaDecisioneSegnalazioneTest_(identity,...args);
  case 'leggiCorrezionePrestazioneTest': if(args.length!==1)throw Error('Parametri non validi.');return leggiArchivioPrestazioniTest_(identity,...args);
  case 'anteprimaCorrezionePrestazioneTest': if(args.length!==1)throw Error('Parametri non validi.');return anteprimaInterfacciaPrestazioniTest_(identity,...args);
  case 'correzioniLeggiTest': if(args.length!==2)throw Error('Parametri non validi.');return correzioniLeggiTest_(identity,...args);
