@@ -1,0 +1,51 @@
+# Regole vincolanti del progetto Marianna
+
+Approvate il 12 dicembre 2026. Si applicano a ogni intervento umano o assistito, a tutti i portali, all'archivio e alle automazioni. Una modifica richiesta non autorizza la rimozione o l'alterazione di funzionalità già approvate.
+
+## 1. Baseline consolidata
+- Prima di modificare, identificare commit, progetto Apps Script, versione attiva, configurazione, ambiente e comportamento già collaudato. Registrare le evidenze e distinguere ciò che è verificato da ciò che è solo atteso.
+- Conservare backup verificati e un inventario delle funzionalità approvate, per ruolo. Non usare una versione storica come baseline solo perché il suo deployment è riuscito.
+- Se emerge una regressione, confrontare con l'ultima baseline funzionale e recuperare i miglioramenti compatibili, senza cancellare interventi successivi.
+
+## 2. Modifiche incrementali
+- Limitare ogni diff alla richiesta approvata e alle dipendenze indispensabili; motivare queste ultime. Non sostituire interi file o progetti con sorgenti obsoleti.
+- Preservare autenticazione, autorizzazioni, collegamenti personali, dati, manifest, configurazioni, calcoli, controlli delle scritture, interfacce e ottimizzazioni esistenti.
+- Separare le modifiche estetiche da quelle funzionali; un errore estetico non deve impedire l'accesso. Non cambiare comportamenti non richiesti.
+
+## 3. Test e criteri di accettazione
+- Prima di ogni deployment eseguire controlli di sintassi su tutti gli script modificati, compreso Python/YAML delle automazioni, test unitari e test di regressione pertinenti.
+- Verificare i percorsi reali dei ruoli amministratore, titolare e collaboratori: apertura, autorizzazione, navigazione, aggiornamento manuale, letture, scritture, invalidazione dei dati e gestione degli errori. Usare esclusivamente dati di prova per le scritture di collaudo.
+- Preferire test funzionali e di integrazione a semplici verifiche testuali. Una spunta verde di GitHub non dimostra da sola il funzionamento del portale.
+- Verificare che ogni funzionalità approvata rimanga disponibile; se manca un test indispensabile, dichiararlo e non qualificare il rilascio come collaudato.
+
+## 4. Prestazioni e coerenza dei dati
+- Misurare separatamente primo caricamento, ritorno a una sezione già visitata e aggiornamento esplicito, con condizioni comparabili prima/dopo.
+- Conservare i dati durante la navigazione ove approvato; evitare richieste ridondanti. Verificare ritorni immediati e dopo intervalli di 1, 5, 15 e 30 minuti.
+- Non introdurre dati obsoleti senza controlli: invalidare dopo scritture, cambi di identità/periodo, revoca o altre condizioni pertinenti; garantire aggiornamento manuale e verifiche server aggiornate prima delle operazioni sensibili.
+- Una regressione significativa rispetto alla baseline approvata blocca la promozione. Non dichiarare miglioramenti di velocità non misurati.
+
+## 5. Rilascio e ripristino
+- Sviluppo e prove in DEV/TEST soltanto. Nessuna scrittura o pubblicazione in PROD senza esplicita autorizzazione del proprietario per quel rilascio.
+- Verificare identità del progetto, versione attiva, sorgenti e backup prima di scrivere; pubblicare esclusivamente il commit verificato e ricontrollare versione e comportamento effettivi.
+- Ripristinare selettivamente la modifica difettosa, conservando tutti gli altri miglioramenti approvati. In emergenza è ammesso tornare alla versione funzionante per ripristinare il servizio, documentando cosa manca e recuperandolo prima della promozione.
+- Gestire limiti API con richieste cadenzate, backoff limitato, verifica dello stato prima di ritentare scritture; non ripetere alla cieca operazioni non idempotenti. In caso di stato ambiguo, interrompere le scritture e ispezionare.
+- Dopo ogni procedura, verificare i log effettivi e fornire il collegamento diretto alla relativa esecuzione GitHub. Se in corso, chiedere «Verifica» solo a conclusione, sia verde sia rossa.
+
+## 6. Metodo di lavoro e responsabilità
+- Raggruppare gli interventi compatibili e automatizzare il collaudo; non richiedere ripetute autorizzazioni per passaggi DEV/TEST già approvati.
+- Richiedere interventi manuali solo se inevitabili (credenziali, autorizzazioni o collaudo reale non automatizzabile); limitare il collaudo finale alle verifiche necessarie.
+- Non promettere attività in background non avviate. Dichiarare chiaramente cosa è stato fatto, cosa è stato verificato, cosa resta aperto e quali regressioni sono emerse.
+- Non caricare credenziali, token, dati personali, sanitari, finanziari o archivi reali nel repository pubblico; non interferire con altri progetti o account.
+- Nessuna nuova funzionalità deve compromettere stabilità, sicurezza o prestazioni precedentemente approvate.
+
+## Checklist obbligatoria di rilascio
+- [ ] Baseline e ambito verificati.
+- [ ] Diff incrementale e controlli di sicurezza preservati.
+- [ ] Sintassi, test di regressione e integrazione pertinenti superati.
+- [ ] Prestazioni confrontate e nessuna regressione significativa.
+- [ ] Backup e piano di ripristino verificati.
+- [ ] Deployment TEST e verifica effettiva del portale.
+- [ ] Eventuali limiti e collaudi mancanti dichiarati.
+- [ ] Autorizzazione esplicita separata prima di qualsiasi rilascio PROD.
+
+Queste regole sono obbligatorie come procedura di lavoro; la loro applicazione tecnica automatica richiede controlli CI e test adeguati. Non sono una dichiarazione che tali controlli siano già tutti implementati.
