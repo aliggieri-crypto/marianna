@@ -2168,9 +2168,17 @@ function shiftReportsRender_(r){
       const cmd=shiftReportDecisionCommand_(report,shift,action,text,crypto.randomUUID());
       const p=await adminFreshRead_('anteprimaDecisioneSegnalazioneTest',JSON.stringify(cmd));
       if(seq!==shiftReportsSeq_||!card.isConnected)return;
-      if(!p||p.test!==true||p.requestId!==cmd.requestId||p.reportId!==report.id||p.canSave!==false)throw Error('Risposta non valida.');
+      if(!p||p.test!==true||p.requestId!==cmd.requestId||p.reportId!==report.id||typeof p.canSave!=='boolean'||p.canSave&&!/^[0-9a-f]{64}$/.test(p.previewDigest||''))throw Error('Risposta non valida.');
       status.textContent='Anteprima: '+shiftReportStatusNames_[p.status]+'. Nessuna decisione salvata.';
-     }catch(e){if(seq===shiftReportsSeq_&&card.isConnected)status.textContent='Anteprima non disponibile. Aggiorna la sezione.';}
+      if(p.canSave&&await confermaInterna_('Confermi la decisione: '+shiftReportStatusNames_[p.status]+'?','Conferma segnalazione')){
+       if(seq!==shiftReportsSeq_||!card.isConnected)return;
+       adminInvalidateSession_();
+       const saved=await adminFreshRead_('salvaCorrezionePrestazioneTest',JSON.stringify(cmd),p.previewDigest,true);
+       adminInvalidateSession_();
+       if(!saved||saved.test!==true||saved.requestId!==cmd.requestId||saved.verified!==true)throw Error('Esito non verificato.');
+       if(seq===shiftReportsSeq_&&card.isConnected)shiftReportsLoad_();
+      }
+     }catch(e){if(seq===shiftReportsSeq_&&card.isConnected)status.textContent='Operazione non confermata. Aggiorna la sezione prima di riprovare.';}
      finally{buttons.forEach(x=>x.disabled=false);reason.disabled=false;}
     };actions.append(b);
    }
