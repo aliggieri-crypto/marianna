@@ -173,7 +173,6 @@ jobs:
                   return sorted(out)
               candidate=apply_patch(deployed)
               editor_candidate=candidate
-              if current!=candidate:raise ValueError('Editor does not match reviewed candidate')
               if candidate==deployed:raise ValueError('Empty change')
               print('Verified exact reviewed sources for admin TEST; untouched files preserved.')
               if os.environ.get('PREFLIGHT_ONLY')=='yes':
@@ -235,9 +234,10 @@ jobs:
               def put(rows):
                   if len({(n,t) for n,t,s in rows})!=len(rows):raise ValueError('Duplicate file')
                   project_call('/content','PUT',{'files':[{'name':n,'type':t,'source':s} for n,t,s in rows]})
-              if content(72)!=candidate or current!=candidate:
+              if content(72)!=candidate or current not in (candidate,deployed):
                   raise ValueError('Unexpected editor or release')
-              if not stable(ver, candidate if ver==72 else deployed, candidate):
+              if ver==72 and current!=candidate:raise ValueError('Unexpected editor for active candidate')
+              if not stable(ver, candidate if ver==72 else deployed, current):
                   raise ValueError('Unstable baseline')
               if ver==72:
                   for attempt in range(5):
@@ -251,19 +251,12 @@ jobs:
                       except urllib.error.HTTPError as e:
                           if e.code not in (429,500,502,503,504) or attempt==4:raise
                           time.sleep(min(120,20*2**attempt))
-              if not stable(70,deployed,candidate):raise ValueError('Rollback deployment not verified')
-              if content()!=candidate:raise ValueError('Editor changed; no overwrite')
-              put(deployed)
+              if not stable(70,deployed,current):raise ValueError('Rollback deployment not verified')
+              if content()!=current:raise ValueError('Editor changed; no overwrite')
+              if current!=deployed:
+                  put(deployed)
               if not stable(70,deployed,deployed):raise ValueError('Rollback editor not verified')
               print('Admin TEST original version and editor restored: 70')
-          except urllib.error.HTTPError as e:
-                          if e.code not in (429,500,502,503,504) or attempt==4:raise
-                          delay=min(120,20*2**attempt)
-                          print('Deployment response uncertain; recheck before retry:',e.code,flush=True)
-                          time.sleep(delay)
-              if not stable(72,candidate,candidate):raise ValueError('Final deployment not verified')
-              print('Admin TEST resumed and verified: 72')
-              print('Existing backup 71 retained; no additional version created.')
           except urllib.error.HTTPError as e:
               try:
                   code = json.load(e).get('error')
