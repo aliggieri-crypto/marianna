@@ -200,7 +200,15 @@ function datiEconomiciTest(from, to,probe) {
     payments.push({id:id,date:date,person:person,cents:cents,source:String(r[10]||'Non specificato'),actor:auditRecordTest_(r[7],r[8]||r[1])});
   });
   payments.sort(function(a,b){return b.date.localeCompare(a.date);});
-  const external=dati.external().filter(r=>r.date>=from&&r.date<=to);
+  const allExternal=dati.external().filter(r=>r.date>=from&&r.date<=to);
+  const extraPaid=allExternal.filter(r=>r.rettifica&&r.direction==='Uscita');
+  for(const r of extraPaid){
+    const key=r.person.toLocaleLowerCase('it-IT'),prev=paidByPerson.get(key)||{person:r.person,cents:0};
+    prev.cents+=r.cents;paidByPerson.set(key,prev);paidCents+=r.cents;
+    payments.push({id:r.id,date:r.date,person:r.person,cents:r.cents,source:r.account,actor:auditRecordTest_(r.who,r.at),rettifica:true});
+  }
+  payments.sort((a,b)=>b.date.localeCompare(a.date));
+  const external=allExternal.filter(r=>!r.rettifica||r.direction==='Entrata');
   external.filter(r=>r.reimbursement).forEach(r=>expenses.push({id:r.id,date:r.date,category:'Rimborso spesa anticipata',description:r.person+' · '+r.note,cents:r.cents,source:r.account,actor:auditRecordTest_(r.who,r.at)}));
   const externalInCents=external.filter(r=>r.direction==='Entrata').reduce((s,r)=>s+r.cents,0);
   const externalOtherOutCents=external.filter(r=>r.direction==='Uscita'&&!r.reimbursement).reduce((s,r)=>s+r.cents,0);
@@ -1171,7 +1179,7 @@ function datiLiquiditaTest(from,to,probe){
   });
   const external=dati.external().filter(r=>r.date>=from&&r.date<=to);
   const externalIn={Poste:0,Postepay:0,Contanti:0},externalOut={Poste:0,Postepay:0,Contanti:0};
-  external.forEach(r=>{if(r.direction==='Entrata'){externalIn[r.account]+=r.cents;incomeBySource[r.account]+=r.cents;}else if(r.reimbursement)paid[r.account]+=r.cents;else externalOut[r.account]+=r.cents;});
+  external.forEach(r=>{if(r.direction==='Entrata'){externalIn[r.account]+=r.cents;incomeBySource[r.account]+=r.cents;}else if(r.rettifica)personnel[r.account]+=r.cents;else if(r.reimbursement)paid[r.account]+=r.cents;else externalOut[r.account]+=r.cents;});
   const allOut={Poste:paid.Poste+personnel.Poste+externalOut.Poste,
     Postepay:paid.Postepay+personnel.Postepay+externalOut.Postepay,
     Contanti:paid.Contanti+personnel.Contanti+externalOut.Contanti,
@@ -1361,8 +1369,8 @@ function quadroEconomicoTest(from,to,probe){
   let incomeCents=0,expenseCents=0,paidCents=0,externalInCents=0,externalOtherOutCents=0;
   dati.external().filter(r=>r.date>=from&&r.date<=to).forEach(r=>{
     const incoming=r.direction==='Entrata';
-    if(incoming){incomeCents+=r.cents;externalInCents+=r.cents;}else if(r.reimbursement)expenseCents+=r.cents;else externalOtherOutCents+=r.cents;
-    movimenti.push({date:r.date,kind:r.reimbursement?'spesa':'esterno',title:descrizioneMovimentoEsternoTest_(r),cents:incoming?r.cents:-r.cents});
+    if(incoming){incomeCents+=r.cents;externalInCents+=r.cents;}else if(r.rettifica)paidCents+=r.cents;else if(r.reimbursement)expenseCents+=r.cents;else externalOtherOutCents+=r.cents;
+    movimenti.push({date:r.date,kind:r.reimbursement?'spesa':r.rettifica&&!incoming?'personale':'esterno',title:descrizioneMovimentoEsternoTest_(r),cents:incoming?r.cents:-r.cents});
   });
   let sourceUnknownExpenseCents=0,sourceUnknownPaymentCents=0;
   let sourceUnknownExpenseCount=0,sourceUnknownPaymentCount=0;
@@ -1571,13 +1579,14 @@ function riconciliaLiquiditaTest(from,to,probe) {
       .reduce(function(sum,x){return sum+x.cents;},0);
     const outTransfer=transfers.filter(function(x){return within(x)&&x.src===type&&direzioneLiquiditaConsentita_(x.src,x.dst)&&x.cents>0;})
       .reduce(function(sum,x){return sum+x.cents;},0);
-    const paidPersonnel=paymentsWithin.filter(function(x){
+    let paidPersonnel=paymentsWithin.filter(function(x){
       return x.status==='CONFERMATO_TEST'&&x.source===type;
     }).reduce(function(sum,x){return sum+x.cents;},0);
     const incomeAttributed=income.filter(x=>within(x)&&x.destination===type).reduce((sum,x)=>sum+x.cents,0);
     const ext=external.filter(x=>within(x)&&x.account===type);
     const externalInCents=ext.filter(x=>x.direction==='Entrata').reduce((s,x)=>s+x.cents,0);
-    const externalOutCents=ext.filter(x=>x.direction==='Uscita').reduce((s,x)=>s+x.cents,0);
+    paidPersonnel+=ext.filter(x=>x.rettifica&&x.direction==='Uscita').reduce((s,x)=>s+x.cents,0);
+    const externalOutCents=ext.filter(x=>x.direction==='Uscita'&&!x.rettifica).reduce((s,x)=>s+x.cents,0);
     if(ambiguous.size)blockers.push('Movimenti nella data di una rilevazione con ordine non certo: '+ambiguous.size);
     const expected=a.cents+incomeAttributed+inTransfer-outTransfer-out-paidPersonnel+externalInCents-externalOutCents;
     const diff=b.cents-expected;
