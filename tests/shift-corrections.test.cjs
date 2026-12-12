@@ -684,3 +684,23 @@ test('personal summary uses same committed journal for reports and payment histo
  vm.runInContext(source.slice(start,end),c);
  const r=c.riepilogoPersonaleTest('test','2026-12-01','2026-12-31');assert.equal(r.rettifiche,rettifiche);assert.equal(r.regolamenti,regolamenti);assert.equal(r.paymentTotal,3000);assert.equal(reads,1);
 });
+
+test('staff-specific notification module preserves ordinary notification keys and new journal scope without Sheets advanced service',()=>{
+ const source=fs.readFileSync('backend/NotificheAssistentiTest.gs','utf8'),staff=vm.createContext({});
+ vm.runInContext(source,staff);
+ const central=notifCorrectionContext(),shift=row(),at='2026-01-03T10:00:00Z';
+ const paidRow=paidRecord(),p=paidPlan('13:00',140),settlement=settle([p],settlementCommand(p,141)),plans=[p,settlement];
+ const data={Audit:[[at,'MODIFICA_STATO_PRESTAZIONE','admin@example.invalid','amministratore',id,'In attesa → Approvato']],Prestazioni:[shift],Pagamenti:paymentRows(),'Trasferimenti liquidità':[],'Movimenti esterni':[],Spese:[],'Monte ore assistenti':[],'Verifiche movimenti':[],'Letture notifiche':[]};
+ for(const c of [central,staff]){
+  c.notifHashTest_=v=>crypto.createHash('sha256').update(v).digest('hex');
+  c.notifRowsTest_=(_,n)=>data[n]||[];c.notifStartTest_=()=>0;c.dataPonte_=String;c.denaroPonte_=v=>Math.round(Number(v)*100);
+  c.notifRegistroPrestazioniTest_=()=>plans;
+ }
+ for(const person of ['sara','sonia']){
+  assert.equal(JSON.stringify(staff.notifListCoreTest_({},'staff',person)),JSON.stringify(central.notifListCoreTest_({},'staff',person,false)));
+  assert.equal(JSON.stringify(staff.storicoCorrezioniVisibileTest_(plans,'staff',person)),JSON.stringify(central.storicoCorrezioniVisibileTest_(plans,'staff',person)));
+  assert.equal(JSON.stringify(staff.storicoRegolamentiVisibiliTest_(plans,person,'2026-12-01','2026-12-31','all')),JSON.stringify(central.storicoRegolamentiVisibiliTest_(plans,person,'2026-12-01','2026-12-31','all')));
+ }
+ assert.equal(JSON.stringify(staff.righeEffettiveRettificheTest_([paidRow],plans)),JSON.stringify(central.righeEffettiveRettificheTest_([paidRow],plans)));
+ assert.doesNotMatch(source,/Sheets\.Spreadsheets|function diagnosticaNotificheTest\(/);
+});
