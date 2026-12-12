@@ -637,6 +637,63 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
 <div id="pressShare" hidden><h3>Report PDF riservato</h3><p class="press-note">Scarica il documento e allegalo soltanto a un destinatario autorizzato. Nessun dato sanitario viene inserito nell'indirizzo di condivisione.</p><div class="press-actions"><button type="button" id="pressDownload">Scarica PDF</button><button type="button" id="pressWhatsApp">Condividi su WhatsApp</button><label class="press-notes">Destinatario email<select id="pressMailContact"><option value="">Inserisci il destinatario manualmente</option></select></label><button type="button" id="pressEmail" disabled>Invia per email</button><button type="button" id="pressCopy">Copia riepilogo</button></div><p id="pressShareStatus" class="press-status" role="status" aria-live="polite"></p></div></div></section>
 <section id="auditPanel" data-view="audit" hidden aria-labelledby="auditTitle"><div class="card"><h2 id="auditTitle">Registro operazioni</h2><p>Autore e momento delle operazioni registrate nell'archivio di prova. Le informazioni storiche mancanti non vengono inventate.</p><div class="monte-fields"><label>Dal<input id="auditFrom" type="date"></label><label>Al<input id="auditTo" type="date"></label></div><button type="button" class="primary" id="auditRefresh">Aggiorna registro</button><p id="auditStatus" role="status"></p><div id="auditResults"></div></div></section>
 </main>
+<!-- Shared loading feedback: estimated, never server-reported progress. -->
+<style>
+#portalLoadingFeedback{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:1500;width:min(440px,calc(100% - 24px));padding:10px 14px;background:#fff;color:#54121e;border:1px solid #d5b9b4;border-radius:12px;box-shadow:0 3px 16px #38101b30;pointer-events:none;font:600 14px/1.45 system-ui,sans-serif}
+#portalLoadingFeedback[hidden]{display:none!important}
+#portalLoadingFeedback progress{display:block;width:100%;height:10px;accent-color:#8e1f2f;margin:6px 0 0}
+#portalLoadingPercent{float:right;font-variant-numeric:tabular-nums}
+</style>
+<div id="portalLoadingFeedback" hidden><span id="portalLoadingMessage" role="status" aria-live="polite" aria-atomic="true"></span><span id="portalLoadingPercent" aria-hidden="true"></span><progress id="portalLoadingBar" max="100" value="0" aria-label="Avanzamento stimato del caricamento"></progress></div>
+<script>
+/* Loading feedback controller. No data, permissions, or server operations changed. */
+const portalLoadingRunner_=(()=>{
+ const panel=document.getElementById('portalLoadingFeedback'),message=document.getElementById('portalLoadingMessage'),percent=document.getElementById('portalLoadingPercent'),bar=document.getElementById('portalLoadingBar');
+ let pending=0,started=0,timer=null,hide=null,failed=false;
+ const silent=new Set(['notificheAdminTest','notificheMariannaTest','notifichePersonaleTest']);
+ function display(value,label){
+  bar.value=value;percent.textContent=value+'% stimato';
+  if(message.textContent!==label)message.textContent=label;
+ }
+ function tick(){
+  const elapsed=Date.now()-started;
+  display(Math.min(90,Math.round(8+82*(1-Math.exp(-elapsed/2600)))),elapsed>=12000?'Caricamento più lungo del previsto…':'Caricamento in corso…');
+ }
+ function begin(){
+  if(hide!==null){clearTimeout(hide);hide=null;}
+  if(pending++===0){started=Date.now();failed=false;panel.hidden=false;tick();timer=setInterval(tick,200);}
+  let finished=false;
+  return ok=>{
+   if(finished)return;finished=true;
+   if(!ok)failed=true;
+   if(--pending!==0)return;
+   clearInterval(timer);timer=null;
+   if(failed){message.textContent='Richiesta non riuscita. Controlla il messaggio nella pagina.';percent.textContent='';bar.hidden=true;}
+   else{display(100,'Caricamento completato.');}
+   hide=setTimeout(()=>{panel.hidden=true;bar.hidden=false;hide=null;},failed?3500:350);
+  };
+ }
+ function chain(success,failure){
+  return new Proxy({}, {get(_target,name){
+   if(name==='withSuccessHandler')return fn=>chain(fn,failure);
+   if(name==='withFailureHandler')return fn=>chain(success,fn);
+   if(typeof name!=='string'||name==='then')return undefined;
+   return (...args)=>{
+    if(silent.has(name))return google.script.run.withSuccessHandler(success).withFailureHandler(failure)[name](...args);
+    bar.hidden=false;
+    const finish=begin();
+    try{
+     const runner=google.script.run.withSuccessHandler((...values)=>{
+      let ok=false;try{if(success)success(...values);ok=true;}finally{finish(ok);}
+     }).withFailureHandler((...values)=>{try{if(failure)failure(...values);}finally{finish(false);}});
+     return runner[name](...args);
+    }catch(e){finish(false);throw e;}
+   };
+  }});
+ }
+ return ()=>chain(null,null);
+})();
+</script>
 <script>
 'use strict';
 const $=s=>document.querySelector(s);
@@ -679,7 +736,7 @@ function scritturaEconomicaAdmin_(success,failure,invoke){
   fn(value);
  }
  try{
-  invoke(google.script.run.withSuccessHandler(v=>finish(success,v)).withFailureHandler(e=>finish(failure,e)));
+  invoke(portalLoadingRunner_().withSuccessHandler(v=>finish(success,v)).withFailureHandler(e=>finish(failure,e)));
  }catch(e){if(settled)throw e;finish(failure,e);}
 }
 function filtriVistaEconomicaAdmin_(c){
@@ -821,7 +878,7 @@ function render(){
 function setBusy(next){busy=next;$('#reload').disabled=busy;$('#filter').disabled=busy;render()}
 function load(){
  setBusy(true);setStatus('Caricamento delle prestazioni…');
- google.script.run.withSuccessHandler(function(result){
+ portalLoadingRunner_().withSuccessHandler(function(result){
   rows=result.rows||[];setBusy(false);setStatus(rows.length+' prestazioni nell’archivio di prova.');render();
  }).withFailureHandler(function(err){setBusy(false);setStatus('Errore: '+(err.message||err),true)}).getPrestazioniTest();
 }
@@ -987,9 +1044,9 @@ function getSaldo(){
  $('#saldoConferma').hidden=true;saldoPreview=null;$('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();
  $('#saldoCalcola').disabled=true;statusSaldo('Calcolo in corso…');
  const persons=persona==='all'?Array.from($('#saldoPersona').options).map(o=>o.value).filter(x=>x&&x!=='all'):[persona];
- const read=id=>new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).riepilogoSaldoTest(id,dal,al));
+ const read=id=>new Promise((resolve,reject)=>portalLoadingRunner_().withSuccessHandler(resolve).withFailureHandler(reject).riepilogoSaldoTest(id,dal,al));
  const due=mode==='paid'?Promise.resolve([]):Promise.all(persons.map(read));
- const paid=mode==='due'?Promise.resolve(null):new Promise((resolve,reject)=>google.script.run.withSuccessHandler(resolve).withFailureHandler(reject).storicoPagamentiAdminTest(persona,dal,al,filter));
+ const paid=mode==='due'?Promise.resolve(null):new Promise((resolve,reject)=>portalLoadingRunner_().withSuccessHandler(resolve).withFailureHandler(reject).storicoPagamentiAdminTest(persona,dal,al,filter));
  Promise.all([due,paid]).then(function([results,history]){
   if(seq!==saldoSequence)return;
   if(mode!=='paid'){
@@ -1003,7 +1060,7 @@ function getSaldo(){
  }).catch(function(err){if(seq===saldoSequence){saldoPreview=null;$('#saldoConferma').hidden=true;$('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();statusSaldo('Calcolo non riuscito: '+(err.message||err),true);}}).finally(function(){if(seq===saldoSequence)$('#saldoCalcola').disabled=false;});
 }
 function preparaPersone(){
- google.script.run.withSuccessHandler(function(people){
+ portalLoadingRunner_().withSuccessHandler(function(people){
   const input=$('#saldoPersona'),previous=input.value;input.replaceChildren();
   if(people.length)input.add(new Option('Tutte le assistenti','all'));
   people.forEach(function(p){input.add(new Option(p.name,p.id))});
@@ -1150,7 +1207,7 @@ function letturaEconomicaAdmin_(method,args,success,failure){
   fn(value);
  }
  try{
-  const service=google.script.run.withSuccessHandler(v=>finish(success,v)).withFailureHandler(e=>finish(failure,e));
+  const service=portalLoadingRunner_().withSuccessHandler(v=>finish(success,v)).withFailureHandler(e=>finish(failure,e));
   if(typeof service[method]!=='function')throw Error('Funzione non disponibile nel deployment.');
   service[method](...args);
  }catch(e){if(finished)throw e;finish(failure,e);}
@@ -1576,7 +1633,7 @@ function corrOpen(button,e,operation){
  const kind=e.kind,id=e.key.slice(kind.length+1,-(e.account.length+1));
  if(!corrSchemas[kind]||!id||!corrBegin(button,operation==='ANNULLA'?'Annulla movimento':operation==='STORICO'?'Storico movimento':'Modifica movimento'))return;
  corrOp=operation;button.closest('.mov-card')?.classList.add('is-selected');corrOriginal(e);const seq=corrSeq;
- google.script.run.withSuccessHandler(r=>{
+ portalLoadingRunner_().withSuccessHandler(r=>{
   if(seq!==corrSeq||!$('#corrDialog').open)return;
   if(!r||r.test!==true||r.id!==id||r.kind!==kind||!Array.isArray(r.history)){ $('#corrStatus').textContent='Risposta non valida.';return;}
   corrData=r;corrOriginal(e,r);corrRenderHistory(r.history);
@@ -1589,7 +1646,7 @@ function corrOpen(button,e,operation){
 function corrOpenAll(){
  if(!corrBegin($('#corrHistoryOpen'),'Storico delle correzioni'))return;
  const seq=corrSeq;
- google.script.run.withSuccessHandler(r=>{
+ portalLoadingRunner_().withSuccessHandler(r=>{
   if(seq!==corrSeq||!$('#corrDialog').open)return;
   if(!r||r.test!==true||!Array.isArray(r.entries)){ $('#corrStatus').textContent='Risposta non valida.';return;}
   corrRenderHistory(r.entries);$('#corrStatus').textContent='Correzioni effettuate nel periodo selezionato.';
@@ -1635,7 +1692,7 @@ $('#corrForm').addEventListener('submit',async event=>{
    history.replaceChildren(node('h3','','Storico delle correzioni'),node('p','warning','Correzione salvata, ma storico non aggiornato. Chiudi la finestra e riapri lo storico. Non ripetere la correzione.'));
    $('#corrStatus').textContent='Correzione registrata.';
   };
-  google.script.run.withSuccessHandler(fresh=>{
+  portalLoadingRunner_().withSuccessHandler(fresh=>{
    if(!active())return;
    if(!fresh||fresh.test!==true||fresh.kind!==data.kind||fresh.id!==data.id||!Array.isArray(fresh.history)||!fresh.history.some(h=>h.requestId===requestId&&h.operation===operation)){historyFailed();return;}
    corrData=fresh;corrRenderHistory(fresh.history.slice().reverse(),requestId);
@@ -1701,7 +1758,7 @@ function movMark(d,e,checked){
  movBusy=true;['movAccount','movFrom','movTo','movFilter','movRefresh'].forEach(id=>$('#'+id).disabled=true);movRender();
  $('#movStatus').textContent='Salvataggio verifica…';
  const release=()=>{movBusy=false;['movAccount','movFrom','movTo','movFilter','movRefresh'].forEach(id=>$('#'+id).disabled=false);};
- google.script.run.withSuccessHandler(r=>{
+ portalLoadingRunner_().withSuccessHandler(r=>{
   release();if(d!==movState)return;
   if(!r||r.test!==true||r.key!==e.key||r.verified!==checked){movInvalidate();$('#movStatus').textContent='Esito non confermato. Premi Aggiorna.';return;}
   e.verified=checked;e.verification=r.verification;$('#movStatus').textContent=checked?'Movimento verificato.':'Verifica annullata.';movRender();
@@ -2089,7 +2146,7 @@ function reportGenerateFile(){
  }
  function failure(e){if(finish())reportSetStatus('Errore: '+String(e&&e.message?e.message:e||'servizio non disponibile'));}
  try{
-  google.script.run.withSuccessHandler(function(data){
+  portalLoadingRunner_().withSuccessHandler(function(data){
    if(!finish())return;
    try{
     const filename='Prestazioni_'+(person==='sara'?'Sara':'Sonia')+'_'+from+'_'+to+'_TEST.pdf';
@@ -2152,7 +2209,7 @@ function manualShiftLoad(){
   manualShiftStatus('Impossibile caricare le assistenti: '+String(e&&e.message?e.message:e));
  }
  try{
-  google.script.run.withSuccessHandler(function(r){
+  portalLoadingRunner_().withSuccessHandler(function(r){
    manualShiftLoading=false;
    if(!r||r.test!==true||!Array.isArray(r.people)||!r.people.length){failed('Nessuna assistente attiva.');return;}
    manualShiftPeople=r.people;
@@ -2331,7 +2388,7 @@ function pressFilterArgs(){const from=pressEl('pressFrom').value,to=pressEl('pre
 function pressLoad(){
  pressInvalidate();let p;try{p=pressFilterArgs();}catch(e){pressEl('pressStatus').textContent=e.message;return;}
  const seq=pressSeq;pressEl('pressRefresh').disabled=true;pressEl('pressStatus').textContent='Caricamento…';
- const service=google.script.run.withSuccessHandler(d=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;
+ const service=portalLoadingRunner_().withSuccessHandler(d=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;
  try{if(!d||d.test!==true||d.from!==p.from||d.to!==p.to||d.period!==p.period||!Array.isArray(d.rows)||!Array.isArray(d.daily))throw Error('Risposta non valida.');pressData=d;pressRender();pressEl('pressPdf').disabled=!d.rows.length;pressEl('pressStatus').textContent=d.rows.length?'Storico aggiornato.':'Nessuna sessione nel periodo selezionato.';}catch(e){pressInvalidate();pressEl('pressStatus').textContent='Dati non disponibili. Riprova.';}
  }).withFailureHandler(()=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Diario non disponibile. Riprova.';});
  service.pressioneLeggiAdminTest(p.from,p.to,p.period);
@@ -2343,7 +2400,7 @@ function pressSave(e){
  }catch(e){pressEl('pressSaveStatus').textContent=e.message;return;}
  pressBusy=true;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=true);pressEl('pressSaveStatus').textContent='Registrazione…';
  const finish=()=>{pressBusy=false;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=false);};
- const service=google.script.run.withSuccessHandler(r=>{finish();if(!r||r.test!==true||!r.item||r.item.revision!==p.revision+1){pressEl('pressSaveStatus').textContent='Esito non confermato. Aggiorna lo storico prima di riprovare.';return;}pressResetForm();pressEl('pressSaveStatus').textContent=p.id?'Correzione registrata; originale conservato.':'Sessione registrata.';pressLoad();}).withFailureHandler(()=>{finish();pressEl('pressSaveStatus').textContent='Registrazione non confermata. Puoi riprovare senza cambiare i campi; per una correzione verifica prima lo storico.';});
+ const service=portalLoadingRunner_().withSuccessHandler(r=>{finish();if(!r||r.test!==true||!r.item||r.item.revision!==p.revision+1){pressEl('pressSaveStatus').textContent='Esito non confermato. Aggiorna lo storico prima di riprovare.';return;}pressResetForm();pressEl('pressSaveStatus').textContent=p.id?'Correzione registrata; originale conservato.':'Sessione registrata.';pressLoad();}).withFailureHandler(()=>{finish();pressEl('pressSaveStatus').textContent='Registrazione non confermata. Puoi riprovare senza cambiare i campi; per una correzione verifica prima lo storico.';});
  service.pressioneSalvaAdminTest(p);
 }
 function pressEdit(r){
@@ -2377,7 +2434,7 @@ function pressRender(){
 }
 function pressGenerate(){
  if(!pressData||!pressData.rows.length)return;pressClearPdf();const seq=pressPdfSeq,p=pressFilterArgs(),mode=pressEl('pressMode').value;pressEl('pressPdf').disabled=true;pressEl('pressStatus').textContent='Generazione PDF…';
- const service=google.script.run.withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;try{if(!r||r.test!==true||r.mimeType!=='application/pdf'||!/^Pressione_Marianna_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)||typeof r.base64!=='string')throw Error('Report non valido.');const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));pressFile=new File([bytes],r.filename,{type:'application/pdf'});pressMailTicket=r.mailTicket||null;pressMailBase64=r.base64;pressMailContacts=Array.isArray(r.contacts)?r.contacts:[];const sel=pressEl('pressMailContact');sel.disabled=false;sel.replaceChildren(new Option(pressMailContacts.length?'Seleziona destinatario':'Inserisci il destinatario manualmente',''));pressMailContacts.forEach(x=>sel.add(new Option(x.name+' · '+x.email,x.email)));pressEl('pressEmail').disabled=!pressMailTicket;pressEl('pressShare').hidden=false;pressEl('pressStatus').textContent='PDF pronto.';}catch(e){pressEl('pressStatus').textContent='PDF non disponibile.';}}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;pressEl('pressStatus').textContent='PDF non disponibile. Riprova con un periodo più breve.';});
+ const service=portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;try{if(!r||r.test!==true||r.mimeType!=='application/pdf'||!/^Pressione_Marianna_\d{4}-\d{2}-\d{2}_\d{4}-\d{2}-\d{2}_TEST\.pdf$/.test(r.filename)||typeof r.base64!=='string')throw Error('Report non valido.');const bytes=Uint8Array.from(atob(r.base64),c=>c.charCodeAt(0));pressFile=new File([bytes],r.filename,{type:'application/pdf'});pressMailTicket=r.mailTicket||null;pressMailBase64=r.base64;pressMailContacts=Array.isArray(r.contacts)?r.contacts:[];const sel=pressEl('pressMailContact');sel.disabled=false;sel.replaceChildren(new Option(pressMailContacts.length?'Seleziona destinatario':'Inserisci il destinatario manualmente',''));pressMailContacts.forEach(x=>sel.add(new Option(x.name+' · '+x.email,x.email)));pressEl('pressEmail').disabled=!pressMailTicket;pressEl('pressShare').hidden=false;pressEl('pressStatus').textContent='PDF pronto.';}catch(e){pressEl('pressStatus').textContent='PDF non disponibile.';}}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressPdf').disabled=false;pressEl('pressStatus').textContent='PDF non disponibile. Riprova con un periodo più breve.';});
  service.pressionePdfAdminTest(p.from,p.to,p.period,mode);
 }
 function pressDownload(){if(!pressFile)return;const url=URL.createObjectURL(pressFile),a=document.createElement('a');a.href=url;a.download=pressFile.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
@@ -2407,7 +2464,7 @@ function sharePrestazioniEmail(){
  const person=reportRecipient.person,seq=reportSeq,file=reportFile,ticket=shareReportTicket,base64=shareReportBase64;
  mailConfirmOpen_($('#reportEmail'),file.name,reportRecipient.email||'',()=>seq===reportSeq&&reportFile===file&&shareReportTicket===ticket,(recipient,draft)=>{
  $('#reportEmail').disabled=true;reportSetStatus('Invio email in corso…');
- google.script.run.withSuccessHandler(r=>{if(seq!==reportSeq)return;shareReportTicket=null;reportSetStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(()=>{if(seq!==reportSeq)return;shareReportTicket=null;reportSetStatus('Invio non confermato. Controlla la posta, le autorizzazioni e il recapito. Non ripetere senza verifica.');}).inviaReportAdminTest('prestazioni',person,recipient,file.name,base64,ticket,draft);
+ portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==reportSeq)return;shareReportTicket=null;reportSetStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(()=>{if(seq!==reportSeq)return;shareReportTicket=null;reportSetStatus('Invio non confermato. Controlla la posta, le autorizzazioni e il recapito. Non ripetere senza verifica.');}).inviaReportAdminTest('prestazioni',person,recipient,file.name,base64,ticket,draft);
  },reportSetStatus,'Riepilogo delle prestazioni – '+(person==='sara'?'Sara':'Sonia'),'Buongiorno, in allegato il report delle prestazioni del periodo selezionato.\nCordiali saluti.');
 }
 function sharePressioneEmail(){
@@ -2416,7 +2473,7 @@ function sharePressioneEmail(){
  const seq=pressPdfSeq,file=pressFile,ticket=pressMailTicket,base64=pressMailBase64;
  mailConfirmOpen_(pressEl('pressEmail'),file.name,recipient,()=>seq===pressPdfSeq&&pressFile===file&&pressMailTicket===ticket,(to,draft)=>{
  pressEl('pressEmail').disabled=true;pressEl('pressMailContact').disabled=true;status('Invio email in corso…');
- google.script.run.withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressMailContact').disabled=false;pressMailTicket=null;status(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressMailContact').disabled=false;pressMailTicket=null;status('Invio non confermato. Controlla la posta e le autorizzazioni prima di riprovare.');}).inviaReportAdminTest('pressione','',to,file.name,base64,ticket,draft);
+ portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==pressPdfSeq)return;pressEl('pressMailContact').disabled=false;pressMailTicket=null;status(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(()=>{if(seq!==pressPdfSeq)return;pressEl('pressMailContact').disabled=false;pressMailTicket=null;status('Invio non confermato. Controlla la posta e le autorizzazioni prima di riprovare.');}).inviaReportAdminTest('pressione','',to,file.name,base64,ticket,draft);
  },status,'Diario della pressione – documento riservato','Buongiorno, in allegato il diario della pressione del periodo selezionato.\nCordiali saluti.');
 }
 
@@ -2445,7 +2502,7 @@ function mailConfirmOpen_(button,filename,recipient,isValid,send,status,subject,
  status('Controlla i dati e premi Conferma e invia.');to.focus();
 }
 
-google.script.run.withSuccessHandler(function(result){
+portalLoadingRunner_().withSuccessHandler(function(result){
  if(!result||result.test!==true||typeof result.user!=='string')return;
  const name=typeof result.name==='string'?result.name.trim():'',avatar=document.getElementById('adminAvatar');
  document.getElementById('adminTitle').textContent=name||'Marianna · amministrazione';
@@ -2463,7 +2520,7 @@ function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#audi
  const now=new Date(),date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
  if(!from.value)from.value=date.slice(0,7)+'-01';if(!to.value)to.value=date;
  const seq=++auditSeq;out.replaceChildren();status.textContent='Caricamento…';btn.disabled=true;
- google.script.run.withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida.';return;}
+ portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida.';return;}
  const labels={REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo libretto',RILEVA_SALDO_POSTEPAY_TEST:'Rilevazione saldo Postepay',RILEVA_CONTANTI_TEST:'Rilevazione contanti',TRASFERIMENTO_LIQUIDITA_TEST:'Trasferimento interno',MOVIMENTO_ESTERNO_TEST:'Movimento con altra persona'};
  r.entries.forEach(e=>{const card=document.createElement('article');card.className='audit-entry';const title=document.createElement('strong');title.textContent=labels[e.operation]||String(e.operation||'').replace(/_TEST$/,'').replace(/_/g,' ').toLowerCase();card.append(title);auditActorUi_(card,'Autore',{name:e.name,at:e.at});const detail=document.createElement('p');detail.textContent=e.detail||'';card.append(detail);const id=document.createElement('small');id.textContent=e.id?'Riferimento: '+e.id:'';card.append(id);out.append(card);});
  status.textContent=r.total===0?'Nessuna operazione nel periodo.':'Mostrate '+r.entries.length+' di '+r.total+' operazioni. '+(r.total>r.entries.length?'Riduci il periodo per vedere le altre.':'');
@@ -2503,7 +2560,7 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
  const el=id=>document.getElementById(id),bell=el('notifBell'),dialog=el('notifDialog'),status=el('notifStatus'),entries=el('notifEntries');
  let busy=false,version=0,dirty=false,lastListAttempt=null;
  const ready=()=>(true);
- const send=(kind,id,all,success,failure,prefs)=>{const s=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(kind==='list')s.notificheAdminTest();else if(kind==='mark')s.leggiNotificaAdminTest(id,all);else s.preferenzeNotificheAdminTest(prefs);};
+ const send=(kind,id,all,success,failure,prefs)=>{const s=portalLoadingRunner_().withSuccessHandler(success).withFailureHandler(failure);if(kind==='list')s.notificheAdminTest();else if(kind==='mark')s.leggiNotificaAdminTest(id,all);else s.preferenzeNotificheAdminTest(prefs);};
  function clear(){version++;busy=false;lastListAttempt=null;bell.hidden=true;el('notifCount').hidden=true;entries.replaceChildren();if(dialog.open)dialog.close();}
  function render(r){
   if(!r||r.test!==true||!Array.isArray(r.entries)||!Number.isSafeInteger(r.unread))throw Error('Risposta notifiche non valida.');
@@ -2569,7 +2626,7 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
   function clear(){seq++;frame.hidden=true;frame.removeAttribute('srcdoc');frame.removeAttribute('src');}
   function load(){
     clear();const v=seq,p=person.value;status.textContent='Caricamento anteprima…';resize();
-    google.script.run.withSuccessHandler(r=>{
+    portalLoadingRunner_().withSuccessHandler(r=>{
       if(v!==seq||!dialog.open)return;
       if(!r||r.test!==true||r.person!==p||typeof r.html!=='string'){status.textContent='Anteprima non disponibile: risposta non valida.';return;}
       frame.srcdoc=r.html;frame.hidden=false;status.textContent=note;
