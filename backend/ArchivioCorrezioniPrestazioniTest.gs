@@ -119,6 +119,7 @@ function snapshotArchivioPrestazioniTest_(book,id){
   // Paid correction context is loaded separately, only when requested. Never infer a current rate.
   return {snapshot:{row,revision:revisioneArchivioPrestazioniTest_(raw,reg.events),events:reg.events,reports:reg.reports,calculationContext:context},
     paidContext:()=>{const plans=journalRows.map(r=>JSON.parse(r[6]));const p=riconciliaRettificaSaldataTest_(row,rows(sheet('Pagamenti',schema.payments),11),allDetails,context.otherRows);return Object.assign({},p,contestoRettifichePrecedentiTest_(plans,id,p.confirmedPaymentId,p.paidCents));},
+    originalPayment:()=>riconciliaRettificaSaldataTest_(row,rows(sheet('Pagamenti',schema.payments),11),allDetails,context.otherRows),
     location:{sh,index:i+1},journal,audit};
 }
 /** Read-only admin preview: all authoritative inputs are loaded on the server. */
@@ -310,3 +311,80 @@ function preparaContestoRettificaArchivioTest_(state,cmd){
  if(state.snapshot.row[8]==='Accompagnamento'&&cmd.edit&&cmd.edit.activity!=='Accompagnamento')throw Error('Tariffa oraria storica non verificabile.');
  Object.assign(state.snapshot.calculationContext,paid);
 }
+
+
+/** Read the authoritative journal, not a client-calculated amount. */
+function leggiPianiRettificheArchivioTest_(book){
+ const schema=schemaFlussoPrestazioniTest_(),journal=correzioniSheetTest_(book,'Registro correzioni prestazioni',schema.journal);
+ const n=journal.getLastRow();if(n>30001)throw Error('Registro troppo grande.');
+ const rows=n>1?journal.getRange(2,1,n-1,7).getValues():[];
+ leggiRegistroPrestazioniTest_(rows);
+ const plans=rows.map(r=>JSON.parse(r[6]));
+ statoRettificheSaldateTest_(plans);
+ return {journal,plans};
+}
+function proiezioneRettificheAdminTest_(plans){
+ const records=statoRettificheSaldateTest_(plans).records,open=records.filter(a=>a.status==='PENDENTE'),closed=records.filter(a=>a.status!=='PENDENTE');
+ if(open.length>500)throw Error('Troppe rettifiche pendenti.');
+ const project=a=>({id:a.id,shiftId:a.shiftId,person:a.person,createdAt:a.createdAt,status:a.status,direction:a.direction,deltaCents:a.deltaCents,reason:a.reason,
+  revision:correzioneDigestTest_(a),serviceDate:a.corrected[2],paymentId:a.paymentId,settlement:a.settlement||null});
+ return {test:true,pendingPayCents:rettificaSommaTest_(open.filter(a=>a.deltaCents>0).map(a=>a.deltaCents)),
+  pendingRecoverCents:rettificaSommaTest_(open.filter(a=>a.deltaCents<0).map(a=>-a.deltaCents)),
+  pendingCount:open.length,closedCount:closed.length,entries:open.slice().reverse().concat(closed.slice().reverse().slice(0,200)).map(project),canSave:scritturePrestazioniAbilitateTest_()};
+}
+function elencoRettificheArchivioTest_(identity){
+ const book=contestoArchivioPrestazioniTest_(identity),lock=LockService.getScriptLock();
+ if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+ try{return proiezioneRettificheAdminTest_(leggiPianiRettificheArchivioTest_(book).plans);}finally{lock.releaseLock();}
+}
+function improntaRegolamentoArchivioTest_(p){
+ if(!p||p.duplicate||!p.event||!p.settlement)throw Error('Anteprima non valida.');
+ return correzioneDigestTest_([p.event.fingerprint,p.settlement]);
+}
+function verificaOrigineRettificaArchivioTest_(book,plans,cmd){
+ const original=plans.find(p=>p.adjustment&&p.adjustment.id===cmd.adjustmentId);
+ if(!original||!original.event||!Array.isArray(original.event.before))throw Error('Rettifica originale non disponibile.');
+ const a=original.adjustment,state=snapshotArchivioPrestazioniTest_(book,a.shiftId),payment=state.originalPayment();
+ if(payment.confirmedPaymentId!==a.paymentId||JSON.stringify(state.snapshot.row)!==JSON.stringify(original.event.before))throw Error('Pagamento originale cambiato: riconciliare.');
+ return state;
+}
+function regolamentoArchivioRettificheTest_(identity,json,digest,confirmed,write){
+ if(write&&!scritturePrestazioniAbilitateTest_())throw Error('Scritture correzioni prestazioni non abilitate.');
+ const book=contestoArchivioPrestazioniTest_(identity);
+ if(typeof json!=='string'||json.length>1800||write&&(confirmed!==true||typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest)))throw Error('Conferma non valida.');
+ const cmd=JSON.parse(json),lock=LockService.getScriptLock();
+ if(!lock.tryLock(20000))throw Error('Archivio occupato.');
+ try{
+  if(write&&!scritturePrestazioniAbilitateTest_())throw Error('Scritture non abilitate.');
+  const {journal,plans}=leggiPianiRettificheArchivioTest_(book);
+  const now=new Date(),today=Utilities.formatDate(now,'Europe/Rome','yyyy-MM-dd');
+  const plan=pianoRegolamentoRettificaTest_(plans,cmd,{role:'amministratore',id:identity},now.toISOString(),today);
+  const state=verificaOrigineRettificaArchivioTest_(book,plans,cmd);
+  function auditCount(id){
+   const n=state.audit.getLastRow();if(n>30001)throw Error('Registro troppo grande.');
+   const rows=n>1?state.audit.getRange(2,1,n-1,6).getValues():[];
+   return rows.filter(r=>r[1]==='REGOLA_RETTIFICA_PRESTAZIONE_TEST'&&r[4]===id&&r[2]===identity&&r[3]==='amministratore').length;
+  }
+  if(plan.duplicate){
+   const existing=plans.filter(p=>p.event.requestId===cmd.requestId);
+   if(!write||existing.length!==1||auditCount(cmd.requestId)!==1||improntaRegolamentoArchivioTest_(existing[0])!==digest)throw Error('Regolamento da riconciliare.');
+   return {test:true,requestId:cmd.requestId,verified:true,duplicate:true};
+  }
+  if(leggiMovimentiEsterniTest_(book).some(x=>x.id===cmd.requestId))throw Error('Identificativo movimento già presente.');
+  const hash=improntaRegolamentoArchivioTest_(plan);
+  if(!write)return {test:true,requestId:cmd.requestId,settlement:plan.settlement,canSave:scritturePrestazioniAbilitateTest_(),previewDigest:hash};
+  if(hash!==digest)throw Error('Anteprima cambiata: ricalcolare.');
+  if(typeof Sheets==='undefined'||!Sheets.Spreadsheets)throw Error('Servizio Sheets avanzato non configurato.');
+  const props=PropertiesService.getScriptProperties(),flag='SHIFT_CORRECTIONS_UNCERTAIN_TEST';
+  props.setProperty(flag,cmd.requestId);
+  const result=eseguiPianoArchivioPrestazioniTest_(plan,null,journal,state.audit,{
+   apply:requests=>{SpreadsheetApp.flush();Sheets.Spreadsheets.batchUpdate({requests},book.getId());},
+   read:id=>{const p=leggiPianiRettificheArchivioTest_(book).plans;return {envelopes:p.filter(x=>x.event.requestId===id),auditCount:auditCount(id)};},
+   halt:id=>props.setProperty(flag,id)
+  });
+  props.deleteProperty(flag);
+  return Object.assign({},result,{duplicate:false});
+ }finally{lock.releaseLock();}
+}
+function anteprimaRegolamentoArchivioTest_(identity,json){return regolamentoArchivioRettificheTest_(identity,json,'',false,false);}
+function salvaRegolamentoArchivioTest_(identity,json,digest,confirmed){return regolamentoArchivioRettificheTest_(identity,json,digest,confirmed,true);}
