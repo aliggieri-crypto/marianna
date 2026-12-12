@@ -482,7 +482,7 @@ function datiReportPrestazioniPonteTest_(p,sharedRead){
         work=a.workCents+a.forfaitCents;refunds=a.refundCents;total=a.totalCents;workCents=a.workCents;forfaitCents=a.forfaitCents;
       }catch(e){work=null;total=null;}
     }
-    result.push({date:day,start:start,end:end,minutes:minutes,
+    result.push({id:id,date:day,start:start,end:end,minutes:minutes,
       activity:(String(r[8]||'')+(String(r[9]||'')?' · '+String(r[9]):'')).slice(0,250),state:state,
       payment:isPaid?'Saldato':anomalous?'Da verificare':'Non saldato',
       work:work,refunds:refunds,total:total,paid:!!isPaid,workCents:workCents,forfaitCents:forfaitCents,
@@ -762,4 +762,29 @@ function letturaRiepilogoPersonale_(book){
   if(headers.some((v,i)=>v!==null&&v!==entry.head[i]))throw Error('Schema non valido: '+name);
   return entry.rows.map(row=>row.slice(0,headers.length));
  };
+}
+
+
+/** Read-only staff report preparation. Identity comes exclusively from personal token.
+ * The central signed writer is not connected yet. Never store reports in this project.
+ */
+function datiSegnalazionePersonaleTest(token,id){
+ const person=identitaLinkPersonale_(token).toLowerCase();
+ if(typeof id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id))throw Error('Prestazione non disponibile.');
+ const book=archivioPersonaleTest_(),sh=book.getSheetByName('Prestazioni');
+ if(!sh)throw Error('Archivio non disponibile.');
+ const h=sh.getRange(1,1,1,22).getDisplayValues()[0];
+ if(h[0]!=='ID prestazione'||h[2]!=='Data servizio'||h[3]!=='ID persona'||h[5]!=='Ora inizio'||h[6]!=='Ora fine'||h[8]!=='Attività'||h[14]!=='Stato verifica')throw Error('Schema non valido.');
+ const n=sh.getLastRow();if(n>30001)throw Error('Archivio troppo grande.');
+ const rows=n>1?sh.getRange(2,1,n-1,22).getValues():[];
+ const hits=rows.filter(r=>String(r[0])===id);
+ if(hits.length!==1||String(hits[0][3]).trim().toLowerCase()!==person||String(hits[0][14]).trim()==='Annullato')throw Error('Prestazione non disponibile.');
+ const r=hits[0],time=v=>v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'').trim();
+ if(identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');
+ return {test:true,id,person,date:dataPonte_(r[2]),start:time(r[5]),end:time(r[6]),activity:String(r[8]),state:String(r[14]||'In attesa'),canSave:false};
+}
+function anteprimaSegnalazionePersonaleTest(token,id,category,description){
+ const d=datiSegnalazionePersonaleTest(token,id);
+ if(!['DATA_ORARIO','ATTIVITA','RIMBORSI','NOTE','ALTRO'].includes(category)||typeof description!=='string'||!description.trim()||description.trim().length>500||/[\u0000-\u001f]/.test(description.trim()))throw Error('Categoria o descrizione non valida.');
+ return {test:true,id:d.id,person:d.person,category,description:description.trim(),canSave:false};
 }
