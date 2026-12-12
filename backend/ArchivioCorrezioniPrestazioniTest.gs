@@ -79,7 +79,14 @@ function richiesteArchivioPrestazioniTest_(plan,location,journal,audit){
   const envelope=JSON.stringify(plan);
   if(envelope.length>45000)throw Error('Evento troppo grande.');
   requests.push(correzioneAppendTest_(journal,[[e.requestId,e.shiftId,e.person,e.at,e.action,e.fingerprint,envelope]]));
-  requests.push(correzioneAppendTest_(audit,[[e.at,'FLUSSO_PRESTAZIONI_TEST',e.actor,e.role,e.shiftId,e.action+' · '+(e.operation||'')+' · '+e.requestId]]));
+  if(e.action==='REGOLA'){
+    const x=plan.settlement;
+    if(!x||plan.shift||plan.report||plan.adjustment||e.role!=='amministratore'||x.id!==e.requestId||x.shiftId!==e.shiftId||x.person!==e.person||!Number.isSafeInteger(x.cents)||x.cents<=0||!['Entrata','Uscita'].includes(x.direction)||!['Poste','Postepay','Contanti'].includes(x.account))throw Error('Regolamento non valido.');
+    requests.push(correzioneAppendTest_(audit,[[e.at,'REGOLA_RETTIFICA_PRESTAZIONE_TEST',e.actor,e.role,x.id,x.direction+' · '+x.account+' · '+e.shiftId]]));
+  }else{
+    if(plan.settlement)throw Error('Regolamento inatteso.');
+    requests.push(correzioneAppendTest_(audit,[[e.at,'FLUSSO_PRESTAZIONI_TEST',e.actor,e.role,e.shiftId,e.action+' · '+(e.operation||'')+' · '+e.requestId]]));
+  }
   return requests;
 }
 function contestoArchivioPrestazioniTest_(identity){
