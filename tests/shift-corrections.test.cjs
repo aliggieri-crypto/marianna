@@ -358,3 +358,47 @@ test('pending obligations never affect cash totals; settled adjustments enter cu
  const zero=workflow({...snap(),row:paidRecord(),calculationContext:pc()},{...correction(),operation:'RETTIFICA',requestId:req(40),edit:{...edit(),end:'12:00',notes:'Note corrette'}},admin);
  assert.equal(zero.adjustment.status,'NESSUNA_DIFFERENZA');assert.throws(()=>settle([zero],settlementCommand(zero)),/senza differenza/);
 });
+
+test('settled adjustments yield one cash movement each, pending obligations yield none, audit key is unique',()=>{
+ const p=paidPlan('13:00',60),n=paidPlan('11:00',61),pending=paidPlan('14:00',62);
+ const s=settle([p],settlementCommand(p,63)),t=settle([n],settlementCommand(n,64));
+ const plans=[p,n,pending,s,t],rows=context.movimentiRettificheSaldateTest_(plans);
+ assert.equal(rows.length,2);assert.equal(new Set(rows.map(r=>r.id)).size,2);
+ assert.equal(rows.find(r=>r.direction==='Uscita').cents,1000);assert.equal(rows.find(r=>r.direction==='Entrata').cents,1000);
+ assert.ok(rows.every(r=>r.rettifica&&!r.reimbursement&&r.auditEvent==='REGOLA_RETTIFICA_PRESTAZIONE_TEST'));
+ assert.equal(context.movimentiRettificheSaldateTest_([p,n,pending]).length,0);
+ const batch=context.richiesteArchivioPrestazioniTest_(s,null,{getSheetId:()=>11},{getSheetId:()=>12});
+ assert.equal(batch.length,2);const audit=batch[1].appendCells.rows[0].values.map(v=>v.userEnteredValue.stringValue);
+ assert.equal(audit[1],'REGOLA_RETTIFICA_PRESTAZIONE_TEST');assert.equal(audit[4],s.event.requestId);
+});
+test('economic movement reader includes settled adjustments only on read paths and rejects duplicate external ids',()=>{
+ const source=fs.readFileSync('backend/ArchivioAdminMultiTest.gs','utf8');
+ const start=source.indexOf('function intestazioniMovimentiEsterniTest_('),end=source.indexOf('function scriviMovimentoEsternoPonteTest_(',start);
+ const p=paidPlan('13:00',70),s=settle([p],settlementCommand(p,71));
+ const records=context.movimentiRettificheSaldateTest_([p,s]);let ordinary=[];
+ const c=vm.createContext({dataPonte_:String,denaroPonte_:v=>Math.round(Number(v)*100),controlloDatePonte_:p=>p,notifRegistroPrestazioniTest_:()=>[p,s],movimentiRettificheSaldateTest_:()=>records});
+ vm.runInContext(source.slice(start,end),c);
+ const head=c.intestazioniMovimentiEsterniTest_(),book={getSheetByName:()=>({getLastRow:()=>ordinary.length+1,getRange:()=>({getDisplayValues:()=>[head],getValues:()=>ordinary})})};
+ assert.equal(c.leggiMovimentiEsterniTest_(book).length,0);
+ assert.equal(c.leggiMovimentiEsterniTest_(book,true).length,1);
+ assert.match(c.descrizioneMovimentoEsternoTest_(records[0]),/Rettifica prestazione/);
+ ordinary=[[records[0].id,'2026-12-12','Uscita','Contanti','Sara','Contanti','Altro movimento',10,'','admin','2026-12-12']];
+ assert.throws(()=>c.leggiMovimentiEsterniTest_(book,true),/duplicato/);
+});
+test('monthly budget includes additional paid adjustments once and discloses recovery without changing pension basis',()=>{
+ const source=fs.readFileSync('backend/BudgetMensilePonteTest.gs','utf8');
+ const headers={
+  Pensioni:['ID pensione','Tipologia','Importo mensile previsto (€)','Decorrenza dal','Decorrenza al','Stato','Note'],
+  'Entrate ricevute':['ID entrata','Data accredito','Tipologia','Importo ricevuto (€)','Periodo di riferimento','Arretrati (€)','Note'],
+  Spese:['ID spesa','Data registrazione','Data spesa','Categoria','Descrizione','Importo (€)','Registrato da','Note','Fonte pagamento'],
+  Pagamenti:['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al','Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento']};
+ const data={Pensioni:[['p','Pensione',1000,'2026-01-01','','Attiva','']],'Entrate ricevute':[['i','2026-12-01','Pensione',1000,'2026-12',0,'']],Spese:[['e','2026-12-01','2026-12-01','Altro','Test',20,'admin','','Contanti']],Pagamenti:[['p1','2026-12-01','sara','2026-12-01','2026-12-01',3,30,'admin','2026-12-01','CONFERMATO_TEST','Contanti']]};
+ const book={getSheetByName:n=>({getLastRow:()=>data[n].length+1,getRange:()=>({getDisplayValues:()=>[headers[n]],getValues:()=>data[n]})})};
+ const p=paidPlan('13:00',80),n=paidPlan('11:00',81),s=settle([p],settlementCommand(p,82)),t=settle([n],settlementCommand(n,83));let moves=[];
+ const c=vm.createContext({archivioPonte_:()=>book,PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'false'})},Utilities:{formatDate:()=> '2026-12-12'},controlloDatePonte_:x=>x,dataPonte_:String,denaroPonte_:v=>Math.round(Number(v||0)*100),leggiMovimentiEsterniTest_:(_b,flag)=>{assert.equal(flag,true);return moves},console:{log(){}}});
+ vm.runInContext(source,c);
+ const read=()=>c.budgetMensileMotoreTest_({from:'2026-12-01',to:'2026-12-31'}).months[0];
+ const before=read();moves=context.movimentiRettificheSaldateTest_([p,n,s,t]);const after=read();
+ assert.equal(after.paidCents,before.paidCents+1000);assert.equal(after.outgoingCents,before.outgoingCents+1000);assert.equal(after.expenseCents,before.expenseCents);
+ assert.equal(after.pensionReceivedCents,before.pensionReceivedCents);assert.equal(after.adjustmentPaidCents,1000);assert.equal(after.adjustmentRecoveredCents,1000);
+});
