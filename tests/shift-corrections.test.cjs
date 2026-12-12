@@ -264,3 +264,43 @@ test('all modified inline scripts and server modules parse without execution',()
  }
  for(const file of ['Prestazioni.gs','ArchivioAdminMultiTest.gs','PonteAdminClientTest.gs','ArchivioCorrezioniPrestazioniTest.gs','FlussoCorrezioniPrestazioniTest.gs','PonteArchivioPrivatoTest.gs','ReportPrestazioniPonteTest.gs','RegistrazionePrestazioniPonteTest.gs'])new vm.Script(fs.readFileSync('backend/'+file,'utf8'),{filename:file});
 });
+
+function notifCorrectionContext(){
+ const c=vm.createContext({});vm.runInContext(fs.readFileSync('backend/NotificheComuniTest.gs','utf8'),c);c.notifHashTest_=v=>crypto.createHash('sha256').update(v).digest('hex');return c;
+}
+test('committed correction notices have explicit recipient scope, stable keys and no approval request to Marianna',()=>{
+ const c=notifCorrectionContext(),s=snap(),p=workflow(s,reportCmd(),sara),corr=workflow(s,correction(),admin);
+ const events=c.notifCorrezioniPrestazioniTest_([p,corr],0);
+ assert.equal(events.length,4);const visible=(role,id)=>events.filter(e=>c.notifVisibleTest_(e,role,id));
+ assert.equal(visible('admin','other@example.invalid').length,2);assert.equal(visible('admin',admin.id).length,1);
+ assert.equal(visible('staff','sara').length,1);assert.equal(visible('staff','sonia').length,0);
+ const m=visible('marianna','marianna')[0];assert.match(m.mariannaDetail,/Non devi approvarla/);
+ assert.equal(c.notifViewTest_(m,'marianna',false).section,'audit');
+ const staff=c.notifViewTest_(visible('staff','sara')[0],'staff',false);assert.equal(staff.section,'correzioni');assert.equal(staff.correction,true);
+ assert.equal(events[0].key,c.notifCorrezioniPrestazioniTest_([p,corr],0)[0].key);
+ assert.equal(c.notifCorrezioniPrestazioniTest_([p,corr],Date.parse('2026-12-13')).length,0);
+});
+test('staff history retains cancelled rows and report decisions without cross-person or raw internal data',()=>{
+ const c=notifCorrectionContext(),s=snap(),p=workflow(s,reportCmd(),sara);
+ s.reports=[p.report];s.events=[p.event];const rejected=workflow(s,decision('RESPINGI'),admin);
+ const cancelled=workflow(s,{...correction(),operation:'ANNULLA',edit:{}},admin);
+ const other={...cancelled,event:{...cancelled.event,person:'sonia'}};
+ const own=c.storicoCorrezioniVisibileTest_([p,rejected,cancelled,other],'staff','sara');
+ assert.equal(own.corrections.length,1);assert.equal(own.corrections[0].after.status,'Annullato');assert.equal(own.reports.length,1);assert.equal(own.reports[0].status,'RESPINTA');
+ assert.equal(own.corrections[0].actor,undefined);assert.equal(own.corrections[0].fingerprint,undefined);assert.equal(own.corrections[0].before[17],undefined);
+ const m=c.storicoCorrezioniVisibileTest_([p,rejected,cancelled,other],'marianna','');assert.equal(m.corrections.length,2);assert.equal(m.reports.length,0);
+ assert.throws(()=>c.storicoCorrezioniVisibileTest_([p],'staff','other'));
+});
+test('journal reader validates identity and unique committed records, optional absent sheet preserves baseline',()=>{
+ const c=notifCorrectionContext(),p=workflow(snap(),reportCmd(),sara),head=context.schemaFlussoPrestazioniTest_().journal,rows=[jrow(p)];
+ const book={getSheetByName:()=>({getLastColumn:()=>7,getLastRow:()=>rows.length+1,getRange:()=>({getDisplayValues:()=>[head],getValues:()=>rows})})};
+ assert.equal(c.notifRegistroPrestazioniTest_(book).length,1);
+ assert.equal(c.notifRegistroPrestazioniTest_({getSheetByName:()=>null}).length,0);
+ rows.push(rows[0]);assert.throws(()=>c.notifRegistroPrestazioniTest_(book),/incoerente/);
+});
+test('staff history endpoint verifies token before and after read and only passes authenticated scope',()=>{
+ const source=fs.readFileSync('backend/Prestazioni.gs','utf8'),c=vm.createContext({identitaLinkPersonale_:()=> 'Sara',archivioPersonaleTest_:()=>({}),notifRegistroPrestazioniTest_:()=>[],storicoCorrezioniVisibileTest_:(p,role,identity)=>{assert.equal(role,'staff');assert.equal(identity,'sara');return {corrections:[],reports:[]}}});
+ vm.runInContext(source.slice(source.indexOf('function storicoCorrezioniPersonaleTest(')),c);
+ assert.equal(c.storicoCorrezioniPersonaleTest('token').person,'sara');
+ let calls=0;c.identitaLinkPersonale_=()=>++calls===1?'Sara':'Sonia';assert.throws(()=>c.storicoCorrezioniPersonaleTest('token'),/non autorizzato/);
+});
