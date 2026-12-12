@@ -1,4 +1,4 @@
-name: Marianna DEV - staff notification merge preflight
+name: Marianna DEV - staff notification compatibility preflight
 on:
   push:
     branches: [dev-ottimizzazione]
@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 70dce805a37429946382bc19db0885b7cbf3be68
+          ref: 46fbfe3900f867474c0f37f43cdd83fa7af745a1
           fetch-depth: 0
           persist-credentials: false
       - run: node --test tests/*.test.cjs
@@ -186,38 +186,46 @@ jobs:
               print('Native backup readable:',bool(saved))
               if not saved:raise ValueError('Missing backup')
               import subprocess, difflib, tempfile
-              old=subprocess.check_output(['git','show','8b6c67cb6404be892ec4c14b5be357dab8eb507c:backend/NotificheComuniTest.gs']).decode()
-              candidate=pathlib.Path('backend/NotificheComuniTest.gs').read_text()
+              old=subprocess.check_output(['git','show','0a8be5a562bdf6f21721279150b066cf75717d13:backend/NotificheComuniTest.gs']).decode()
+              candidate=pathlib.Path('backend/NotificheAssistentiTest.gs').read_text()
               live=[v for n,t,v in deployed if n=='NotificheComuniTest' and t=='SERVER_JS']
-              if len(live)!=1:raise ValueError('Notification module missing')
-              live=live[0]
-              if hashlib.sha256(norm(live).encode()).hexdigest()!='abe748ac542b6047b973752b1eed1eeb8583b728c9d4109870135fc08712d509':raise ValueError('Live source changed')
-              history=subprocess.check_output(['git','log','--format=%H','HEAD','--','backend/NotificheComuniTest.gs']).decode().splitlines()
-              matches=[]
-              for commit in history:
-                  code=subprocess.run(['git','show',commit+':backend/NotificheComuniTest.gs'],capture_output=True,text=True)
-                  if code.returncode==0 and norm(code.stdout)==norm(live):matches.append(commit)
-              print('Exact historical staff notification match:',','.join(matches) or 'none')
-              # Historical differences only, never raw source or private configuration in logs.
-              old_lines=old.splitlines();live_lines=live.splitlines()
-              sm=difflib.SequenceMatcher(None,old_lines,live_lines,autojunk=True)
-              for tag,i,j,k,l in sm.get_opcodes():
-                  if tag=='equal':continue
-                  names=set(re.findall(r'function\s+([A-Za-z_$][\w$]*)\s*\(','\n'.join(old_lines[i:j])))
-                  print('Live change range:',tag,i+1,j,k+1,l,'reviewed functions:',','.join(sorted(names)) or '-')
-                  # Compare changed region to candidate without logging its text.
-                  print('  Live changed region exactly contained in candidate:',bool(live_lines[k:l]) and '\n'.join(live_lines[k:l]) in candidate)
+              if len(live)!=1 or norm(live[0])!=norm(old):raise ValueError('Live source changed')
+              print('Exact historical staff baseline confirmed: True')
+              if 'Sheets.Spreadsheets' in candidate or 'function diagnosticaNotificheTest(' in candidate:raise ValueError('Central-only feature present')
+              # The legacy readers, read marker and keys must remain unchanged.
+              def section(src,a,b):
+                  i=src.index(a)
+                  return src[i:src.index(b,i+len(a))]
+              for a,b in [('const NOTIF_TEST=','function notifEventsTest_('),('function notifListCoreTest_(','function notifMarkCoreTest_(')]:
+                  if a.startswith('const '):b='/** Shared read-only journal adapter.'
+                  if a.startswith('const '):
+                      if section(old,a,'function notifEventsTest_(')!=section(candidate,a,b):raise ValueError('Original helpers changed')
+                  elif section(old,a,b)!=section(candidate,a,b):raise ValueError('Original list changed')
+              marker='function notifMarkCoreTest_('
+              if not candidate[candidate.index(marker):].startswith(old[old.index(marker):].rstrip('\n')+'\n'):raise ValueError('Original mark reader changed')
               with tempfile.TemporaryDirectory() as d:
-                  paths=[pathlib.Path(d,n) for n in ('live.js','base.js','candidate.js')]
-                  for p,v in zip(paths,(live,old,candidate)):p.write_text(norm(v)+'\n')
-                  merged=subprocess.run(['git','merge-file','-p',str(paths[0]),str(paths[1]),str(paths[2])],capture_output=True,text=True)
-                  print('Three-way merge conflict-free:',merged.returncode==0)
-                  if merged.returncode!=0:raise ValueError('Manual reconciliation required')
-                  result_path=pathlib.Path(d,'merged.js');result_path.write_text(merged.stdout)
-                  if subprocess.run(['node','--check',str(result_path)],capture_output=True).returncode:raise ValueError('Merged notification syntax invalid')
-                  print('Merged source SHA256:',hashlib.sha256(norm(merged.stdout).encode()).hexdigest())
-                  print('Merged equals repository candidate:',norm(merged.stdout)==norm(candidate))
-                  print('Merged syntax valid: True')
+                  paths=[pathlib.Path(d,n) for n in ('live.js','candidate.js')]
+                  for p,v in zip(paths,(live[0],candidate)):p.write_text(norm(v)+'\n')
+                  check=subprocess.run(['node','--check',str(paths[1])],capture_output=True)
+                  if check.returncode:raise ValueError('Candidate syntax invalid')
+                  js=r"""
+              const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+              const shift=Array(22).fill('');Object.assign(shift,{0:'test-shift',1:'2026-01-03T10:00:00Z',2:'2026-01-03',3:'sara',4:'Sara',8:'Assistenza',16:'Area personale TEST'});
+              const pay=['test-payment','2026-01-04','sara','','','',30,'','','CONFERMATO_TEST','Contanti'];
+              const data={Prestazioni:[shift],Pagamenti:[pay],Audit:[['2026-01-04T10:00:00Z','CONFERMA_PAGAMENTO_TEST','test-admin','amministratore','test-payment','test'],['2026-01-03T11:00:00Z','MODIFICA_STATO_PRESTAZIONE','test-admin','amministratore','test-shift','In attesa → Approvato']],'Letture notifiche':[]};
+              const contexts=process.argv.slice(1).map(path=>{
+                const c=vm.createContext({});vm.runInContext(fs.readFileSync(path,'utf8'),c);c.notifRowsTest_=(_,n)=>data[n]||[];c.notifStartTest_=()=>0;c.notifHashTest_=v=>crypto.createHash('sha256').update(v).digest('hex');c.dataPonte_=String;c.notifRegistroPrestazioniTest_=()=>[];return c;
+              });
+              for(const person of ['sara','sonia']){
+                const baseline=contexts[0].notifListCoreTest_({},'staff',person);
+                assert.equal(JSON.stringify(baseline),JSON.stringify(contexts[1].notifListCoreTest_({},'staff',person)));
+                if(person==='sara')assert.equal(baseline.entries.length,2);
+                else assert.equal(baseline.entries.length,0);
+              }
+              """
+                  if subprocess.run(['node','-e',js,*map(str,paths)],capture_output=True).returncode:raise ValueError('Legacy notification parity failed')
+              print('Legacy notification parity, IDs, scope and syntax verified: True')
+              print('Staff-specific candidate SHA256:',hashlib.sha256(norm(candidate).encode()).hexdigest())
               print('Read-only audit complete; no source or deployment writes.')
           except Exception as e:
               print('Audit failed:',type(e).__name__,getattr(e,'code',''))
