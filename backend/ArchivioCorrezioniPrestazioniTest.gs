@@ -8,7 +8,8 @@
 function schemaFlussoPrestazioniTest_(){
   return {
     shifts:['ID prestazione','Data inserimento','Data servizio','ID persona','Persona','Ora inizio','Ora fine','Ore','Attività','Mezzo','Costo biglietti (€)','Forfait (€)','Compenso ore (€)','Totale (€)','Stato verifica','Segnalazione duplicato','Fonte registrazione','ID utente approvatore','Data approvazione','Note','ID saldo','Stato pagamento'],
-    people:['ID persona','Nome','Tipo attività','Tariffa oraria (€)','Attivo','Forfait accompagnamento (€)'],
+    people:['ID persona','Nome','Tipo attività','Tariffa oraria (€)','Attivo','Forfait accompagnamento (€)','Codice personale (hash)','Data aggiornamento'],
+    payments:['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al','Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento'],
     details:['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione'],
     audit:['Data e ora','Operazione','Identità verificata','Ruolo','ID oggetto','Dettaglio'],
     journal:['ID richiesta','ID prestazione','ID persona','Data e ora ISO','Azione','Impronta richiesta','Evento JSON']
@@ -105,19 +106,19 @@ function snapshotArchivioPrestazioniTest_(book,id){
   const sh=sheet('Prestazioni',schema.shifts),all=rows(sh,22);
   const journal=sheet('Registro correzioni prestazioni',schema.journal);
   const audit=sheet('Audit',schema.audit);
-  const reg=leggiRegistroPrestazioniTest_(rows(journal,7));
+  const journalRows=rows(journal,7),reg=leggiRegistroPrestazioniTest_(journalRows);
   const hits=[];all.forEach((v,i)=>{if(String(v[0])===id)hits.push(i);});
   if(hits.length!==1)throw Error('Prestazione assente o duplicata.');
   const i=hits[0],raw=all[i],row=normalizzaRigaCorrezionePrestazioneTest_(raw);
   if(sh.getRange(i+2,1,1,22).getFormulas()[0].some(Boolean))throw Error('Prestazione con formule.');
-  const details=rows(sheet('Dettaglio saldi',schema.details),4).filter(d=>String(d[1])===id);
-  const people=rows(sheet('Persone',schema.people),6).filter(p=>String(p[0]).trim().toLowerCase()===String(row[3]).trim().toLowerCase());
+  const allDetails=rows(sheet('Dettaglio saldi',schema.details),4),details=allDetails.filter(d=>String(d[1])===id);
+  const people=rows(sheet('Persone',schema.people),8).filter(p=>String(p[0]).trim().toLowerCase()===String(row[3]).trim().toLowerCase());
   if(people.length!==1)throw Error('Configurazione persona non univoca.');
   const context={otherRows:all.filter(r=>String(r[0]).trim()).map(normalizzaRigaCorrezionePrestazioneTest_),
     hasPaymentDetail:details.length>0,rateCents:denaroPonte_(people[0][3]),forfaitCents:denaroPonte_(people[0][5])};
-  // Historical tariffs and settlement totals must be reconciled by a separate
-  // reviewed adapter. A paid shift may be read, never financially changed here.
+  // Paid correction context is loaded separately, only when requested. Never infer a current rate.
   return {snapshot:{row,revision:revisioneArchivioPrestazioniTest_(raw,reg.events),events:reg.events,reports:reg.reports,calculationContext:context},
+    paidContext:()=>{const plans=journalRows.map(r=>JSON.parse(r[6]));const p=riconciliaRettificaSaldataTest_(row,rows(sheet('Pagamenti',schema.payments),11),allDetails,context.otherRows);return Object.assign({},p,contestoRettifichePrecedentiTest_(plans,id,p.confirmedPaymentId,p.paidCents));},
     location:{sh,index:i+1},journal,audit};
 }
 /** Read-only admin preview: all authoritative inputs are loaded on the server. */
