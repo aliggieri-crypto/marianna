@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 07a97b97d4014d9bf7ef56ccd667ad1a136966af
+          ref: a14ff08276b8c74c3aa58e06cfb20cdc32037600
           fetch-depth: 0
           persist-credentials: false
       - run: node --test tests/*.test.cjs
@@ -133,15 +133,28 @@ jobs:
                   raise ValueError('Unexpected deployment')
               baseline=content(70)
               backup=content(71)
-              candidate=content(72)
+              previous=content(72)
               head=content()
               live=content(ver)
-              if baseline!=backup or baseline==candidate:raise ValueError('Unexpected backup or candidate')
+              if baseline!=backup or baseline==previous:raise ValueError('Unexpected backup or candidate')
+              import subprocess, pathlib
+              old=subprocess.check_output(['git','show','e1b9ec25ccf91ef933b42c08cc56457eebef83a6:backend/Admin.html']).decode('utf-8')
+              new=pathlib.Path('backend/Admin.html').read_bytes().decode('utf-8')
+              if old==new or 'adminSessionReads_' not in new:raise ValueError('Unexpected candidate')
+              matches=[f for f in baseline if f[0]=='Admin' and f[1]=='HTML' and f[2].rstrip('\n')==old.rstrip('\n')]
+              if len(matches)!=1:raise ValueError('Version 70 does not match reviewed navigation baseline')
+              original=matches[0]
+              replacement=(original[0],original[1],new.rstrip('\n')+original[2][len(original[2].rstrip('\n')):])
+              navigation=sorted(replacement if f==original else f for f in baseline)
               print('Active version:',ver)
               print('Backup matches original:',baseline==backup)
-              print('Editor state:', 'original' if head==baseline else 'candidate' if head==candidate else 'unknown')
-              print('Published state:', 'original' if live==baseline else 'candidate' if live==candidate else 'unknown')
-              print('Read-only inspection complete; no changes made.')
+              print('Editor equals version 70:',head==baseline)
+              print('Published equals version 70:',live==baseline)
+              print('Reviewed navigation baseline matches version 70: yes')
+              print('Navigation-only candidate changes exactly one HTML file: yes')
+              print('Previous version 72 equals navigation-only candidate:',previous==navigation)
+              if ver!=70 or head!=baseline or live!=baseline:raise ValueError('Unexpected active state; no write performed')
+              print('Read-only navigation preflight complete; no changes made.')
           except Exception as e:
               print('Inspection failed:',type(e).__name__,getattr(e,'code',''))
               raise SystemExit(1)
