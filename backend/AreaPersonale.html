@@ -160,6 +160,63 @@ body[data-preview="phone"] .header-left strong{overflow-wrap:anywhere}
   <button type="button" class="primary" id="conflictBack" autofocus>← Indietro</button>
  </div>
 </dialog>
+<!-- Shared loading feedback: estimated, never server-reported progress. -->
+<style>
+#portalLoadingFeedback{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:1500;width:min(440px,calc(100% - 24px));padding:10px 14px;background:#fff;color:#54121e;border:1px solid #d5b9b4;border-radius:12px;box-shadow:0 3px 16px #38101b30;pointer-events:none;font:600 14px/1.45 system-ui,sans-serif}
+#portalLoadingFeedback[hidden]{display:none!important}
+#portalLoadingFeedback progress{display:block;width:100%;height:10px;accent-color:#8e1f2f;margin:6px 0 0}
+#portalLoadingPercent{float:right;font-variant-numeric:tabular-nums}
+</style>
+<div id="portalLoadingFeedback" hidden><span id="portalLoadingMessage" role="status" aria-live="polite" aria-atomic="true"></span><span id="portalLoadingPercent" aria-hidden="true"></span><progress id="portalLoadingBar" max="100" value="0" aria-label="Avanzamento stimato del caricamento"></progress></div>
+<script>
+/* Loading feedback controller. No data, permissions, or server operations changed. */
+const portalLoadingRunner_=(()=>{
+ const panel=document.getElementById('portalLoadingFeedback'),message=document.getElementById('portalLoadingMessage'),percent=document.getElementById('portalLoadingPercent'),bar=document.getElementById('portalLoadingBar');
+ let pending=0,started=0,timer=null,hide=null,failed=false;
+ const silent=new Set(['notificheAdminTest','notificheMariannaTest','notifichePersonaleTest']);
+ function display(value,label){
+  bar.value=value;percent.textContent=value+'% stimato';
+  if(message.textContent!==label)message.textContent=label;
+ }
+ function tick(){
+  const elapsed=Date.now()-started;
+  display(Math.min(90,Math.round(8+82*(1-Math.exp(-elapsed/2600)))),elapsed>=12000?'Caricamento più lungo del previsto…':'Caricamento in corso…');
+ }
+ function begin(){
+  if(hide!==null){clearTimeout(hide);hide=null;}
+  if(pending++===0){started=Date.now();failed=false;panel.hidden=false;tick();timer=setInterval(tick,200);}
+  let finished=false;
+  return ok=>{
+   if(finished)return;finished=true;
+   if(!ok)failed=true;
+   if(--pending!==0)return;
+   clearInterval(timer);timer=null;
+   if(failed){message.textContent='Richiesta non riuscita. Controlla il messaggio nella pagina.';percent.textContent='';bar.hidden=true;}
+   else{display(100,'Caricamento completato.');}
+   hide=setTimeout(()=>{panel.hidden=true;bar.hidden=false;hide=null;},failed?3500:350);
+  };
+ }
+ function chain(success,failure){
+  return new Proxy({}, {get(_target,name){
+   if(name==='withSuccessHandler')return fn=>chain(fn,failure);
+   if(name==='withFailureHandler')return fn=>chain(success,fn);
+   if(typeof name!=='string'||name==='then')return undefined;
+   return (...args)=>{
+    if(silent.has(name))return google.script.run.withSuccessHandler(success).withFailureHandler(failure)[name](...args);
+    bar.hidden=false;
+    const finish=begin();
+    try{
+     const runner=google.script.run.withSuccessHandler((...values)=>{
+      let ok=false;try{if(success)success(...values);ok=true;}finally{finish(ok);}
+     }).withFailureHandler((...values)=>{try{if(failure)failure(...values);}finally{finish(false);}});
+     return runner[name](...args);
+    }catch(e){finish(false);throw e;}
+   };
+  }});
+ }
+ return ()=>chain(null,null);
+})();
+</script>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -176,7 +233,7 @@ function init(location){
  const match=/^accesso=([a-f0-9]{64})$/.exec(hash);
  if(!match){setGate('Serve il tuo collegamento personale','Apri il collegamento riservato che ti ha inviato l’amministratore. Non occorre effettuare il login.');return;}
  token=match[1];
- google.script.run.withSuccessHandler(r=>{
+ portalLoadingRunner_().withSuccessHandler(r=>{
   if(!r||r.test!==true||!['Sara','Sonia'].includes(r.person)){setGate('Accesso non disponibile','Contatta l’amministratore.');return;}
   person=r.person;$('greeting').textContent='Ciao '+person+'!';$('headerName').textContent=person+' · Area riservata';$('gate').hidden=true;$('app').hidden=false;$('sidebar').hidden=false;$('menuToggle').hidden=false;document.body.classList.add('authorized');applyPreview();showPanel('register',false);if(window.notifichePortalRefresh)window.notifichePortalRefresh();
  }).withFailureHandler(e=>{if(!secureFailure(e))setGate('Accesso non disponibile','Riapri il collegamento e riprova.');}).verificaLinkPersonaleTest(token);
@@ -263,7 +320,7 @@ $('workForm').addEventListener('submit',async e=>{
  if(!token||token!==activeToken||registerBusy)return;
  registerBusy=true;$('workFields').disabled=true;$('workStatus').textContent='Invio in corso…';
  const release=()=>{registerBusy=false;$('workFields').disabled=false;};
- google.script.run.withSuccessHandler(r=>{release();if(!r||r.test!==true){$('workStatus').textContent='Esito non verificato. Controlla il riepilogo prima di riprovare.';return;}
+ portalLoadingRunner_().withSuccessHandler(r=>{release();if(!r||r.test!==true){$('workStatus').textContent='Esito non verificato. Controlla il riepilogo prima di riprovare.';return;}
  $('workStatus').textContent=r.message;if(r.ok){e.target.reset();$('date').value=today();updateTransport();summary=null;}else if(r.ok===false&&r.conflict===true){showConflictPage(r.message);}else if(/accesso|collegamento/i.test(r.message))secureFailure(r.message);
  }).withFailureHandler(e=>{release();if(!secureFailure(e))$('workStatus').textContent='Invio non confermato. Controlla il riepilogo prima di riprovare.';}).registraPersonaleTest(token,p);
 });
@@ -337,7 +394,7 @@ function refresh(){
  if(!token)return;const from=$('from').value,to=$('to').value;invalidate();const seq=sequence;
  if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){$('summaryStatus').textContent='Seleziona un periodo valido, di massimo un anno.';return;}
  $('refresh').disabled=true;$('summaryStatus').textContent='Caricamento…';
- google.script.run.withSuccessHandler(r=>{if(seq!==sequence)return;$('refresh').disabled=false;
+ portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==sequence)return;$('refresh').disabled=false;
  if(!r||r.test!==true||r.person!==person.toLowerCase()||r.from!==from||r.to!==to||!Array.isArray(r.rows)||!Array.isArray(r.payments)||!r.totals){$('summaryStatus').textContent='Risposta non valida.';return;}
  renderSummary(r);$('summaryStatus').textContent='Riepilogo aggiornato.';
  }).withFailureHandler(e=>{if(seq!==sequence)return;$('refresh').disabled=false;if(!secureFailure(e))$('summaryStatus').textContent='Riepilogo non disponibile. Riprova.';}).riepilogoPersonaleTest(token,from,to);
@@ -346,7 +403,7 @@ $('pdf').addEventListener('click',()=>{
  if(!token||!summary||pdfBusy)return;staffPdfReset();const from=summary.from,to=summary.to,seq=sequence;
  pdfBusy=true;$('pdf').disabled=true;$('pdfStatus').textContent='Preparazione del PDF…';
  const release=()=>{pdfBusy=false;$('pdf').disabled=false;};
- google.script.run.withSuccessHandler(r=>{release();if(seq!==sequence)return;try{
+ portalLoadingRunner_().withSuccessHandler(r=>{release();if(seq!==sequence)return;try{
  const expected='Prestazioni_'+person+'_'+from+'_'+to+'_TEST.pdf';
  if(!r||r.test!==true||r.person!==person.toLowerCase()||r.filename!==expected||r.mimeType!=='application/pdf'||typeof r.base64!=='string'||!r.base64.startsWith('JVBERi0')||r.base64.length>10666668)throw Error('PDF non valido');
  const raw=atob(r.base64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
@@ -404,7 +461,7 @@ function monteLoad(){
  monteInvalidate();const seq=panel.dataset.seq,from=monteEl('monteFrom').value,to=monteEl('monteTo').value;
  if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){monteEl('monteStatus').textContent='Seleziona un intervallo valido, al massimo 367 giorni.';return;}
  const status=monteEl('monteStatus');monteEl('monteRefresh').disabled=true;status.textContent='Caricamento…';
- const service=google.script.run.withSuccessHandler(r=>{if(panel.dataset.seq!==seq)return;monteEl('monteRefresh').disabled=false;try{if(r.from!==from||r.to!==to)throw Error('Periodo errato');monteRender(r);status.textContent='Monte ore aggiornato.';}catch(e){monteEl('monteResult').replaceChildren();status.textContent='Monte ore non disponibile.';}}).withFailureHandler(e=>{if(panel.dataset.seq!==seq)return;monteEl('monteRefresh').disabled=false;status.textContent='Monte ore non disponibile. Riprova.';secureFailure(e);});
+ const service=portalLoadingRunner_().withSuccessHandler(r=>{if(panel.dataset.seq!==seq)return;monteEl('monteRefresh').disabled=false;try{if(r.from!==from||r.to!==to)throw Error('Periodo errato');monteRender(r);status.textContent='Monte ore aggiornato.';}catch(e){monteEl('monteResult').replaceChildren();status.textContent='Monte ore non disponibile.';}}).withFailureHandler(e=>{if(panel.dataset.seq!==seq)return;monteEl('monteRefresh').disabled=false;status.textContent='Monte ore non disponibile. Riprova.';secureFailure(e);});
  service.monteOrePersonaleTest(token,from,to);
 }
 function monteInit(){
@@ -438,7 +495,7 @@ $('staffPdfEmail').addEventListener('click',()=>{
  const d=staffPdfData,recipient=d.recipient.email,seq=sequence,ticket=d.mailTicket,access=token;
  mailConfirmOpen_($('staffPdfEmail'),d.filename,recipient,()=>staffPdfValid()&&sequence===seq&&staffPdfData===d&&d.mailTicket===ticket&&token===access,()=>{
  $('staffPdfEmail').disabled=true;staffPdfStatus('Invio email in corso…');
- google.script.run.withSuccessHandler(r=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;staffPdfStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(e=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;if(!secureFailure(e))staffPdfStatus('Invio non confermato. Controlla la posta e chiedi all’amministratore prima di riprovare.');}).inviaReportPersonaleTest(access,recipient,d.filename,d.base64,ticket,true);
+ portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;staffPdfStatus(r&&r.test===true&&r.sent===true?'Email inviata con PDF allegato.':'Esito non confermato. Controlla la posta.');}).withFailureHandler(e=>{if(seq!==sequence||staffPdfData!==d)return;d.mailTicket=null;if(!secureFailure(e))staffPdfStatus('Invio non confermato. Controlla la posta e chiedi all’amministratore prima di riprovare.');}).inviaReportPersonaleTest(access,recipient,d.filename,d.base64,ticket,true);
  },staffPdfStatus);
 });
 
@@ -489,7 +546,7 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
  const el=id=>document.getElementById(id),bell=el('notifBell'),dialog=el('notifDialog'),status=el('notifStatus'),entries=el('notifEntries');
  let busy=false,version=0,dirty=false;
  const ready=()=>(!!token&&document.body.classList.contains('authorized'));
- const send=(kind,id,all,success,failure,prefs)=>{const s=google.script.run.withSuccessHandler(success).withFailureHandler(failure);if(kind==='list')s.notifichePersonaleTest(token);else s.leggiNotificaPersonaleTest(token,id,all);};
+ const send=(kind,id,all,success,failure,prefs)=>{const s=portalLoadingRunner_().withSuccessHandler(success).withFailureHandler(failure);if(kind==='list')s.notifichePersonaleTest(token);else s.leggiNotificaPersonaleTest(token,id,all);};
  function clear(){version++;busy=false;bell.hidden=true;el('notifCount').hidden=true;entries.replaceChildren();if(dialog.open)dialog.close();}
  function render(r){
   if(!r||r.test!==true||!Array.isArray(r.entries)||!Number.isSafeInteger(r.unread))throw Error('Risposta notifiche non valida.');
