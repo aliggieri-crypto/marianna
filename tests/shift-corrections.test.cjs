@@ -208,20 +208,22 @@ test('administrator preview command contains only allowed edits, revision and mo
 test('read-only preview response is bound to the exact request and has no save capability',()=>{
  const source=fs.readFileSync('backend/ArchivioCorrezioniPrestazioniTest.gs','utf8');
  const c=vm.createContext({anteprimaArchivioPrestazioniTest_:(who,cmd)=>workflow(snap(),cmd,{role:'amministratore',id:who})});
- vm.runInContext(source.slice(source.indexOf('function anteprimaInterfacciaPrestazioniTest_(')),c);
+ vm.runInContext(source.slice(source.indexOf('function scritturePrestazioniAbilitateTest_(')),c);
  const cmd=correction(),p=c.anteprimaInterfacciaPrestazioniTest_(admin.id,JSON.stringify(cmd));
  assert.equal(p.canSave,false);assert.equal(p.requestId,cmd.requestId);assert.equal(p.revision,cmd.revision);assert.equal(p.calculation.totalCents,4000);
  assert.throws(()=>c.anteprimaInterfacciaPrestazioniTest_(admin.id,JSON.stringify({...cmd,revision:'stale'})),/cambiata/);
  assert.throws(()=>c.anteprimaInterfacciaPrestazioniTest_(admin.id,JSON.stringify({...cmd,operation:'RETTIFICA'})));
  assert.throws(()=>c.anteprimaInterfacciaPrestazioniTest_(admin.id,JSON.stringify({...cmd,reportId:req(1),reportRevision:1})));
 });
-test('admin correction routes use signed bridge and do not expose a save operation',()=>{
+test('admin correction routes use signed bridge and expose only a gated save operation',()=>{
  const client=fs.readFileSync('backend/PonteAdminClientTest.gs','utf8'),server=fs.readFileSync('backend/ArchivioAdminMultiTest.gs','utf8');
  const start=client.indexOf('function leggiCorrezionePrestazioneTest('),c=vm.createContext({chiamaArchivioAdminMultiTest_:(op,args)=>({op,args})});vm.runInContext(client.slice(start),c);
  assert.equal(c.leggiCorrezionePrestazioneTest(id).op,'leggiCorrezionePrestazioneTest');assert.equal(c.anteprimaCorrezionePrestazioneTest('{}').op,'anteprimaCorrezionePrestazioneTest');
  assert.match(server,/case 'leggiCorrezionePrestazioneTest':[^\n]+leggiArchivioPrestazioniTest_\(identity,/);
  assert.match(server,/case 'anteprimaCorrezionePrestazioneTest':[^\n]+anteprimaInterfacciaPrestazioniTest_\(identity,/);
- assert.doesNotMatch(server,/case 'salvaCorrezionePrestazioneTest'/);
+ assert.match(server,/case 'salvaCorrezionePrestazioneTest':[^\n]+salvaArchivioPrestazioniTest_\(identity,/);
+ assert.equal(c.salvaCorrezionePrestazioneTest('{}','digest',true).op,'salvaCorrezionePrestazioneTest');
+ assert.throws(()=>context.salvaArchivioPrestazioniTest_(),/non abilitate/);
 });
 
 test('administrator reports queue counts open requests and preserves closed decisions',()=>{
@@ -481,4 +483,52 @@ test('staff retry identity is retained only for an identical payload and cleared
  const c=vm.createContext({window:{crypto:true},crypto:{randomUUID:()=>req(++seq)}});vm.runInContext(html.slice(start,end),c);
  assert.equal(c.staffRegistrationId_({data:'2026-12-12'}),req(1));assert.equal(c.staffRegistrationId_({data:'2026-12-12'}),req(1));
  assert.equal(c.staffRegistrationId_({data:'2026-12-13'}),req(2));assert.match(html,/if\(r.ok\)\{staffRegistrationAttempt_=null;/);
+});
+
+
+test('write activation requires DEV, central routing, explicit integration verification and no uncertainty fence',()=>{
+ const source=fs.readFileSync('backend/ArchivioCorrezioniPrestazioniTest.gs','utf8'),start=source.indexOf('function scritturePrestazioniAbilitateTest_(');
+ const props={ENVIRONMENT:'DEV',STAFF_CENTRAL_WRITES_TEST:'true',SHIFT_CORRECTIONS_ENABLED_TEST:'true',SHIFT_CORRECTIONS_CENTRAL_VERIFIED_TEST:'true'};
+ const c=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]})}});
+ vm.runInContext(source.slice(start),c);
+ assert.equal(c.scritturePrestazioniAbilitateTest_(),true);
+ for(const k of Object.keys(props)){const v=props[k];delete props[k];assert.equal(c.scritturePrestazioniAbilitateTest_(),false);assert.throws(()=>c.salvaArchivioPrestazioniTest_(),/non abilitate/);props[k]=v;}
+ props.SHIFT_CORRECTIONS_UNCERTAIN_TEST=req(4);assert.equal(c.scritturePrestazioniAbilitateTest_(),false);
+});
+test('preview fingerprint ignores timestamps but detects any altered compensation, field or report decision',()=>{
+ const p=workflow(snap(),correction(),admin),hash=context.improntaAnteprimaPrestazioniTest_(p);
+ const later={...p,event:{...p.event,at:'2026-12-12T18:00:00Z'}};
+ assert.equal(context.improntaAnteprimaPrestazioniTest_(later),hash);
+ assert.notEqual(context.improntaAnteprimaPrestazioniTest_({...p,event:{...p.event,calculation:{...p.event.calculation,totalCents:999}}}),hash);
+ const after=p.shift.after.slice();after[19]='different';
+ assert.notEqual(context.improntaAnteprimaPrestazioniTest_({...p,shift:{...p.shift,after}}),hash);
+ const r=workflow(snap(),reportCmd(),sara),state=snap();state.events=[r.event];state.reports=[r.report];
+ const decisionPlan=workflow(state,decision('RESPINGI'),admin);
+ assert.notEqual(context.improntaAnteprimaPrestazioniTest_(decisionPlan),context.improntaAnteprimaPrestazioniTest_({...decisionPlan,report:{...decisionPlan.report,status:'ACCOLTA'}}));
+});
+test('confirmed correction writer holds lock, persists fence before batch, verifies row and exact journal, and never retries ambiguous commit',()=>{
+ const source=fs.readFileSync('backend/ArchivioCorrezioniPrestazioniTest.gs','utf8');
+ const props={ENVIRONMENT:'DEV',STAFF_CENTRAL_WRITES_TEST:'true',SHIFT_CORRECTIONS_ENABLED_TEST:'true',SHIFT_CORRECTIONS_CENTRAL_VERIFIED_TEST:'true'};
+ const cmd=correction(),plan=workflow(snap(),cmd,admin);let locked=false,batches=0,journal=[],audit=[],current=plan.event.before,fail=false;
+ const table=(id,data)=>({getSheetId:()=>id,getLastRow:()=>data().length+1,getRange:()=>({getValues:()=>data()})});
+ const sh=table(10,()=>[current]),js=table(11,()=>journal),as=table(12,()=>audit),book={getId:()=> 'fake'};
+ const c=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v,deleteProperty:k=>delete props[k]})},
+ LockService:{getScriptLock:()=>({tryLock:()=>{assert.equal(locked,false);locked=true;return true},releaseLock:()=>{locked=false}})},
+ SpreadsheetApp:{flush(){}},Sheets:{Spreadsheets:{batchUpdate:(payload,bookId)=>{assert.equal(locked,true);assert.equal(props.SHIFT_CORRECTIONS_UNCERTAIN_TEST,cmd.requestId);assert.equal(bookId,'fake');batches++;if(fail)throw Error('transport');current=plan.shift.after;for(const x of payload.requests.filter(x=>x.appendCells)){const cells=x.appendCells.rows[0].values.map(v=>v.userEnteredValue.stringValue??v.userEnteredValue.numberValue);(x.appendCells.sheetId===11?journal:audit).push(cells);}}}},
+ pianoFlussoPrestazioniTest_:(state,request,actor)=>{assert.equal(locked,true);assert.equal(actor.id,admin.id);assert.equal(request.requestId,cmd.requestId);return journal.length?{duplicate:true}:plan;},
+ correzioneDigestTest_:v=>context.correzioneDigestTest_(v),correzioneAppendTest_:context.correzioneAppendTest_,correzioneCellTest_:context.correzioneCellTest_});
+ vm.runInContext(source,c);
+ c.contestoArchivioPrestazioniTest_=who=>{assert.equal(who,admin.id);return book;};
+ c.snapshotArchivioPrestazioniTest_=()=>({snapshot:snap(),location:{sh,index:1},journal:js,audit:as});
+ const digest=c.improntaAnteprimaPrestazioniTest_(plan);
+ assert.throws(()=>c.salvaArchivioPrestazioniTest_(admin.id,JSON.stringify(cmd),digest,false),/Conferma/);
+ assert.throws(()=>c.salvaArchivioPrestazioniTest_(admin.id,JSON.stringify(cmd),'a'.repeat(64),true),/Anteprima cambiata/);
+ assert.equal(batches,0);
+ assert.equal(c.salvaArchivioPrestazioniTest_(admin.id,JSON.stringify(cmd),digest,true).verified,true);
+ assert.equal(batches,1);assert.equal(props.SHIFT_CORRECTIONS_UNCERTAIN_TEST,undefined);assert.equal(locked,false);
+ assert.equal(c.salvaArchivioPrestazioniTest_(admin.id,JSON.stringify(cmd),digest,true).duplicate,true);assert.equal(batches,1);
+ journal=[];audit=[];current=plan.event.before;fail=true;
+ assert.throws(()=>c.salvaArchivioPrestazioniTest_(admin.id,JSON.stringify(cmd),digest,true),/Archivio bloccato/);
+ assert.equal(batches,2);assert.equal(props.SHIFT_CORRECTIONS_UNCERTAIN_TEST,cmd.requestId);assert.equal(locked,false);
+ assert.throws(()=>c.salvaArchivioPrestazioniTest_(admin.id,JSON.stringify(cmd),digest,true),/non abilitate/);assert.equal(batches,2);
 });
