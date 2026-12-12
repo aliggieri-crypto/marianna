@@ -699,9 +699,9 @@ const portalLoadingRunner_=(()=>{
 const $=s=>document.querySelector(s);
 
 /** DEV: conservazione esclusivamente del DOM delle viste informative.
- * Nessun archivio browser, nessuna cache dei risultati, nessuna modifica
- * alle conferme. Ogni ritorno richiede una lettura nuova, salvo richiesta
- * identica ancora in corso. Risposte superate o precedenti a scritture scartate.
+ * Nessun archivio persistente nel browser. Riuso del DOM nella stessa giornata
+ * con filtri invariati; aggiornamento esplicito e scritture invalidano le letture.
+ * Risposte superate o precedenti a scritture scartate.
  */
 const visteEconomicheAdmin_=Object.freeze({
  quadro:{from:'quadroDal',to:'quadroAl',status:'quadroStato',output:'quadroRisultato',button:'quadroAggiorna'},
@@ -714,6 +714,7 @@ const visteEconomicheAdmin_=Object.freeze({
 });
 const statoVisteEconomicheAdmin_=Object.fromEntries(Object.keys(visteEconomicheAdmin_).map(name=>[name,{seq:0,key:null,at:null,pending:null,confirmed:false}]));
 let scrittureVisteEconomicheAdmin_=0;
+function adminEconomicNavigate_(name,load){const c=visteEconomicheAdmin_[name],state=statoVisteEconomicheAdmin_[name],key=filtriVistaEconomicaAdmin_(c).key;if(!scrittureVisteEconomicheAdmin_&&((state.confirmed&&state.key===key&&state.day===monteToday())||(state.pending&&state.pending.key===key&&state.pending.day===monteToday())))return;load();}
 function invalidaVistaEconomicaAdmin_(name,message){
  const c=visteEconomicheAdmin_[name],state=statoVisteEconomicheAdmin_[name];
  if(state.pending)clearTimeout(state.pending.timer);
@@ -772,7 +773,7 @@ function caricaVistaEconomicaAdmin_(name,method,render,extraArgs){
   status.textContent=previous()+'Risposta non ancora ricevuta. Premi Aggiorna per riprovare; la richiesta precedente potrebbe essere ancora in corso.';
   event('attesa_30s');
  },30000);
- state.pending={key,timer};
+ state.pending={key,timer,day:monteToday()};
  function finish(){
   clearTimeout(timer);
   if(!current())return false;
@@ -792,7 +793,7 @@ function caricaVistaEconomicaAdmin_(name,method,render,extraArgs){
    if(!data||data.test!==true||data.from!==from||data.to!==to){status.textContent=previous()+'Risposta non valida. Premi Aggiorna.';return;}
    if(c.person){const expected=person==='all'?['sara','sonia']:[person];if(data.monteVersion!==3||!Array.isArray(data.people)||data.people.length!==expected.length||data.people.some(p=>!p||!expected.includes(p.person)||p.from!==from||p.to!==to)||new Set(data.people.map(p=>p.person)).size!==expected.length){status.textContent=previous()+'Risposta assistenti non valida. Premi Aggiorna.';return;}}
    try{
-    render(data);state.key=key;state.at=Date.now();state.confirmed=true;
+    render(data);state.key=key;state.at=Date.now();state.day=monteToday();state.confirmed=true;
     status.textContent='Ultima lettura ricevuta alle '+new Date(state.at).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'})+'. Dati di prova.'+(c.note||'');
     event('visualizzato');
    }catch(e){state.key=null;state.at=null;output.replaceChildren();status.textContent='Errore di visualizzazione. Premi Aggiorna.';}
@@ -1986,16 +1987,16 @@ function navigateApp(tab){
  document.querySelectorAll('#appNav button').forEach(function(btn){
   btn.setAttribute('aria-pressed',String(btn.dataset.tab===tab));
  });
- if(tab==='quadro')quadroLoad();
- if(tab==='budget')budgetAdminLoad();
+ if(tab==='quadro')adminEconomicNavigate_('quadro',quadroLoad);
+ if(tab==='budget')adminEconomicNavigate_('budget',budgetAdminLoad);
  if(tab==='prestazioni'){if(!busy)load();manualShiftLoad();}
  if(tab==='pagamenti'&&!saldoPeopleLoaded)preparaPersone();
- if(tab==='liquidita')liqLoad();
+ if(tab==='liquidita')adminEconomicNavigate_('liquidita',liqLoad);
  if(tab==='movimenti')movLoad();
- if(tab==='pensioni')penLoad();
- if(tab==='monte')monteLoad();
+ if(tab==='pensioni')adminEconomicNavigate_('pensioni',penLoad);
+ if(tab==='monte')adminEconomicNavigate_('monte',monteLoad);
  if(tab==='pressione')pressLoad();else if(typeof pressData!=='undefined'&&pressData)pressInvalidate();
- if(tab==='spese')ecoLoad();
+ if(tab==='spese')adminEconomicNavigate_('spese',ecoLoad);
  if(tab==='audit')auditLoad();
  if(mobileNav())setSidebar(false);
  window.scrollTo({top:0,behavior:'auto'});
