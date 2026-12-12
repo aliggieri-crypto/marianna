@@ -188,3 +188,30 @@ function anteprimaDecisioneSegnalazioneTest_(identity,json){
   return {test:true,requestId:cmd.requestId,reportId:p.report.id,status:p.report.status,canSave:false};
  }finally{lock.releaseLock();}
 }
+
+/**
+ * Private transaction adapter. Not reachable from any portal.
+ * The caller must own the single central writer lock, authenticate the actor,
+ * and have verified the preview and the archive deployment. Until that is
+ * achieved, salvaArchivioPrestazioniTest_ remains an unconditional denial.
+ * A transport error is ambiguous; verify readback, never retry the batch.
+ */
+function eseguiPianoArchivioPrestazioniTest_(plan,location,journal,audit,adapter){
+ if(!adapter||typeof adapter.apply!=='function'||typeof adapter.read!=='function'||typeof adapter.halt!=='function')throw Error('Adattatore transazione non valido.');
+ const requests=richiesteArchivioPrestazioniTest_(plan,location,journal,audit);
+ const expected=JSON.stringify(plan),requestId=plan.event.requestId;
+ function matches(){
+  const state=adapter.read(requestId);
+  if(!state||!Array.isArray(state.envelopes)||!Number.isSafeInteger(state.auditCount)||state.auditCount<0)return false;
+  if(state.envelopes.length!==1||JSON.stringify(state.envelopes[0])!==expected||state.auditCount!==1)return false;
+  return !plan.shift||JSON.stringify(state.row)===JSON.stringify(plan.shift.after);
+ }
+ let ambiguous=false;
+ try{adapter.apply(requests);}catch(e){ambiguous=true;}
+ try{if(matches())return {test:true,requestId,verified:true,recovered:ambiguous};}
+ catch(e){ambiguous=true;}
+ // Must close the write gate for this archive before any further operation.
+ // Adapter must provide a durable fence; do not retry even on a missing journal.
+ adapter.halt(requestId);
+ throw Error('Esito scrittura non verificato. Archivio bloccato: riconciliazione necessaria.');
+}
