@@ -192,6 +192,12 @@ jobs:
               if len(live)!=1:raise ValueError('Notification module missing')
               live=live[0]
               if hashlib.sha256(norm(live).encode()).hexdigest()!='abe748ac542b6047b973752b1eed1eeb8583b728c9d4109870135fc08712d509':raise ValueError('Live source changed')
+              history=subprocess.check_output(['git','log','--format=%H','HEAD','--','backend/NotificheComuniTest.gs']).decode().splitlines()
+              matches=[]
+              for commit in history:
+                  code=subprocess.run(['git','show',commit+':backend/NotificheComuniTest.gs'],capture_output=True,text=True)
+                  if code.returncode==0 and norm(code.stdout)==norm(live):matches.append(commit)
+              print('Exact historical staff notification match:',','.join(matches) or 'none')
               # Historical differences only, never raw source or private configuration in logs.
               old_lines=old.splitlines();live_lines=live.splitlines()
               sm=difflib.SequenceMatcher(None,old_lines,live_lines,autojunk=True)
