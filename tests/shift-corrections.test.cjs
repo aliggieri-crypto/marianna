@@ -163,3 +163,32 @@ test('cancelled shifts do not block a replacement; active overlaps remain reject
  assert.match(registration,/const overlaps=rows\.some\(function\(r\)\{\s*if\(String\(r\[14\][^\n]+Annullato/);
  assert.match(staff,/getRange\(2, 1, count - 1, 15\)/);assert.match(staff,/for \(const row of existing\) \{\s*if\(String\(row\[14\][^\n]+Annullato/);
 });
+
+test('central Marianna decision blocks corrected shifts under lock but preserves ordinary approvals',()=>{
+ const source=fs.readFileSync('backend/PonteArchivioPrivatoTest.gs','utf8');
+ const section=(a,b)=>source.slice(source.indexOf('function '+a+'('),source.indexOf('function '+b+'('));
+ const corrected=workflow(snap(),correction(),admin),j=[jrow(corrected)],ordinary=row();ordinary[14]='In attesa';
+ const head=context.schemaFlussoPrestazioniTest_(),writes=[];
+ const sheet={getLastRow:()=>2,getRange:(r,c,h,w)=>({getDisplayValues:()=>[head.shifts],getValues:()=>[ordinary],setValue:v=>writes.push(v),setValues:v=>writes.push(v)})};
+ const journal={getLastColumn:()=>7,getLastRow:()=>j.length+1,getRange:(r,c,h,w)=>({getDisplayValues:()=>[head.journal],getValues:()=>j.map(x=>x.slice(0,w))})};
+ const audit={getRange:()=>({getDisplayValues:()=>[head.audit]}),appendRow:v=>writes.push(v)};
+ const det={getRange:()=>({getDisplayValue:()=> 'ID prestazione'}),getLastRow:()=>1};
+ let active=true,locked=false;
+ const book={getSheetByName:n=>n==='Registro correzioni prestazioni'?(active?journal:null):n==='Prestazioni'?sheet:n==='Audit'?audit:n==='Dettaglio saldi'?det:null};
+ const c=vm.createContext({archivioPonte_:()=>book,PONTE_PRIVATO_TEST:{sheets:{shifts:'Prestazioni'}},LockService:{getScriptLock:()=>({tryLock:()=>{locked=true;return true},releaseLock:()=>{locked=false}})},PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'false'})},SpreadsheetApp:{flush(){}}});
+ vm.runInContext(section('correzioniRiservateAdminTest_','leggiTurniPonte_')+section('decidiTurnoPonteTest_','anteprimaPagamentoPonteTest_'),c);
+ const cmd={id,expectedStatus:'In attesa',decision:'Approvato'};
+ assert.throws(()=>c.decidiTurnoPonteTest_(cmd,'marianna@example.invalid'),/riservata agli amministratori/);assert.equal(writes.length,0);assert.equal(locked,false);
+ active=false;assert.equal(c.decidiTurnoPonteTest_(cmd,'marianna@example.invalid').status,'Approvato');assert.equal(writes.length,3);assert.equal(locked,false);
+ active=true;j.push(j[0]);assert.throws(()=>c.correzioniRiservateAdminTest_(book),/incoerente/);
+});
+test('corrected pending shifts are omitted from Marianna action queue, but remain in general hours',()=>{
+ const source=fs.readFileSync('backend/PonteArchivioPrivatoTest.gs','utf8');
+ const start=source.indexOf('function homeMariannaPonteTest_(');
+ const corrected=row();corrected[14]='In attesa';const ordinary=row();ordinary[0]='ordinary';ordinary[14]='In attesa';
+ const head=context.schemaFlussoPrestazioniTest_().shifts;
+ const sh={getLastRow:()=>3,getRange:()=>({getDisplayValues:()=>[head],getValues:()=>[corrected,ordinary]})};
+ const c=vm.createContext({Utilities:{formatDate:()=> '2026-01-03'},archivioPonte_:()=>({getSheetByName:()=>sh}),tariffeSchedePrestazioni_:()=>new Map(),auditIndiceTest_:()=>({payments:new Map()}),auditRigheTest_:()=>[],dataPonte_:v=>String(v),correzioniRiservateAdminTest_:()=>new Set([id]),dettaglioSchedaPrestazione_:()=>({}),auditPrestazioneTest_:()=>({}),anteprimaPagamentoPonteTest_:p=>({name:p.person,totalCents:0,items:[],excluded:[],canConfirm:false}),budgetMensilePonteTest_:()=>({months:[]}),homeDisponibilitaTest_:()=>null});
+ vm.runInContext(source.slice(start),c);
+ const r=c.homeMariannaPonteTest_({});assert.equal(r.adminPending,1);assert.equal(r.pendingCount,1);assert.equal(r.pending[0].id,'ordinary');assert.equal(r.counts.sara.hourPending,1);
+});
