@@ -223,3 +223,44 @@ test('admin correction routes use signed bridge and do not expose a save operati
  assert.match(server,/case 'anteprimaCorrezionePrestazioneTest':[^\n]+anteprimaInterfacciaPrestazioniTest_\(identity,/);
  assert.doesNotMatch(server,/case 'salvaCorrezionePrestazioneTest'/);
 });
+
+test('administrator reports queue counts open requests and preserves closed decisions',()=>{
+ const source=fs.readFileSync('backend/ArchivioCorrezioniPrestazioniTest.gs','utf8');
+ const start=source.indexOf('function proiezioneSegnalazioniAdminTest_('),end=source.indexOf('function anteprimaDecisioneSegnalazioneTest_(',start);
+ const c=vm.createContext({});vm.runInContext(source.slice(start,end),c);
+ const r=c.proiezioneSegnalazioniAdminTest_({reports:[{id:'a',status:'IN_ATTESA'},{id:'b',status:'IN_ESAME'},{id:'c',status:'RESPINTA'}]});
+ assert.equal(r.openCount,2);assert.equal(r.entries.length,3);assert.equal(r.entries[2].id,'c');assert.equal(r.canSave,false);
+ assert.throws(()=>c.proiezioneSegnalazioniAdminTest_({reports:Array.from({length:501},()=>({status:'IN_ATTESA'}))}));
+});
+test('staff report preview denies cross-person access, revoked token and cancelled shifts',()=>{
+ const source=fs.readFileSync('backend/Prestazioni.gs','utf8'),start=source.indexOf('function datiSegnalazionePersonaleTest(');
+ const own=row(),other=row();other[0]='22222222-2222-4222-8222-222222222222';other[3]='sonia';
+ const head=context.schemaFlussoPrestazioniTest_().shifts;
+ const sh={getLastRow:()=>3,getRange:()=>({getDisplayValues:()=>[head],getValues:()=>[own,other]})};
+ const c=vm.createContext({identitaLinkPersonale_:t=>{if(t==='sara-token')return 'Sara';if(t==='sonia-token')return 'Sonia';throw Error('Accesso non autorizzato.')},archivioPersonaleTest_:()=>({getSheetByName:()=>sh}),dataPonte_:v=>String(v)});
+ vm.runInContext(source.slice(start),c);
+ const p=c.anteprimaSegnalazionePersonaleTest('sara-token',id,'DATA_ORARIO',' Orario errato ');
+ assert.equal(p.person,'sara');assert.equal(p.description,'Orario errato');assert.equal(p.canSave,false);
+ assert.throws(()=>c.datiSegnalazionePersonaleTest('sara-token',other[0]),/non disponibile/);
+ assert.throws(()=>c.datiSegnalazionePersonaleTest('sonia-token',id),/non disponibile/);
+ assert.throws(()=>c.datiSegnalazionePersonaleTest('revoked',id),/non autorizzato/);
+ assert.throws(()=>c.anteprimaSegnalazionePersonaleTest('sara-token',id,'DATA_ORARIO',' '));
+ own[14]='Annullato';assert.throws(()=>c.datiSegnalazionePersonaleTest('sara-token',id),/non disponibile/);
+});
+test('administrator report decisions bind both revisions and require a reason',()=>{
+ const html=fs.readFileSync('backend/Admin.html','utf8'),start=html.indexOf('function shiftReportDecisionCommand_('),end=html.indexOf('function shiftReportsRender_(',start);
+ const c=vm.createContext({});vm.runInContext(html.slice(start,end),c);
+ const report={id:req(1),shiftId:id,revision:2},shift={test:true,id,revision:'r2'};
+ const p=c.shiftReportDecisionCommand_(report,shift,'RESPINGI',' Motivo ',req(2));
+ assert.equal(p.reportRevision,2);assert.equal(p.revision,'r2');assert.equal(p.reason,'Motivo');
+ assert.throws(()=>c.shiftReportDecisionCommand_(report,shift,'ACCOGLI','Motivo',req(2)));
+ assert.throws(()=>c.shiftReportDecisionCommand_(report,{...shift,id:'other'},'RESPINGI','Motivo',req(2)));
+ assert.throws(()=>c.shiftReportDecisionCommand_(report,shift,'ESAMINA',' ',req(2)));
+});
+test('all modified inline scripts and server modules parse without execution',()=>{
+ for(const file of ['Admin.html','AreaPersonale.html','PonteMarianna.html']){
+  const html=fs.readFileSync('backend/'+file,'utf8'),scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
+  assert.ok(scripts.length,file);for(const [,script] of scripts)new vm.Script(script,{filename:file});
+ }
+ for(const file of ['Prestazioni.gs','ArchivioAdminMultiTest.gs','PonteAdminClientTest.gs','ArchivioCorrezioniPrestazioniTest.gs','FlussoCorrezioniPrestazioniTest.gs','PonteArchivioPrivatoTest.gs','ReportPrestazioniPonteTest.gs','RegistrazionePrestazioniPonteTest.gs'])new vm.Script(fs.readFileSync('backend/'+file,'utf8'),{filename:file});
+});
