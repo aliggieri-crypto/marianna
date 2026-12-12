@@ -11,7 +11,8 @@ function run(code,role,bulk=false){
  const shift=(id,at)=>{const r=Array(22).fill('');r[0]=id;r[1]=at;r[2]='2026-12-10';r[3]='sara';r[4]='Sara';r[8]='Prova';r[16]='Area personale TEST';return r;};
  if(bulk)for(let i=0;i<230;i++)rows.push([same,'REGISTRA_SPESA_TEST','a','amministratore','bulk'+i,'demo']);
  const sheets={Audit:rows,Prestazioni:[shift('3',same),shift('6',same),shift('7',outside)],'Monte ore assistenti':[['sara','2026-12-01',120,same,'a']]};
- const ctx=vm.createContext({Date,controlloDatePonte_:p=>p,archivioPonte_:()=>({}),auditRigheTest_:(_,n)=>sheets[n],auditOraTest_:v=>{counts.stamp++;return v instanceof Date?v.toISOString().slice(0,10)+' 12:00:00':String(v||'').trim();},auditPortalEmailTest_:()=> 'owner',auditNomeTest_:v=>v||'Non disponibile',dataPonte_:v=>{counts.detail++;return String(v);}});
+ const ctx=vm.createContext({Date,controlloDatePonte_:p=>p,archivioPonte_:()=>({getSheetByName:()=>null}),auditRigheTest_:(_,n)=>sheets[n],auditOraTest_:v=>{counts.stamp++;return v instanceof Date?v.toISOString().slice(0,10)+' 12:00:00':String(v||'').trim();},auditPortalEmailTest_:()=> 'owner',auditNomeTest_:v=>v||'Non disponibile',dataPonte_:v=>{counts.detail++;return String(v);}});
+ vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../backend/NotificheComuniTest.gs'),'utf8'),ctx);
  vm.runInContext(code,ctx);
  const value=ctx.auditElencoTest_({from:'2026-12-01',to:'2026-12-31'},role);
  return {value:JSON.parse(JSON.stringify(value)),counts};
