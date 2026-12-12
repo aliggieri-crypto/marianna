@@ -660,3 +660,27 @@ test('operational projection applies corrected times once and preserves historic
  const s=settle([first],settlementCommand(first,125));const settled=c.dettagliRettificheReportTest_([first,s],'sara','2026-01-01','2026-01-31','all')[0];assert.equal(settled.settledDeltaCents,1000);assert.equal(settled.pendingDeltaCents,0);
  assert.throws(()=>c.righeEffettiveRettificheTest_([], [first]),/mancante/);
 });
+
+test('settlement history separates actual receipt and recovery by person, payment date and source without leaking references',()=>{
+ const c=notifCorrectionContext(),p=paidPlan('13:00',130),s=settle([p],settlementCommand(p,131));
+ const prior=context.contestoRettifichePrecedentiTest_([p,s],id,'payment-test',3000);
+ const q=workflow({...snap(),row:paidRecord(),calculationContext:{...pc(),...prior}},{...correction(),requestId:req(132),operation:'RETTIFICA',edit:{...edit(),end:'12:00'}},admin);
+ const t=settle([p,s,q],settlementCommand(q,133));
+ const plans=[p,s,q,t],h=c.storicoRegolamentiVisibiliTest_(plans,'sara','2026-12-01','2026-12-31','all');
+ assert.equal(h.entries.length,2);assert.equal(h.paidCents,1000);assert.equal(h.recoveredCents,1000);
+ assert.ok(h.entries.every(x=>x.reference===undefined&&x.actor===undefined&&x.person==='sara'));
+ assert.equal(c.storicoRegolamentiVisibiliTest_(plans,'sonia','2026-12-01','2026-12-31','all').entries.length,0);
+ assert.equal(c.storicoRegolamentiVisibiliTest_(plans,'sara','2026-01-01','2026-01-31','all').entries.length,0);
+ assert.equal(c.storicoRegolamentiVisibiliTest_(plans,'sara','2026-12-01','2026-12-31','Poste').entries.length,0);
+ assert.throws(()=>c.storicoRegolamentiVisibiliTest_([p,{...s,settlement:{...s.settlement,cents:1001}}],'sara','2026-12-01','2026-12-31','all'),/Regolamento incoerente/);
+});
+test('personal summary uses same committed journal for reports and payment history, does not drop correction details',()=>{
+ const source=fs.readFileSync('backend/Prestazioni.gs','utf8'),start=source.indexOf('function riepilogoPersonaleTest('),end=source.indexOf('function dettaglioPagamentoPersonale_',start);
+ const plans=[{test:true}],read=()=>[],book={};let reads=0,revoked=false;
+ const rettifiche=[{id:'sample'}],regolamenti={entries:[{person:'sara',cents:1000}],paidCents:1000,recoveredCents:0};
+ const c=vm.createContext({identitaLinkPersonale_:()=>revoked?'Sonia':'Sara',periodoPersonale_:(from,to)=>({from,to}),archivioPonte_:()=>book,letturaRiepilogoPersonale_:()=>read,notifRegistroPrestazioniTest_:b=>{assert.equal(b,book);reads++;return plans;},
+ datiReportPrestazioniPonteTest_:(p,r,j)=>{assert.equal(p.person,'sara');assert.equal(r,read);assert.equal(j,plans);return {person:'sara',rows:[],totals:{paid:3000},rettifiche};},
+ storicoPagamentiPonteTest_:(p,r,j)=>{assert.equal(p.person,'sara');assert.equal(r,read);assert.equal(j,plans);return {person:'sara',entries:[],totalCents:3000,regolamenti};},dettaglioPagamentoPersonale_:x=>x});
+ vm.runInContext(source.slice(start,end),c);
+ const r=c.riepilogoPersonaleTest('test','2026-12-01','2026-12-31');assert.equal(r.rettifiche,rettifiche);assert.equal(r.regolamenti,regolamenti);assert.equal(r.paymentTotal,3000);assert.equal(reads,1);
+});
