@@ -8,8 +8,9 @@ test('personal summary shares validated reads only within one request',()=>{
  assert.equal(read('Prestazioni',['ID',null])[0][0],1);assert.equal(counts.rows,1);assert.equal(counts.headers,1);
  assert.throws(()=>read('Prestazioni',['Wrong']));assert.throws(()=>read('Missing',['ID']));
  vm.runInContext('letturaRiepilogoPersonale_(book)',c)('Prestazioni',['ID','Nome']);assert.equal(counts.rows,2);
- assert.match(staff,/datiReportPrestazioniPonteTest_\(\{person:person,[^\n]+,read\)/);
- assert.match(staff,/storicoPagamentiPonteTest_\(\{person:person,[^\n]+,read\)/);
+ assert.match(staff,/datiReportPrestazioniPonteTest_\(\{person:person,[^\n]+,read,plans\)/);
+ assert.match(staff,/storicoPagamentiPonteTest_\(\{person:person,[^\n]+,read,plans\)/);
+ assert.match(staff,/read=letturaRiepilogoPersonale_\(book\),plans=notifRegistroPrestazioniTest_\(book\)/);
 });
 test('budget launches independent reads and retains date and financial checks',()=>{
  assert.match(portal,/homeRead=mariannaFreshRead_\('homeMariannaTest'\),expenseRead=mariannaFreshRead_\('leggiDatiMariannaPonteTest','spese'/);
