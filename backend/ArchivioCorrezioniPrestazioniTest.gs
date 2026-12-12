@@ -1,0 +1,129 @@
+/**
+ * DEV — private archive adapter for shift corrections.
+ * Not routed to a portal. Never enable writes before all readers and writers
+ * share the central archive service, including approvals and settlements.
+ * The journal stores one immutable envelope per request; the shift, journal
+ * and Audit are committed by a single Sheets batchUpdate.
+ */
+function schemaFlussoPrestazioniTest_(){
+  return {
+    shifts:['ID prestazione','Data inserimento','Data servizio','ID persona','Persona','Ora inizio','Ora fine','Ore','Attività','Mezzo','Costo biglietti (€)','Forfait (€)','Compenso ore (€)','Totale (€)','Stato verifica','Segnalazione duplicato','Fonte registrazione','ID utente approvatore','Data approvazione','Note','ID saldo','Stato pagamento'],
+    people:['ID persona','Nome','Tipo attività','Tariffa oraria (€)','Attivo','Forfait accompagnamento (€)'],
+    details:['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione'],
+    audit:['Data e ora','Operazione','Identità verificata','Ruolo','ID oggetto','Dettaglio'],
+    journal:['ID richiesta','ID prestazione','ID persona','Data e ora ISO','Azione','Impronta richiesta','Evento JSON']
+  };
+}
+function leggiRegistroPrestazioniTest_(rows){
+  if(!Array.isArray(rows))throw Error('Registro non valido.');
+  const events=[],reports=new Map(),adjustments=new Map(),notifications=[],ids=new Set();
+  for(const row of rows){
+    if(!Array.isArray(row)||row.length!==7||typeof row[6]!=='string')throw Error('Registro non valido.');
+    const p=JSON.parse(row[6]),e=p&&p.event;
+    if(!e||p.duplicate!==false||e.requestId!==row[0]||e.shiftId!==row[1]||e.person!==row[2]||e.at!==row[3]||e.action!==row[4]||e.fingerprint!==row[5]||ids.has(e.requestId)||!Array.isArray(p.notifications))
+      throw Error('Registro incoerente.');
+    ids.add(e.requestId);events.push(e);
+    if(p.report){
+      const x=p.report,prior=reports.get(x.id);
+      if(x.shiftId!==e.shiftId||x.person!==e.person||!Number.isSafeInteger(x.revision)||x.revision!==(prior?prior.revision+1:1)||
+        (!prior&&(x.id!==e.requestId||x.status!=='IN_ATTESA'))||
+        (prior&&(!['IN_ATTESA','IN_ESAME'].includes(prior.status)||prior.person!==x.person||prior.shiftId!==x.shiftId)))
+        throw Error('Revisione segnalazione incoerente.');
+      reports.set(x.id,x);
+    }
+    if(p.adjustment){
+      const x=p.adjustment;if(x.id!==e.requestId||x.shiftId!==e.shiftId||x.person!==e.person||adjustments.has(x.id))throw Error('Rettifica incoerente.');
+      adjustments.set(x.id,x);
+    }
+    for(const n of p.notifications){
+      if(n.eventId!==e.requestId||n.shiftId!==e.shiftId||!['admin','marianna','staff'].includes(n.role)||
+         n.target!==(n.role==='staff'?e.person:'*'))throw Error('Destinatario incoerente.');
+      notifications.push(n);
+    }
+  }
+  return {events,reports:Array.from(reports.values()),adjustments:Array.from(adjustments.values()),notifications};
+}
+function revisioneArchivioPrestazioniTest_(row,events){
+  return correzioneDigestTest_([row,events.filter(e=>e.shiftId===String(row[0])).map(e=>[e.requestId,e.fingerprint])]);
+}
+function normalizzaRigaCorrezionePrestazioneTest_(row){
+  if(!Array.isArray(row)||row.length!==22)throw Error('Schema prestazione non valido.');
+  return row.map((v,i)=>{
+    if(v instanceof Date){
+      if(!Number.isFinite(v.getTime()))throw Error('Data non valida.');
+      if(i===2)return dataPonte_(v);
+      if(i===5||i===6)return Utilities.formatDate(v,'Europe/Rome','HH:mm');
+      return v.toISOString();
+    }
+    if(i===5||i===6){const m=/^(\d{1,2}):(\d{2})(?::00)?$/.exec(String(v||'').trim());if(m)return m[1].padStart(2,'0')+':'+m[2];}
+    return v;
+  });
+}
+function richiesteArchivioPrestazioniTest_(plan,location,journal,audit){
+  if(!plan||plan.duplicate!==false||!plan.event||!Array.isArray(plan.notifications))throw Error('Piano non valido.');
+  const e=plan.event,requests=[];
+  if(plan.shift){
+    const p=plan.shift;
+    if(!location||p.id!==e.shiftId||p.expectedRevision!==e.revision||!Array.isArray(p.after)||p.after.length!==22||
+       !Array.isArray(e.before)||e.before.length!==22||!Array.isArray(p.editable)||
+       new Set(p.editable).size!==p.editable.length||p.editable.some(i=>![2,5,6,7,8,9,10,11,12,13,14,17,18,19].includes(i))||
+       p.after.some((v,i)=>!p.editable.includes(i)&&JSON.stringify(v)!==JSON.stringify(e.before[i])))
+      throw Error('Ambito scrittura non valido.');
+    for(const i of p.editable){
+      if(JSON.stringify(p.after[i])===JSON.stringify(e.before[i]))continue;
+      requests.push({updateCells:{start:{sheetId:location.sh.getSheetId(),rowIndex:location.index,columnIndex:i},
+        rows:[{values:[correzioneCellTest_(p.after[i])]}],fields:'userEnteredValue'}});
+    }
+    if(!requests.length)throw Error('Nessuna variazione.');
+  }
+  const envelope=JSON.stringify(plan);
+  if(envelope.length>45000)throw Error('Evento troppo grande.');
+  requests.push(correzioneAppendTest_(journal,[[e.requestId,e.shiftId,e.person,e.at,e.action,e.fingerprint,envelope]]));
+  requests.push(correzioneAppendTest_(audit,[[e.at,'FLUSSO_PRESTAZIONI_TEST',e.actor,e.role,e.shiftId,e.action+' · '+(e.operation||'')+' · '+e.requestId]]));
+  return requests;
+}
+function contestoArchivioPrestazioniTest_(identity){
+  const props=PropertiesService.getScriptProperties();
+  if(!adminEmailConsentitaMulti_(props,identity)||props.getProperty('ENVIRONMENT')!=='DEV')
+    throw Error('Accesso non autorizzato.');
+  const book=archivioPonte_();
+  if(!props.getProperty('SHIFT_CORRECTIONS_DEV_ARCHIVE_ID')||book.getId()!==props.getProperty('SHIFT_CORRECTIONS_DEV_ARCHIVE_ID')||
+     !/archivio test prestazioni/i.test(book.getName()))throw Error('Archivio DEV non autorizzato.');
+  return book;
+}
+function snapshotArchivioPrestazioniTest_(book,id){
+  const schema=schemaFlussoPrestazioniTest_();
+  const sheet=(n,h)=>correzioniSheetTest_(book,n,h);
+  const rows=(sh,w)=>{const n=sh.getLastRow();if(n>30001)throw Error('Archivio troppo grande.');return n>1?sh.getRange(2,1,n-1,w).getValues():[];};
+  const sh=sheet('Prestazioni',schema.shifts),all=rows(sh,22);
+  const journal=sheet('Registro correzioni prestazioni',schema.journal);
+  const audit=sheet('Audit',schema.audit);
+  const reg=leggiRegistroPrestazioniTest_(rows(journal,7));
+  const hits=[];all.forEach((v,i)=>{if(String(v[0])===id)hits.push(i);});
+  if(hits.length!==1)throw Error('Prestazione assente o duplicata.');
+  const i=hits[0],raw=all[i],row=normalizzaRigaCorrezionePrestazioneTest_(raw);
+  if(sh.getRange(i+2,1,1,22).getFormulas()[0].some(Boolean))throw Error('Prestazione con formule.');
+  const details=rows(sheet('Dettaglio saldi',schema.details),4).filter(d=>String(d[1])===id);
+  const people=rows(sheet('Persone',schema.people),6).filter(p=>String(p[0]).trim().toLowerCase()===String(row[3]).trim().toLowerCase());
+  if(people.length!==1)throw Error('Configurazione persona non univoca.');
+  const context={otherRows:all.filter(r=>String(r[0]).trim()).map(normalizzaRigaCorrezionePrestazioneTest_),
+    hasPaymentDetail:details.length>0,rateCents:denaroPonte_(people[0][3]),forfaitCents:denaroPonte_(people[0][5])};
+  // Historical tariffs and settlement totals must be reconciled by a separate
+  // reviewed adapter. A paid shift may be read, never financially changed here.
+  return {snapshot:{row,revision:revisioneArchivioPrestazioniTest_(raw,reg.events),events:reg.events,reports:reg.reports,calculationContext:context},
+    location:{sh,index:i+1},journal,audit};
+}
+/** Read-only admin preview: all authoritative inputs are loaded on the server. */
+function anteprimaArchivioPrestazioniTest_(identity,cmd){
+  const book=contestoArchivioPrestazioniTest_(identity);
+  if(!cmd||cmd.action!=='CORREGGI'||cmd.operation==='RETTIFICA')throw Error('Operazione non disponibile.');
+  const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+  try{
+    const state=snapshotArchivioPrestazioniTest_(book,cmd.shiftId);
+    return pianoFlussoPrestazioniTest_(state.snapshot,cmd,{role:'amministratore',id:identity},new Date().toISOString());
+  }finally{lock.releaseLock();}
+}
+/** Intentionally unavailable until readers, central writers and migration pass integration tests. */
+function salvaArchivioPrestazioniTest_(){
+  throw Error('Scritture correzioni prestazioni non abilitate: collaudo integrazione necessario.');
+}
