@@ -168,11 +168,12 @@ function registraPersonaleInterno_(token,p) {
       }
       const count = sheet.getLastRow();
       const existing = count > 1
-        ? sheet.getRange(2, 1, count - 1, 7).getValues()
+        ? sheet.getRange(2, 1, count - 1, 15).getValues()
         : [];
 
       // Schema attuale: C=data servizio, E=persona, F/G=orari.
       for (const row of existing) {
+        if(String(row[14]||'').trim()==='Annullato')continue;
         const oldDate = dateValue_(row[2]);
         const oldPerson = String(row[4] || '').trim();
         const oldStart = timeValue_(row[5]);
@@ -454,6 +455,10 @@ function datiReportPrestazioniPonteTest_(p,sharedRead){
     const state=String(r[14]||'In attesa').trim();
     const payment=String(r[21]||'').trim(),payId=String(r[20]||'').trim();
     const ds=detailById[id]||[];
+    if(state==='Annullato'){
+      if(payId||ds.length||!['','Non saldato'].includes(payment))throw Error('Prestazione annullata con saldo da riconciliare.');
+      return; // Rimane nel registro storico, non nei report operativi.
+    }
     const isPaid=payment==='Saldato'&&payId&&confirmed.has(payId)&&
       ds.length===1&&String(ds[0][0]).trim()===payId&&money(ds[0][2],false)!==null;
     const anomalous=!isPaid&&(!!payId||ds.length>0||!!payment&&payment!=='Non saldato');
@@ -683,7 +688,7 @@ function monteOreReportHtml_(report){
    '<p>Ore eccedenti nelle settimane iniziate: '+h(t.extra)+' | Differenza rispetto al monte ore delle settimane iniziate: '+signed(t.net)+'</p>'+
    '<p>Accompagnamenti registrati, fuori monte ore: '+h(t.accomp+t.pendingAccomp)+' (di cui non ancora approvati: '+h(t.pendingAccomp)+')</p></div>'+
    '<table><thead><tr><th>Settimana (intervallo selezionato)</th><th>Stato</th><th>Previste</th><th>Lavorate registrate</th><th>Di cui approvate</th><th>Di cui non ancora approvate</th><th>Mancanti (concluse)</th><th>Da effettuare / programmate</th><th>Eccedenti</th></tr></thead><tbody>'+x.weeks.map(w=>'<tr>'+[date(w.from)+' – '+date(w.to),state[w.phase],h(w.expected),h(w.actual),h(w.approved),h(w.pending),w.phase==='closed'?h(w.missing):'—',w.phase==='future'?h(w.futureExpected):w.phase==='current'?h(w.currentRemaining):'—',w.phase==='future'?'—':h(w.extra)].map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')+'</tbody></table>'+
-   '<p class="note">Situazione al '+date(x.today)+'. Una settimana da lunedì a domenica è conclusa solo dal lunedì successivo. Le ore future non sono mancanze; le ore ancora da effettuare nella settimana in corso non sono deficit definitivi. Obiettivi proporzionati ai giorni selezionati; minuti arrotondati cumulativamente. Le ore non ancora approvate sono incluse a titolo informativo; prestazioni rifiutate e accompagnamenti esclusi. Nessun blocco, riporto o effetto sui compensi. Il monte ore è indipendente dal filtro delle prestazioni nel report.'+(t.unknownDays?' Giorni senza configurazione: '+t.unknownDays+'.':'')+(t.invalid?' Prestazioni da verificare: '+t.invalid+'.':'')+'</p></div>';
+   '<p class="note">Situazione al '+date(x.today)+'. Una settimana da lunedì a domenica è conclusa solo dal lunedì successivo. Le ore future non sono mancanze; le ore ancora da effettuare nella settimana in corso non sono deficit definitivi. Obiettivi proporzionati ai giorni selezionati; minuti arrotondati cumulativamente. Le ore non ancora approvate sono incluse a titolo informativo; prestazioni rifiutate, annullate e accompagnamenti esclusi. Nessun blocco, riporto o effetto sui compensi. Il monte ore è indipendente dal filtro delle prestazioni nel report.'+(t.unknownDays?' Giorni senza configurazione: '+t.unknownDays+'.':'')+(t.invalid?' Prestazioni da verificare: '+t.invalid+'.':'')+'</p></div>';
  }catch(e){return '<h2>Monte ore</h2><p>Riepilogo monte ore non disponibile.</p>';}
 }
 
