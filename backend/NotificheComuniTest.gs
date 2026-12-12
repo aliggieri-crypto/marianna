@@ -298,11 +298,11 @@ function indiceRettificheEffettiveTest_(plans){
       !Number.isSafeInteger(a.deltaCents)||!a.calculation||!Number.isSafeInteger(a.calculation.totalCents)||
       JSON.stringify(a.previousIds||[])!==JSON.stringify(previous?previous.ids:[])||
       previous&&(previous.pending&&!settled.has(previous.id)||JSON.stringify(e.before)!==JSON.stringify(previous.original)||JSON.stringify(e.effectiveBefore)!==JSON.stringify(previous.row)))throw Error('Catena rettifiche incoerente.');
-   index.set(a.shiftId,{id:a.id,ids:(previous?previous.ids:[]).concat(a.id),row,original:e.before,person:a.person,paymentId:a.paymentId,pending:a.deltaCents!==0,calculation:a.calculation,cumulativeDelta:(previous?previous.cumulativeDelta:0)+a.deltaCents});
+   index.set(a.shiftId,{id:a.id,ids:(previous?previous.ids:[]).concat(a.id),row,original:e.before,person:a.person,paymentId:a.paymentId,pending:a.deltaCents!==0,lastDelta:a.deltaCents,calculation:a.calculation,cumulativeDelta:(previous?previous.cumulativeDelta:0)+a.deltaCents});
   }
   if(p.settlement){
    const x=p.settlement,a=index.get(e.shiftId);
-   if(e.action!=='REGOLA'||!a||a.id!==x.adjustmentId||!a.pending||settled.has(x.adjustmentId)||x.person!==a.person||x.paymentId!==a.paymentId)throw Error('Regolamento incoerente.');
+   if(e.action!=='REGOLA'||e.role!=='amministratore'||!a||a.id!==x.adjustmentId||!a.pending||settled.has(x.adjustmentId)||x.id!==e.requestId||x.shiftId!==e.shiftId||x.person!==a.person||x.paymentId!==a.paymentId||x.cents!==Math.abs(a.lastDelta)||x.direction!==(a.lastDelta>0?'Uscita':'Entrata')||!['Poste','Postepay','Contanti'].includes(x.account))throw Error('Regolamento incoerente.');
    settled.add(x.adjustmentId);a.pending=false;
   }
  }
