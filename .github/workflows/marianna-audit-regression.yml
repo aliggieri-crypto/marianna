@@ -2,7 +2,7 @@ name: Marianna DEV - audit regression tests
 on:
   push:
     branches: [dev-ottimizzazione]
-    paths: ['.github/workflows/marianna-audit-regression.yml','tests/audit-identita.test.cjs','backend/PonteArchivioPrivatoTest.gs']
+    paths: ['.github/workflows/marianna-audit-regression.yml','tests/audit-identita.test.cjs','tests/audit-registro.test.cjs','backend/PonteArchivioPrivatoTest.gs']
 permissions:
   contents: read
 jobs:
