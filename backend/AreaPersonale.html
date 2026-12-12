@@ -437,6 +437,7 @@ $('staffReportDialog').addEventListener('close',()=>{staffReportClear_();if(staf
 
 function renderRows(){
  const target=$('rows');target.replaceChildren();if(!summary)return;
+ for(const a of summary.rettifiche||[]){const c=elem('article','','entry');c.append(elem('h3','Prestazione rettificata'),elem('p','Originale: '+dateIt(a.originalDate)+' · '+a.originalStart+'–'+a.originalEnd+' · '+a.originalActivity),elem('p','Corretta: '+dateIt(a.date)+' · '+a.start+'–'+a.end+' · '+a.activity),elem('p','Compenso storico: '+euro(a.historicalCents)+' · Corretto: '+euro(a.correctedCents)),elem('p','Differenza regolata: '+euro(a.settledDeltaCents)+' · Pendente: '+euro(a.pendingDeltaCents),'muted'));target.append(c);}
  const f=$('filter').value;
  const rows=summary.rows.filter(r=>f==='all'||f==='paid'&&r.paid||f==='pending'&&['In attesa','Da verificare'].includes(r.state)||f==='approved'&&r.state==='Approvato'||f==='due'&&r.state==='Approvato'&&r.payment==='Non saldato'||f==='rejected'&&r.state==='Rifiutato').slice().reverse();
  if(!rows.length){target.append(elem('p','Nessuna prestazione in questa selezione.','muted'));return;}
