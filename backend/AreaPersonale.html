@@ -393,18 +393,18 @@ function renderSummary(r){
  $('anomalies').textContent=r.totals.unquantified?'Prestazioni approvate con importo o pagamento da verificare: '+r.totals.unquantified:'';
  renderPayments();renderRows();$('summaryData').hidden=false;
 }
-function invalidate(){summaryRead=null;staffPdfReset();sequence++;summary=null;$('pdfStatus').textContent='';$('summaryData').hidden=true;$('refresh').disabled=false;$('summaryStatus').textContent='Premi Aggiorna riepilogo.';}
+function invalidate(){summaryRead=null;staffPdfReset();sequence++;summary=null;$('pdf').disabled=pdfBusy;$('pdfStatus').textContent='';$('summaryData').hidden=true;$('refresh').disabled=false;$('summaryStatus').textContent='Premi Aggiorna riepilogo.';}
 function refresh(){
- if(!token)return;const from=$('from').value,to=$('to').value;invalidate();const seq=sequence;
+ if(!token)return;const from=$('from').value,to=$('to').value;const keep=!!(summary&&summary.from===from&&summary.to===to);if(keep){staffPdfReset();sequence++;summaryRead=null;$('pdf').disabled=true;}else invalidate();const seq=sequence;
  if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){$('summaryStatus').textContent='Seleziona un periodo valido, di massimo un anno.';return;}
  summaryRead={token,person,from,to,pending:true,at:0};$('refresh').disabled=true;$('summaryStatus').textContent='Caricamento…';
- portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==sequence)return;summaryRead=null;$('refresh').disabled=false;
+ portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==sequence)return;summaryRead=null;$('refresh').disabled=false;$('pdf').disabled=pdfBusy;
  if(!r||r.test!==true||r.person!==person.toLowerCase()||r.from!==from||r.to!==to||!Array.isArray(r.rows)||!Array.isArray(r.payments)||!r.totals){$('summaryStatus').textContent='Risposta non valida.';return;}
  renderSummary(r);summaryRead={token,person,from,to,pending:false,at:Date.now()};$('summaryStatus').textContent='Riepilogo aggiornato.';
- }).withFailureHandler(e=>{if(seq!==sequence)return;summaryRead=null;$('refresh').disabled=false;if(!secureFailure(e))$('summaryStatus').textContent='Riepilogo non disponibile. Riprova.';}).riepilogoPersonaleTest(token,from,to);
+ }).withFailureHandler(e=>{if(seq!==sequence)return;summaryRead=null;$('refresh').disabled=false;$('pdf').disabled=keep||pdfBusy;if(!secureFailure(e))$('summaryStatus').textContent=keep?'Dati precedenti: aggiornamento non riuscito. Riprova.':'Riepilogo non disponibile. Riprova.';}).riepilogoPersonaleTest(token,from,to);
 }
 $('pdf').addEventListener('click',()=>{
- if(!token||!summary||pdfBusy)return;staffPdfReset();const from=summary.from,to=summary.to,seq=sequence;
+ if(!token||!summary||pdfBusy||!summaryRead||summaryRead.pending)return;staffPdfReset();const from=summary.from,to=summary.to,seq=sequence;
  pdfBusy=true;$('pdf').disabled=true;$('pdfStatus').textContent='Preparazione del PDF…';
  const release=()=>{pdfBusy=false;$('pdf').disabled=false;};
  portalLoadingRunner_().withSuccessHandler(r=>{release();if(seq!==sequence)return;try{
@@ -458,15 +458,16 @@ function monteRender(data){
  card.append(history,monteNode('p','Settimane da lunedì a domenica. Obiettivi proporzionati ai giorni selezionati, anche per periodi parziali. Prestazioni registrate fino al '+monteDate(p.today)+'. Le ore non ancora approvate sono già comprese nel monte ore a titolo informativo. Le prestazioni rifiutate e gli accompagnamenti sono esclusi. Le settimane si considerano concluse dal lunedì successivo. Le ore programmate nelle settimane future e quelle ancora da effettuare nella settimana in corso non sono mancanze definitive. Le ore mancanti ed eccedenti non si riportano.','monte-note'));output.append(card);
  });
 }
-function monteInvalidate(){monteRead=null;monteEl('montePanel').dataset.seq=String(Number(monteEl('montePanel').dataset.seq||0)+1);monteEl('monteRefresh').disabled=false;monteEl('monteResult').replaceChildren();monteEl('monteStatus').textContent='Premi Aggiorna monte ore.';}
+function monteInvalidate(){monteRead=null;delete monteEl('montePanel').dataset.renderedFrom;delete monteEl('montePanel').dataset.renderedTo;monteEl('montePanel').dataset.seq=String(Number(monteEl('montePanel').dataset.seq||0)+1);monteEl('monteRefresh').disabled=false;monteEl('monteResult').replaceChildren();monteEl('monteStatus').textContent='Premi Aggiorna monte ore.';}
 function monteLoad(){
  if(!token)return;
  const panel=monteEl('montePanel');
  if(!monteEl('monteFrom').value||!monteEl('monteTo').value)montePresetApply();
- monteInvalidate();const seq=panel.dataset.seq,from=monteEl('monteFrom').value,to=monteEl('monteTo').value;
+ const from=monteEl('monteFrom').value,to=monteEl('monteTo').value,keep=panel.dataset.renderedFrom===from&&panel.dataset.renderedTo===to&&monteEl('monteResult').childNodes.length>0;
+ if(keep){monteRead=null;panel.dataset.seq=String(Number(panel.dataset.seq||0)+1);}else monteInvalidate();const seq=panel.dataset.seq;
  if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366){monteEl('monteStatus').textContent='Seleziona un intervallo valido, al massimo 367 giorni.';return;}
  monteRead={token,person,from,to,pending:true,at:0};const status=monteEl('monteStatus');monteEl('monteRefresh').disabled=true;status.textContent='Caricamento…';
- const service=portalLoadingRunner_().withSuccessHandler(r=>{if(panel.dataset.seq!==seq)return;monteRead=null;monteEl('monteRefresh').disabled=false;try{if(r.from!==from||r.to!==to)throw Error('Periodo errato');monteRender(r);monteRead={token,person,from,to,pending:false,at:Date.now()};status.textContent='Monte ore aggiornato.';}catch(e){monteEl('monteResult').replaceChildren();status.textContent='Monte ore non disponibile.';}}).withFailureHandler(e=>{if(panel.dataset.seq!==seq)return;monteRead=null;monteEl('monteRefresh').disabled=false;status.textContent='Monte ore non disponibile. Riprova.';secureFailure(e);});
+ const service=portalLoadingRunner_().withSuccessHandler(r=>{if(panel.dataset.seq!==seq)return;monteRead=null;monteEl('monteRefresh').disabled=false;try{if(r.from!==from||r.to!==to)throw Error('Periodo errato');monteRender(r);panel.dataset.renderedFrom=from;panel.dataset.renderedTo=to;monteRead={token,person,from,to,pending:false,at:Date.now()};status.textContent='Monte ore aggiornato.';}catch(e){monteEl('monteResult').replaceChildren();status.textContent='Monte ore non disponibile.';}}).withFailureHandler(e=>{if(panel.dataset.seq!==seq)return;monteRead=null;monteEl('monteRefresh').disabled=false;status.textContent=keep?'Dati precedenti: aggiornamento non riuscito. Riprova.':'Monte ore non disponibile. Riprova.';secureFailure(e);});
  service.monteOrePersonaleTest(token,from,to);
 }
 function monteInit(){
