@@ -1598,7 +1598,7 @@ function pressSave(e){
  if(!p.date||!p.time||p.date>pressNow().date)throw Error('Seleziona data e ora valide.');const key=JSON.stringify(p);if(!pressRequest||pressRequest.key!==key)pressRequest={key,id:pressUuid()};p.requestId=pressRequest.id;
  }catch(e){pressEl('pressSaveStatus').textContent=e.message;return;}
  pressReadReady=false;pressReadPending=false;pressSeq++;pressBusy=true;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=true);pressEl('pressSaveStatus').classList.remove('simple-success-note');pressEl('pressSaveStatus').textContent='Salvataggio…';
- const finish=()=>{pressBusy=false;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=false);};
+ const finish=()=>{pressBusy=false;pressEl('pressRefresh').disabled=false;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=false);};
  const service=mariannaWriteRunner_().withSuccessHandler(r=>{finish();if(!r||r.test!==true||!r.item||r.item.revision!==p.revision+1){pressEl('pressSaveStatus').textContent='Esito non confermato. Aggiorna lo storico prima di riprovare.';return;}pressResetForm();pressEl('pressSaveStatus').textContent=p.id?'Hai salvato la correzione.':'Hai salvato la pressione!';pressEl('pressSaveStatus').classList.add('simple-success-note');pressLoad();}).withFailureHandler(()=>{finish();pressEl('pressSaveStatus').textContent='Registrazione non confermata. Puoi riprovare senza cambiare i campi; per una correzione verifica prima lo storico.';});
  service.pressioneSalvaMariannaTest(p);
 }
