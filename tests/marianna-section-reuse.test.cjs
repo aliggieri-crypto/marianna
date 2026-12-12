@@ -33,5 +33,14 @@ test('review stays fresh and manual reload bypasses reuse; only complete budget 
  assert.match(html,/\$\('#simpleReload'\)\.addEventListener\('click',simpleLoad\)/);
  assert.match(html,/\$\('#simpleBudgetReload'\)\.addEventListener\('click',\(\)=>refresh\(\)\)/);
  assert.match(html,/d.totalCents===expected&&snapshot.complete&&snapshot.available/);
- assert.match(html,/else\{simpleRenderReview\(r\);simpleLoadHours\(seq,r\);simpleLoadPayments\(seq,r\)/);
+ assert.match(html,/else\{simpleRenderReview\(r\);reviewRendered=true;[^\n]*simpleLoadHours\(seq,r\);simpleLoadPayments\(seq,r\)/);
+});
+
+test('previous rendered views and form selections survive navigation',()=>{
+ assert.match(html,/if\(!homeRendered\)simpleResetHome/);
+ assert.match(html,/if\(!reviewRendered\)\{/);
+ assert.match(html,/if\(!budgetRendered\)\$\('#budgetResult'\)/);
+ assert.match(html,/if\(!moveOpened&&!moveRequest\)/);
+ assert.match(html,/if\(!expenseCategoriesAt\)select.replaceChildren/);
+ assert.match(html,/out.inert=true/);
 });
