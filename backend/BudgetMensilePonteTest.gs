@@ -114,7 +114,8 @@ function budgetMensileMotoreTest_(input) {
   const payments=read('Pagamenti',
     ['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al',
      'Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento']);
-  const reimbursements=budgetMisuraTest_('movimenti_esterni',()=>leggiMovimentiEsterniTest_(book)).filter(r=>r.reimbursement);
+  const external=budgetMisuraTest_('movimenti_esterni',()=>leggiMovimentiEsterniTest_(book,true));
+  const reimbursements=external.filter(r=>r.reimbursement),adjustments=external.filter(r=>r.rettifica);
   return budgetMisuraTest_('calcolo',()=>{
 
   const today=Utilities.formatDate(new Date(),'Europe/Rome','yyyy-MM-dd');
@@ -129,7 +130,7 @@ function budgetMensileMotoreTest_(input) {
       .toISOString().slice(0,10);
     // Mese corrente: non includere spese future. Mese futuro: nessun budget.
     const cutoff=end<today?end:today;
-    let pensionCents=0,expenseCents=0,paidCents=0;
+    let pensionCents=0,expenseCents=0,paidCents=0,adjustmentPaidCents=0,adjustmentRecoveredCents=0;
     let pensionEntries=0;
     const plannedByName=Object.create(null);
     segments.forEach(function(s){
@@ -165,6 +166,7 @@ function budgetMensileMotoreTest_(input) {
         if(date>=start&&date<=cutoff)expenseCents+=denaroPonte_(r[5]);
       });
       reimbursements.forEach(r=>{if(r.date>=start&&r.date<=cutoff)expenseCents+=r.cents;});
+      adjustments.forEach(r=>{if(r.date>=start&&r.date<=cutoff){if(r.direction==='Uscita'){paidCents+=r.cents;adjustmentPaidCents+=r.cents;}else adjustmentRecoveredCents+=r.cents;}});
       payments.forEach(function(r){
         const date=dataPonte_(r[1]);
         if(date>=start&&date<=cutoff&&String(r[9]||'').trim()==='CONFERMATO_TEST')
@@ -185,6 +187,7 @@ function budgetMensileMotoreTest_(input) {
       pensionEntries:pensionEntries,pensionIncomeToReview:incomeMismatch,
       pensionNeedsConfirmation:plannedCents>0&&!verified,
       expenseCents:expenseCents,paidCents:paidCents,
+      ...(adjustmentPaidCents||adjustmentRecoveredCents?{adjustmentPaidCents,adjustmentRecoveredCents}:{}),
       outgoingCents:outCents,
       // Il disavanzo rispetto alla pensione NON dimostra un prelievo da Poste.
       deficitCents:verified?Math.max(0,outCents-pensionCents):null,
