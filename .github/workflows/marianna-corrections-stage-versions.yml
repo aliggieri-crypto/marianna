@@ -1,0 +1,294 @@
+name: Marianna DEV - stage coordinated TEST versions
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-corrections-stage-versions.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - portal: central
+            secret: GOOGLE_SCRIPT_ID_TEST_PONTE
+            title: marianna - ponte archivio test
+            html: none
+            server: PonteArchivioPrivatoTest.gs
+            fingerprint: 76605ad0ba895b5738bf6fcb0c06c8400015d3ffc2060e94310e4899ed538d93
+          - portal: admin
+            secret: GOOGLE_SCRIPT_ID_TEST
+            title: marianna - approvazioni test
+            html: Admin
+            server: AdminTest.gs
+            fingerprint: dc999d434ed622523171af8b787d8eec3f45179d1fbaf5bb1cf08c7caf8faf19
+          - portal: personal
+            secret: GOOGLE_SCRIPT_ID_TEST_PORTALE
+            title: marianna - portale autenticato test
+            html: PonteMarianna
+            server: PonteIdentitaMariannaTest.gs
+            fingerprint: 3579d4702be89056975c4aae532e92f8c5f4791477ad4f6285ea964acf51a04e
+          - portal: assistants
+            secret: GOOGLE_SCRIPT_ID_TEST_ASSISTENTI
+            title: marianna - gestione prestazioni test
+            html: AreaPersonale
+            server: Prestazioni.gs
+            fingerprint: e34d754cd34c471e53dc2afcac3fcddf706466bd3cac8489334bbae5d6123620
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 0761bcd209d434c0f29e6f32d10442c955c38eb6
+          fetch-depth: 0
+          persist-credentials: false
+      - run: node --test tests/*.test.cjs
+      - name: Verify all reviewed hashes and stage unpublished version
+        env:
+          GOOGLE_SCRIPT_ID_TEST: ${{ secrets[matrix.secret] }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          GOOGLE_DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          EXPECTED_TITLE: ${{ matrix.title }}
+          EXPECTED_HTML: ${{ matrix.html }}
+          EXPECTED_SERVER: ${{ matrix.server }}
+          EXPECTED_FINGERPRINT: ${{ matrix.fingerprint }}
+          PORTAL: ${{ matrix.portal }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, time, urllib.request, urllib.parse, urllib.error
+          try:
+              keys = ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN')
+              if not all(os.environ.get(k) for k in keys):
+                  print('Required credential missing.')
+                  raise SystemExit(1)
+              data = urllib.parse.urlencode({
+                  'client_id': os.environ[keys[0]],
+                  'client_secret': os.environ[keys[1]],
+                  'refresh_token': os.environ[keys[2]],
+                  'grant_type': 'refresh_token',
+              }).encode()
+              req = urllib.request.Request('https://oauth2.googleapis.com/token', data=data)
+              with urllib.request.urlopen(req, timeout=20) as res:
+                  result = json.load(res)
+              if not result.get('access_token'):
+                  raise ValueError()
+              if 'https://www.googleapis.com/auth/script.projects' not in set(result.get('scope', '').split()) or not set(result.get('scope', '').split()).issubset({'https://www.googleapis.com/auth/script.projects', 'https://www.googleapis.com/auth/script.projects.readonly'}):
+                  print('Unexpected OAuth scope; test stopped.')
+                  raise SystemExit(1)
+              print('OAuth authentication OK; write scope confirmed; no write performed.')
+              script_id = os.environ.get('GOOGLE_SCRIPT_ID_TEST', '').strip()
+              if not script_id:
+                  print('Test project ID missing.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe=''),
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project = json.load(res)
+              if project.get('scriptId') != script_id or project.get('title', '').strip().casefold().replace('–', '-').replace('—', '-') != os.environ['EXPECTED_TITLE']:
+                  print('Test project identity mismatch; stopped.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/content',
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project_content = json.load(res)
+              files = project_content.get('files', [])
+              if not files or not any((f.get('type') == 'HTML' and f.get('name') == os.environ['EXPECTED_HTML']) or (os.environ['PORTAL']=='central' and f.get('type')=='SERVER_JS' and 'function doPost(' in f.get('source','')) for f in files):
+                  print('Expected test content missing.')
+                  raise SystemExit(1)
+              print('TEST project identity and source read confirmed; no source logged.')
+              data = urllib.parse.urlencode({
+                  'client_id': os.environ[keys[0]],
+                  'client_secret': os.environ[keys[1]],
+                  'refresh_token': os.environ['GOOGLE_DEPLOY_TOKEN'],
+                  'grant_type': 'refresh_token',
+              }).encode()
+              with urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token', data=data), timeout=20) as res:
+                  deploy = json.load(res)
+              scopes = set(deploy.get('scope', '').split())
+              if 'https://www.googleapis.com/auth/script.deployments' not in scopes or not scopes.issubset({'https://www.googleapis.com/auth/script.deployments', 'https://www.googleapis.com/auth/script.deployments.readonly'}):
+                  print('Unexpected deployment scope; stopped.')
+                  raise SystemExit(1)
+              base = 'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/deployments'
+              count = 0
+              candidates = []
+              page = None
+              for _ in range(100):
+                  url = base if not page else base + '?' + urllib.parse.urlencode({'pageToken': page})
+                  req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + deploy['access_token']})
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      listing = json.load(res)
+                  for item in listing.get('deployments', []):
+                      if item.get('deploymentConfig', {}).get('scriptId') != script_id:
+                          raise ValueError('Deployment project mismatch')
+                      count += 1
+                      cfg = item.get('deploymentConfig', {})
+                      ver = cfg.get('versionNumber')
+                      web = any(e.get('entryPointType') == 'WEB_APP' for e in item.get('entryPoints', []))
+                      if type(ver) is int and ver > 0 and web:
+                          candidates.append(item)
+                      print('Deployment classification: versioned=', type(ver) is int and ver > 0, 'web app=', web, 'version=', ver if type(ver) is int else 'HEAD')
+                  page = listing.get('nextPageToken')
+                  if not page:
+                      break
+              else:
+                  raise ValueError('Pagination limit')
+              print('Deployment permission confirmed; TEST deployments found:', count)
+              if len(candidates) != 1:
+                  print('Ambiguous versioned web app target; stopped.')
+                  raise SystemExit(1)
+              ver = candidates[0]['deploymentConfig']['versionNumber']
+              import hashlib
+              fingerprint = hashlib.sha256(candidates[0]['deploymentId'].encode()).hexdigest()
+              # Print a one-way fingerprint, never the ID or URL.
+              print('Unique TEST web app fingerprint:', fingerprint)
+              def content(version=None):
+                  url = base.removesuffix('/deployments') + '/content'
+                  if version is not None:
+                      url += '?' + urllib.parse.urlencode({'versionNumber': version})
+                  req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + result['access_token']})
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      doc = json.load(res)
+                  if doc.get('scriptId') != script_id:
+                      raise ValueError('Project mismatch')
+                  return sorted((f['name'], f['type'], f['source']) for f in doc['files'])
+              if fingerprint!=os.environ['EXPECTED_FINGERPRINT']:
+                  raise ValueError('Unexpected deployment identity')
+              import pathlib, re
+              deployed=content(ver)
+              current=content()
+              norm=lambda s:s.rstrip('\n')
+              expected_hashes=json.loads("{\"personal\":{\"Codice|SERVER_JS\":\"e66b1de9a0de1e2fb6054916ad57e367d8d68e469e787e121cbb392b55d5ecad\",\"PonteMarianna|HTML\":\"35c2ae2ad0cdb4cfc56170b4a4c6619287a914010d6e80c8184bf3364ece8ffc\",\"appsscript|JSON\":\"43caee59b51a708479f01d188d5bf5db55328f8041c4872cc29cc4968db3e01e\"},\"admin\":{\"Admin|HTML\":\"c5cf1a3f4a57945d5deb0c7da4662ad61c13526d16d4354f1a086ff9681fdfb6\",\"AnteprimaAssistentiTest|HTML\":\"0bb58d30f1de6de4d750433b8f971e41d03a5afe851df89979a3f05f08861015\",\"AnteprimaMariannaTest|HTML\":\"fbbf50da5b35d0be6335d6b601d83cf064ea3a0bf8b61be80854ffdba34ee541\",\"AnteprimaPortaliTest|SERVER_JS\":\"6606de403ed3b49e1d75797eb9b621a7c8e43a5f280482bdf4dfd0d363c557a2\",\"Codice|SERVER_JS\":\"d50256f22537e62e35292fae4be9243f7ef38fe8be263563bdccdd6123a5bac4\",\"EconomiaTest|SERVER_JS\":\"1350367851b7a8f45297fa3725293e8cf012145334474a3f14c99b5e28fe27b7\",\"LiquiditaTest|SERVER_JS\":\"57208f147c7a9a9b17ff3576e7feb6d7c3795bf7c1c858d8d1b25317225c5fb5\",\"PagamentiTest|SERVER_JS\":\"3c9410f2c5daf70170fbb0dcbd9fdb0543f2e91510e47477a4db8dc8f167720d\",\"PensioniTest|SERVER_JS\":\"cab4315021bf92abefd16951a53f3a11704cccef88cd8dc7f668f8f633d1faf7\",\"PonteAdminClientTest|SERVER_JS\":\"931ac4d4538e2003b91a6843c35511f5026c0dfd46e71c87525d207af1c8c457\",\"QuadroEconomicoTest|SERVER_JS\":\"a41a496c8c3e2dc8ba7f62565a114d90b3a5b8792f9e014588d3f012774ad26b\",\"RiconciliazioneTest|SERVER_JS\":\"3421328b8efcfaac3b134be3aa5bc7bfdf9e2cd9fd86f04d6879d562e23f096f\",\"appsscript|JSON\":\"c33d792a04f353a57c3d44848463e0c778ab8a202dfbb3da3c627d62bf3a976b\"},\"assistants\":{\"AreaPersonale|HTML\":\"5377f45062b1a31f37a7a059dfcc2299941951f32311866f21902c74d7d57e71\",\"Codice|SERVER_JS\":\"8391c4a700a3c4dd53b6b55f5f2c972f9bdeba7cf1f90d3343e18dc1fe667cde\",\"NotificheComuniTest|SERVER_JS\":\"abe748ac542b6047b973752b1eed1eeb8583b728c9d4109870135fc08712d509\",\"appsscript|JSON\":\"7a4eb87b9e212850395e03b7c28afefbb58430e621564eabeedb137a88cd03cf\"},\"central\":{\"ArchivioAdminMultiTest|SERVER_JS\":\"f9e8dbc367ab8ae318cfba04c42c86aee0b320e1e112c16d1c42187bd60fa902\",\"ArchivioCorrezioniTest|SERVER_JS\":\"1a2539469891d09aa81fce38b4e58b399ad63d850a902fbf243b86b8024646c7\",\"BudgetMensilePonteTest|SERVER_JS\":\"2f4285c5d7e3f3af1ba767db228640068555a558d75e616f15c8f258c08eec21\",\"Codice|SERVER_JS\":\"6e594b6d23f539f8077ef1d32993c99339e4fa6b38d4efa8865c06592f25b860\",\"CorrezioniEconomicheTest|SERVER_JS\":\"24e0b8e75fa0de2256eccd5ea9ef9b6d26d4eda7f00cba83066f001ce89b5d0f\",\"NotificheComuniTest|SERVER_JS\":\"3d9ca6d9e23a56a7a91d6fe740337e09702ebc6f940a150d6a1501842d8bd96d\",\"NotifichePonteTest|SERVER_JS\":\"f30e12e8d8dd33a00b20beec71c41993060d12c3d87b6b1c27cc3b16262d4b26\",\"PagamentiCentraliPonteTest|SERVER_JS\":\"88882ecd1f158bf282288b3a20293e7618b0b88b9bacecb3bf98b2fdf611458c\",\"PressionePonteTest|SERVER_JS\":\"e06e5749cca1a0e4f3c9c1066f49c6715ca62e5221ca43895ccb7c761178e3f6\",\"RegistrazionePrestazioniPonteTest|SERVER_JS\":\"04a0479f7387544ce4eb051edc700ee0f5da27ac1590a74780fc0d3b6f0edfaf\",\"ReportPrestazioniPonteTest|SERVER_JS\":\"701f500a5b184efad2e65214cbdf2cf6d68bf17f2e9dc5b218ba25d8c1ee9063\",\"SpesePonteTest|SERVER_JS\":\"e3ba6e0ce60b7b4d2bb2ff4240744457c04aaff9ce6484f1dbb6f4e9c85c96c4\",\"appsscript|JSON\":\"4b0d14d3451ecd8180e10cbb24580b78f2c8b384b65cf42b9da5aec22be4fef7\"}}")
+              portal=os.environ['PORTAL']
+              if ver!={'central':52,'admin':75,'personal':68,'assistants':32}[portal]:raise ValueError('Active version changed')
+              actual_hashes={n+'|'+t:hashlib.sha256(norm(v).encode()).hexdigest() for n,t,v in deployed}
+              if actual_hashes!=expected_hashes[portal]:raise ValueError('Published source baseline changed')
+              old={(n,t):v for n,t,v in deployed}; editor={(n,t):v for n,t,v in current}
+              digest=lambda rows:hashlib.sha256(json.dumps(sorted((n,t,v) for (n,t),v in rows.items()),ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+              expected_editor={'central':'e220ce5887561f2ee3be22acccb88d3864a37310c1073f552777ceb4b2063694','assistants':'a297203571d90307f3cb786ed2805fb0d81912229942962df34cd7a75a1cf185','admin':'0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554','personal':'082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e'}
+              if digest(editor)!=expected_editor[portal]:raise ValueError('Editor changed since verified preparation')
+              helper=('PreparazioneCorrezioniTest','SERVER_JS')
+              if portal in ('central','assistants'):
+                  if helper not in editor:raise ValueError('Expected temporary helper missing')
+                  clean=dict(editor);del clean[helper]
+                  backup=53 if portal=='central' else 33
+                  if {(n,t):v for n,t,v in content(backup)}!=clean:raise ValueError('Original editor backup mismatch')
+                  print('Original native editor backup verified:',backup)
+              print('Exact active source baseline verified:',portal,ver)
+              # Each mapping is explicit. No replacement of unchanged files, manifest, links or settings.
+              replacements={
+                'central':{'Codice|SERVER_JS':'PonteArchivioPrivatoTest.gs','ArchivioAdminMultiTest|SERVER_JS':'ArchivioAdminMultiTest.gs','BudgetMensilePonteTest|SERVER_JS':'BudgetMensilePonteTest.gs','NotificheComuniTest|SERVER_JS':'NotificheComuniTest.gs','RegistrazionePrestazioniPonteTest|SERVER_JS':'RegistrazionePrestazioniPonteTest.gs','ReportPrestazioniPonteTest|SERVER_JS':'ReportPrestazioniPonteTest.gs'},
+                'admin':{'Admin|HTML':'Admin.html','PonteAdminClientTest|SERVER_JS':'PonteAdminClientTest.gs'},
+                'personal':{'PonteMarianna|HTML':'PonteMarianna.html'},
+                'assistants':{'AreaPersonale|HTML':'AreaPersonale.html','Codice|SERVER_JS':'Prestazioni.gs','NotificheComuniTest|SERVER_JS':'NotificheAssistentiTest.gs'}
+              }
+              additions={'central':['CorrezioniPrestazioniTest.gs','FlussoCorrezioniPrestazioniTest.gs','ArchivioCorrezioniPrestazioniTest.gs','RettificheSaldateTest.gs']}
+              candidate=dict(old)
+              for k,p in replacements[portal].items():
+                  key=tuple(k.split('|'))
+                  if key not in old:raise ValueError('Target file absent')
+                  candidate[key]=pathlib.Path('backend',p).read_text()
+              for p in additions.get(portal,[]):
+                  key=(p.removesuffix('.gs'),'SERVER_JS')
+                  if key in old:raise ValueError('New file already present')
+                  candidate[key]=pathlib.Path('backend',p).read_text()
+              if candidate[('appsscript','JSON')]!=old[('appsscript','JSON')]:raise ValueError('Manifest changed')
+              if portal=='assistants':
+                  guard=re.compile(r"testSpreadsheetId\s*:\s*['\"]([^'\"]+)['\"]")
+                  before=guard.findall(old[('Codice','SERVER_JS')])
+                  after=guard.findall(candidate[('Codice','SERVER_JS')])
+                  if len(before)!=1 or before!=after or before[0]!=project.get('parentId'):raise ValueError('Bound TEST archive mismatch')
+                  print('Bound TEST archive guard confirmed')
+              manifest=json.loads(candidate[('appsscript','JSON')])
+              if portal=='central' and not any(x.get('serviceId')=='sheets' and x.get('userSymbol')=='Sheets' for x in manifest.get('dependencies',{}).get('enabledAdvancedServices',[])):raise ValueError('Advanced Sheets missing')
+              import subprocess,tempfile,collections
+              with tempfile.TemporaryDirectory() as d:
+                  js=pathlib.Path(d,'combined.js')
+                  combined='\n;\n'.join(v for (n,t),v in sorted(candidate.items()) if t=='SERVER_JS')
+                  js.write_text(combined)
+                  if subprocess.run(['node','--check',str(js)],capture_output=True).returncode:raise ValueError('Combined server syntax failed')
+                  for (n,t),v in candidate.items():
+                      if t=='HTML':
+                          scripts=re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',v,flags=re.I)
+                          for script in scripts:
+                              js.write_text(script)
+                              if subprocess.run(['node','--check',str(js)],capture_output=True).returncode:raise ValueError('HTML inline script syntax failed')
+                  required={
+                    'central':['salvaArchivioPrestazioniTest_','salvaRegolamentoArchivioTest_','salvaSegnalazioneCentraleTest_','verificaFirmaStaffCentraleTest_','pianoCorrezionePrestazioneTest_','pianoFlussoPrestazioniTest_','pianoRegolamentoRettificaTest_','notifRegistroPrestazioniTest_','righeEffettiveRettificheTest_'],
+                    'admin':['salvaCorrezionePrestazioneTest','salvaRegolamentoRettificaTest','elencoSegnalazioniPrestazioniTest'],
+                    'assistants':['preparaInvioSegnalazionePersonaleTest','inviaSegnalazionePersonaleTest','storicoCorrezioniPersonaleTest','notifRegistroPrestazioniTest_','righeEffettiveRettificheTest_'],
+                    'personal':['doGet']
+                  }[portal]
+                  declarations=collections.Counter(re.findall(r'(?m)^function\s+([A-Za-z_$][\w$]*)\s*\(',combined))
+                  for name in required:
+                      if declarations[name]!=1:raise ValueError('Missing or duplicated required function: '+name)
+                  print('Combined server and HTML syntax verified; required functions unique:',portal)
+              expected_candidate={'central':'5f01c93663520bcbd61eca145f934a4d21c2c4a205a97f3a478dce224e85c7ae','admin':'ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','personal':'3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','assistants':'6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb'}
+              if digest(candidate)!=expected_candidate[portal]:raise ValueError('Candidate differs from reviewed preflight')
+              if helper in candidate:raise ValueError('Temporary helper must not be in candidate')
+              target=candidates[0];project_url=base.removesuffix('/deployments')
+              deployment_url=base+'/'+urllib.parse.quote(target['deploymentId'],safe='')
+              def call(url,token,method='GET',body=None):
+                  req=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+                  with urllib.request.urlopen(req,timeout=30) as res:return json.load(res)
+              def check_active():
+                  d=call(deployment_url,deploy['access_token'])
+                  if d.get('deploymentId')!=target['deploymentId'] or d.get('deploymentConfig')!=target.get('deploymentConfig') or d.get('entryPoints')!=target.get('entryPoints') or content(ver)!=deployed:raise ValueError('Published version changed')
+              def read_editor():
+                  return {(n,t):v for n,t,v in content()}
+              def put(rows):
+                  call(project_url+'/content',result['access_token'],'PUT',{'files':[{'name':n,'type':t,'source':v} for (n,t),v in sorted(rows.items())]})
+                  if read_editor()!=rows:raise ValueError('Editor content mismatch')
+              def snapshot(label,expected):
+                  obj=call(project_url+'/versions',result['access_token'],'POST',{'description':'Marianna TEST '+label+' run '+os.environ['GITHUB_RUN_ID']})
+                  v=obj.get('versionNumber')
+                  if obj.get('scriptId')!=script_id or type(v) is not int or {(n,t):s for n,t,s in content(v)}!=expected:raise ValueError('Version snapshot not verified')
+                  return v
+              check_active()
+              if read_editor()!=editor:raise ValueError('Concurrent editor change')
+              saved=snapshot('before coordinated candidate',editor)
+              print('Verified pre-stage editor backup:',saved,flush=True)
+              check_active()
+              if read_editor()!=editor:raise ValueError('Concurrent editor change')
+              try:
+                  put(candidate)
+                  staged=snapshot('corrections candidate inactive',candidate)
+                  print('Verified unpublished candidate version:',staged,flush=True)
+                  check_active()
+                  # Restore editor's original configuration (central webapp and executionApi)
+                  # but leave reviewed code, without the temporary setup helper.
+                  head=dict(candidate);head[('appsscript','JSON')]=editor[('appsscript','JSON')]
+                  if read_editor()!=candidate:raise ValueError('Concurrent editor change')
+                  if head!=candidate:put(head)
+                  check_active()
+                  if read_editor()!=head or {(n,t):v for n,t,v in content(staged)}!=candidate:raise ValueError('Final staging verification failed')
+                  print('Candidate version:',staged)
+                  print('Candidate digest:',digest(candidate))
+                  print('Final editor digest:',digest(head))
+                  print('Published version unchanged:',ver)
+                  print('Published and editor manifest variants preserved; temporary helper removed.')
+                  print('No Script Properties or spreadsheet writes. No deployment updated.')
+              except Exception:
+                  actual=read_editor()
+                  if actual==editor:print('Original editor unchanged.')
+                  elif actual==candidate:
+                      check_active()
+                      put(editor)
+                      print('Original editor restored and verified.')
+                  else:print('Unexpected editor state; no overwrite.')
+                  raise
+          except Exception as e:
+              print('Staging stopped:',type(e).__name__,getattr(e,'code',''),str(e) if isinstance(e,ValueError) else '')
+              raise SystemExit(1)
+          PY
