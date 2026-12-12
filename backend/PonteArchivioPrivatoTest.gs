@@ -683,6 +683,17 @@ function auditElencoTest_(p,role){
   entries.push({at:stamp,day,operation,name:auditNomeTest_(who),role:String(actorRole||''),id:String(id||''),detail:String((typeof detail==='function'?detail():detail)||'')});
  }
  rows.forEach(r=>{seen.add(String(r[1])+'|'+String(r[4]));add(r[0],String(r[1]),r[2],String(r[3]),r[4],r[5]);});
+ if(role==='marianna'){
+  const history=storicoCorrezioniVisibileTest_(notifRegistroPrestazioniTest_(book),'marianna','').corrections;
+  for(const h of history){
+   const fmt=v=>v?[v.date,v.start+'–'+v.end,v.activity,v.mezzo,v.status].filter(Boolean).join(' · '):'Non disponibile';
+   const day=Utilities.formatDate(new Date(h.at),'Europe/Rome','yyyy-MM-dd');
+   if(day<period.from||day>period.to)continue;
+   entries.push({at:auditOraTest_(new Date(h.at)),day,operation:'CORREZIONE_PRESTAZIONE_TEST',name:'Amministratore',role:'amministratore',id:h.id,
+    detail:(h.person==='sara'?'Sara':'Sonia')+' · '+(h.operation==='ANNULLA'?'Annullamento':h.operation==='RETTIFICA'?'Rettifica':'Modifica')+' · Prima: '+fmt(h.before)+' · Dopo: '+fmt(h.after)+'. Nessuna nuova approvazione richiesta.'});
+  }
+ }
+
  // Le registrazioni dell'area personale hanno l'identità assistente già salvata nella riga.
  auditRigheTest_(book,'Prestazioni',22).forEach(r=>{if(String(r[16])==='Area personale TEST'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!seen.has('REGISTRA_PRESTAZIONE_TEST|'+r[0]))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',r[0],()=>String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});
  auditRigheTest_(book,'Monte ore assistenti',5).forEach(r=>{if(r[0]&&r[1]&&r[3])add(r[3],'IMPOSTA_MONTE_ORE_TEST',r[4],'amministratore',String(r[0])+' '+dataPonte_(r[1]),()=>String(r[0])+' · '+Number(r[2])+' minuti settimanali · decorrenza '+dataPonte_(r[1]));});
