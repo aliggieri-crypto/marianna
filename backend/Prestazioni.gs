@@ -788,3 +788,11 @@ function anteprimaSegnalazionePersonaleTest(token,id,category,description){
  if(!['DATA_ORARIO','ATTIVITA','RIMBORSI','NOTE','ALTRO'].includes(category)||typeof description!=='string'||!description.trim()||description.trim().length>500||/[\u0000-\u001f]/.test(description.trim()))throw Error('Categoria o descrizione non valida.');
  return {test:true,id:d.id,person:d.person,category,description:description.trim(),canSave:false};
 }
+
+/** Own correction and report history, including cancelled shifts absent from ordinary report. */
+function storicoCorrezioniPersonaleTest(token){
+ const person=identitaLinkPersonale_(token).toLowerCase(),book=archivioPersonaleTest_();
+ const history=storicoCorrezioniVisibileTest_(notifRegistroPrestazioniTest_(book),'staff',person);
+ if(identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');
+ return {test:true,person,corrections:history.corrections.slice(0,200),reports:history.reports.slice(0,200),extra:Math.max(0,history.corrections.length-200)+Math.max(0,history.reports.length-200)};
+}
