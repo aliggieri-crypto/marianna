@@ -475,6 +475,8 @@ function renderPayments(){
  try{
   const sum=paymentBreakdown(entries);$('paymentTotal').textContent=euro(sum.total);
   renderPaymentBreakdown(breakdown,sum,true);
+  const reg=(summary.regolamenti?.entries||[]).filter(x=>source==='all'||x.source===source);
+  if(reg.length){const box=elem('article','','payment-card');box.append(elem('h3','Regolamenti delle rettifiche (separati dai pagamenti originali)'));for(const x of reg){if(x.person!==person.toLowerCase()||!Number.isSafeInteger(x.cents)||x.cents<=0||!['Uscita','Entrata'].includes(x.direction))throw Error('Regolamento non valido.');box.append(elem('p',dateIt(x.date)+' · '+x.source+' · '+(x.direction==='Uscita'?'Differenza ricevuta: ':'Differenza restituita: ')+euro(x.cents)));}target.append(box);}
   if(!entries.length){target.append(elem('p','Nessun pagamento nella selezione.','muted'));return;}
   entries.forEach(p=>{
    const s=paymentBreakdown([p]),a=elem('article','','payment-card'),head=elem('div','','payment-head'),left=elem('div','');
