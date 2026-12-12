@@ -554,6 +554,7 @@ let expensesCanRegister=false;
 // Only consultation views may reuse successfully rendered data, in memory, for 60 seconds.
 const mariannaReuseMs=60000;
 let mariannaReadEpoch=0,mariannaWrites=0;
+let homeRendered=false,reviewRendered=false,budgetRendered=false,expenseCategoriesAt=0,moveOpened=false;
 const mariannaReadViews=new Map();
 function mariannaInvalidateReads_(){mariannaReadEpoch++;mariannaReadViews.clear();}
 function mariannaReadKey_(view){return view==='home'?monteToday():[monteToday(),$('#start').value,$('#end').value].join('|');}
@@ -636,7 +637,7 @@ function addLine(text){
 }
 function loadExpenseCategories(){
  const select=$('#expenseCategory'),button=$('#expenseSubmit');
- button.disabled=true;select.replaceChildren(new Option('Caricamento categorie…',''));
+ button.disabled=true;const previous=select.value;if(!expenseCategoriesAt)select.replaceChildren(new Option('Caricamento categorie…',''));
  $('#expenseStatus').textContent='Caricamento delle categorie dall’archivio di prova…';
  portalLoadingRunner_().withSuccessHandler(function(data){
   if(!data||!Array.isArray(data.categories)){
@@ -646,7 +647,8 @@ function loadExpenseCategories(){
   data.categories.forEach(function(r){
    if(r&&r.id&&r.name)select.add(new Option(r.name,r.id));
   });
-  expensesCanRegister=data.canRegister===true;
+  if(Array.from(select.options).some(o=>o.value===previous))select.value=previous;
+  expenseCategoriesAt=Date.now();expensesCanRegister=data.canRegister===true;
   button.disabled=!expensesCanRegister||!data.categories.length;
   button.textContent=expensesCanRegister?'Salva la spesa':'Registrazione non ancora abilitata';
   $('#expenseStatus').textContent=expensesCanRegister?
@@ -830,8 +832,8 @@ function changeTab(next,options){
  aggiornaFiltriPagamentiMarianna();
  if(tab==='home'||tab==='review'){simpleReviewDeferred.clear();simpleReviewFilter=options&&options.reviewTarget||null;simplePayFocusId=null;simpleApprovalNotice=null;if(tab!=='home'||!mariannaCanReuse_('home'))simpleLoad();}
  else if(tab==='newwork'){manualShiftUpdate();manualShiftLoad();}
- else if(tab==='newexpense')loadExpenseCategories();
- else if(tab==='movemoney'){if(!moveRequest)resetMoveMoney();}
+ else if(tab==='newexpense'){if(!expensesCanRegister||Date.now()-expenseCategoriesAt>=mariannaReuseMs)loadExpenseCategories();}
+ else if(tab==='movemoney'){if(!moveOpened&&!moveRequest){resetMoveMoney();moveOpened=true;}$('#moveDate').max=monteToday();}
  else if(tab==='newincome'){const el=$('#externalIncomeDate');el.max=monteToday();if(!el.value)el.value=monteToday();}
  else if(tab==='audit')auditLoad();
  else if(tab==='pressione'){if(!pressRequest&&!pressEditing&&!Array.from($('#pressForm').querySelectorAll('input[type=number]')).some(x=>x.value))pressResetForm();pressLoad();}
@@ -996,12 +998,12 @@ function refresh(embedded){
  $('#status').textContent='Caricamento…';
  if(requestedTab==='budget'){
   mariannaReadViews.delete('budget');const readEpoch=mariannaReadEpoch,readKey=mariannaReadKey_('budget');
-  $('#budgetResult').textContent='Caricamento del budget…';
+  if(!budgetRendered)$('#budgetResult').textContent='Caricamento del budget…';
   portalLoadingRunner_().withSuccessHandler(function(data){
    if(currentRequest!==requestSequence||tab!=='budget')return;
    $('#refresh').disabled=false;
    $('#status').textContent='Budget aggiornato dai dati di prova.';
-   renderBudgetPersonale(data,readKey,readEpoch);
+   renderBudgetPersonale(data,readKey,readEpoch);budgetRendered=true;
   }).withFailureHandler(function(e){
    if(currentRequest!==requestSequence||tab!=='budget')return;
    $('#refresh').disabled=false;
@@ -1774,12 +1776,12 @@ function simpleLoad(){
  const current=tab,seq=++simpleSeq;if(!['home','review'].includes(current))return;
  const readEpoch=mariannaReadEpoch,readKey=mariannaReadKey_('home');if(current==='home')mariannaReadViews.delete('home');
  if(current==='review'){const area=$('#simpleReviewArea');area.parentNode.insertBefore(area,simpleReviewFilter&&simpleReviewFilter.id?$('#simpleHours'):$('#simplePayArea'));}
- if(current==='home'){simpleResetHome();simpleText('simpleHomeStatus','Carico le informazioni…');$('#simpleReload').disabled=true;}
- else{simpleText('simpleHoursStatus','Caricamento…');$('#simpleHours').replaceChildren();$('#simpleReviewArea').hidden=true;$('#simplePayArea').hidden=true;$('#simpleReviewList').replaceChildren();$('#simplePayList').replaceChildren();$('#simpleReviewReload').disabled=true;}
- const fail=()=>{if(seq!==simpleSeq||tab!==current)return;simpleSnapshot=null;$('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;simpleText(current==='home'?'simpleHomeStatus':'simpleHoursStatus','Non riesco a leggere i dati. Premi Aggiorna. Se non funziona, chiedi aiuto ad Alessandro o Valentina.');};
+ if(current==='home'){if(!homeRendered)simpleResetHome();simpleText('simpleHomeStatus',homeRendered?'Dati precedenti · aggiornamento in corso…':'Carico le informazioni…');$('#simpleReload').disabled=true;}
+ else{simplePayNeedsRefresh=true;$('#simpleReview').inert=true;simpleText('simpleHoursStatus',reviewRendered?'Dati precedenti · aggiornamento in corso…':'Caricamento…');if(!reviewRendered){$('#simpleHours').replaceChildren();$('#simpleReviewArea').hidden=true;$('#simplePayArea').hidden=true;$('#simpleReviewList').replaceChildren();$('#simplePayList').replaceChildren();}$('#simpleReviewReload').disabled=true;}
+ const fail=()=>{if(seq!==simpleSeq||tab!==current)return;simpleSnapshot=null;$('#simpleReview').inert=false;$('#simpleReviewArea').hidden=true;$('#simplePayArea').hidden=true;$('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;simpleText(current==='home'?'simpleHomeStatus':'simpleHoursStatus','Non riesco a leggere i dati. Premi Aggiorna. Se non funziona, chiedi aiuto ad Alessandro o Valentina.');};
  portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==simpleSeq||tab!==current)return;
   try{if(!r||r.test!==true||!Array.isArray(r.pending)||!Array.isArray(r.people)||!Number.isSafeInteger(r.pendingCount)||r.pendingCount<r.pending.length||!Number.isSafeInteger(r.due)||r.due<0||typeof r.complete!=='boolean'||!/^\d{4}-\d{2}-\d{2}$/.test(r.today))throw Error('Dati incompleti');simpleSnapshot=r;
-   if(current==='home'){simpleRenderHome(r);if(r.complete&&r.month&&r.available&&r.today===readKey)mariannaRemember_('home',readKey,readEpoch);}else{simpleRenderReview(r);simpleLoadHours(seq,r);simpleLoadPayments(seq,r);if(simpleReviewFilter&&simpleReviewFilter.id&&!$('#simpleReviewArea').hidden){const jump=()=>{if(seq===simpleSeq&&tab==='review')simpleJump('simpleReviewHeading');};requestAnimationFrame(jump);}}
+   if(current==='home'){simpleResetHome();simpleRenderHome(r);homeRendered=true;if(r.complete&&r.month&&r.available&&r.today===readKey)mariannaRemember_('home',readKey,readEpoch);}else{simpleRenderReview(r);reviewRendered=true;$('#simpleReview').inert=false;simpleLoadHours(seq,r);simpleLoadPayments(seq,r);if(simpleReviewFilter&&simpleReviewFilter.id&&!$('#simpleReviewArea').hidden){const jump=()=>{if(seq===simpleSeq&&tab==='review')simpleJump('simpleReviewHeading');};requestAnimationFrame(jump);}}
    $('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;
   }catch(e){fail();}
  }).withFailureHandler(fail).homeMariannaTest();
@@ -1919,7 +1921,7 @@ function simplePayControls(card,r,items,name,seq,label){
  panel.append(simpleNode('p','Come hai pagato '+name+'?'),select,paidDateLabel,confirm,cancel,simpleNode('p','Registra solo dopo aver dato i soldi. Il portale non fa bonifici.','simple-small'));
 }
 async function simpleDecision(p,decision,card){
- if(simpleReviewBusy||simplePayBusy||tab!=='review')return;simpleReviewBusy=true;
+ if(simpleReviewBusy||simplePayBusy||tab!=='review'||$('#simpleReview').inert)return;simpleReviewBusy=true;
  const seq=simpleSeq;const buttons=[...card.querySelectorAll('button')],states=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
  const restore=()=>{simpleReviewBusy=false;buttons.forEach((b,i)=>b.disabled=states[i]);};
  const dayLabel=new Date(p.date+'T12:00:00Z').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Rome'});
