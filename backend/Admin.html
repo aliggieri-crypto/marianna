@@ -447,6 +447,20 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
 </div>
 
 <div id="items" class="list"></div>
+<dialog id="shiftCorrDialog" aria-labelledby="shiftCorrTitle" style="box-sizing:border-box;width:min(720px,94vw);max-height:88vh;overflow:auto;padding:20px;border:1px solid #d9c9c4;border-radius:16px">
+ <h2 id="shiftCorrTitle">Correzione prestazione</h2>
+ <p id="shiftCorrStatus" role="status" aria-live="polite"></p>
+ <div id="shiftCorrOriginal"></div>
+ <form id="shiftCorrForm" hidden>
+  <div id="shiftCorrFields" class="eco-form"></div>
+  <label>Motivazione obbligatoria<textarea id="shiftCorrReason" required maxlength="500" rows="3" style="width:100%;font:inherit"></textarea></label>
+  <div class="actions"><button type="submit" class="primary" id="shiftCorrPreview">Calcola anteprima</button></div>
+ </form>
+ <div id="shiftCorrResult" aria-live="polite"></div>
+ <div id="shiftCorrHistory"></div>
+ <p class="meta">Modalità di prova: il salvataggio delle correzioni non è ancora abilitato.</p>
+ <div class="actions"><button type="button" id="shiftCorrClose">Chiudi</button></div>
+</dialog>
 </section>
 
 <section class="settlement" data-view="pagamenti" aria-labelledby="titolo-saldi">
@@ -884,7 +898,11 @@ function render(){
   b.disabled=busy||p.status==='Annullato'||p.status===value||p.paid==='Saldato'||(value==='Approvato'&&!breakdown.valid);
   b.onclick=()=>changeState(p,value);buttons.append(b);
  });
- card.append(buttons);list.append(card);
+ card.append(buttons);
+ const corrections=node('div','actions');
+ const options=p.status==='Annullato'||p.paid==='Saldato'?[['STORICO','Storico correzioni']]:[['MODIFICA','Modifica'],['ANNULLA','Annulla'],['STORICO','Storico correzioni']];
+ options.forEach(([op,label])=>{const b=node('button','',label);b.type='button';b.disabled=busy;b.onclick=()=>shiftCorrOpen_(b,p,op);corrections.append(b);});
+ card.append(corrections);list.append(card);
  });
 }
 function adminFreshRead_(method,...args){return new Promise((resolve,reject)=>portalLoadingRunner_().withSuccessHandler(resolve).withFailureHandler(reject)[method](...args));}
@@ -915,6 +933,90 @@ async function changeState(p,next){
  scritturaEconomicaAdmin_(function(){load();},function(err){setBusy(false);setStatus('Operazione non riuscita: '+(err.message||err),true)},service=>service.aggiornaStatoTest(p.id,next));
 }
 $('#reload').addEventListener('click',load);$('#filter').addEventListener('change',render);
+
+let shiftCorrSeq_=0,shiftCorrData_=null,shiftCorrOperation_='',shiftCorrLaunch_=null;
+function shiftCorrSummary_(r){
+ if(!Array.isArray(r)||r.length!==22)return 'Dati non disponibili';
+ return [r[4],r[2],r[5]+'–'+r[6],r[8],r[9],r[14],r[21]].filter(Boolean).join(' · ');
+}
+function shiftCorrEdit_(values){
+ if(!Array.isArray(values)||values.length!==22)throw Error('Prestazione non valida.');
+ const ticket=Number(values[10]||0);
+ if(!Number.isFinite(ticket)||ticket<0)throw Error('Rimborso da verificare.');
+ return {date:String(values[2]),start:String(values[5]),end:String(values[6]),activity:String(values[8]),mezzo:String(values[9]||''),notes:String(values[19]||''),ticketCents:Math.round(ticket*100),withForfait:values[8]==='Accompagnamento'};
+}
+function shiftCorrCommand_(data,operation,edit,reason,requestId){
+ if(!data||data.test!==true||data.canPreview!==true||!data.id||!data.revision||!['MODIFICA','ANNULLA'].includes(operation)||typeof reason!=='string'||!reason.trim()||reason.trim().length>500)throw Error('Controlla i dati e la motivazione.');
+ return {action:'CORREGGI',requestId,shiftId:data.id,revision:data.revision,operation,edit:operation==='ANNULLA'?{}:edit,reason:reason.trim(),reportId:'',reportRevision:null};
+}
+function shiftCorrHistory_(history){
+ const out=$('#shiftCorrHistory');out.replaceChildren();out.append(node('h3','','Storico delle correzioni'));
+ if(!history.length)out.append(node('p','meta','Nessuna correzione registrata.'));
+ history.slice().reverse().forEach(h=>{
+  const d=node('details','card');d.append(node('summary','',String(h.operation)+' · '+corrHistoryDate(h.at)),node('p','','Autore: '+String(h.actor||'')),node('p','','Motivo: '+String(h.reason||'')),node('p','','Prima: '+shiftCorrSummary_(h.before)),node('p','','Dopo: '+shiftCorrSummary_(h.after||h.corrected)));
+  out.append(d);
+ });
+}
+function shiftCorrFields_(values){
+ const out=$('#shiftCorrFields');out.replaceChildren();
+ if(shiftCorrOperation_==='ANNULLA'){out.append(node('p','warning','La prestazione originale resterà nello storico, esclusa da ore e compensi.'));return;}
+ const data=shiftCorrEdit_(values);
+ for(const [key,label,type,choices] of [['date','Data','date'],['start','Ora inizio','time'],['end','Ora fine','time'],['activity','Attività','select',['Pulizie','Assistenza','Accompagnamento','Altro']],['mezzo','Mezzo','select',['','Treno','Automobile','Autobus']],['ticketCents','Rimborso (€)','number'],['notes','Note','textarea']]){
+  const wrap=node('label','',label),input=document.createElement(type==='select'?'select':type==='textarea'?'textarea':'input');
+  if(type==='select')for(const v of choices){const option=node('option','',v||'Nessuno');option.value=v;input.append(option);}
+  else if(type!=='textarea')input.type=type;
+  if(type==='number'){input.min='0';input.max='1000';input.step='0.01';}
+  if(type==='textarea')input.maxLength=160;
+  input.dataset.shiftCorrField=key;input.required=!['mezzo','notes'].includes(key);
+  input.value=key==='ticketCents'?(data[key]/100).toFixed(2):data[key];
+  wrap.append(input);out.append(wrap);
+ }
+ const activity=out.querySelector('[data-shift-corr-field="activity"]'),mezzo=out.querySelector('[data-shift-corr-field="mezzo"]'),ticket=out.querySelector('[data-shift-corr-field="ticketCents"]');
+ const sync=()=>{const accomp=activity.value==='Accompagnamento';mezzo.disabled=!accomp;ticket.disabled=!accomp;mezzo.required=accomp;if(!accomp){mezzo.value='';ticket.value='0.00';}};
+ activity.addEventListener('change',sync);sync();
+}
+async function shiftCorrOpen_(button,p,operation){
+ const dialog=$('#shiftCorrDialog');if(dialog.open||busy)return;
+ const seq=++shiftCorrSeq_;shiftCorrLaunch_=button;shiftCorrOperation_=operation;shiftCorrData_=null;
+ $('#shiftCorrTitle').textContent=operation==='MODIFICA'?'Modifica prestazione':operation==='ANNULLA'?'Annulla prestazione':'Storico correzioni';
+ $('#shiftCorrStatus').textContent='Lettura della prestazione…';$('#shiftCorrOriginal').replaceChildren();$('#shiftCorrFields').replaceChildren();$('#shiftCorrHistory').replaceChildren();$('#shiftCorrResult').replaceChildren();$('#shiftCorrForm').hidden=true;$('#shiftCorrReason').value='';$('#shiftCorrPreview').disabled=false;
+ dialog.showModal();
+ try{
+  const data=await adminFreshRead_('leggiCorrezionePrestazioneTest',p.id);
+  if(seq!==shiftCorrSeq_||!dialog.open)return;
+  if(!data||data.test!==true||data.id!==p.id||typeof data.revision!=='string'||!Array.isArray(data.values)||data.values.length!==22||!Array.isArray(data.history))throw Error('Risposta non valida.');
+  shiftCorrData_=data;$('#shiftCorrOriginal').append(node('h3','','Prestazione attuale'),node('p','',shiftCorrSummary_(data.values)));
+  shiftCorrHistory_(data.history);
+  if(operation==='STORICO'){$('#shiftCorrStatus').textContent='Storico aggiornato.';return;}
+  if(data.canPreview!==true){$('#shiftCorrStatus').textContent=data.paid?'Prestazione saldata: serve una rettifica separata.':'Prestazione non modificabile.';return;}
+  shiftCorrFields_(data.values);$('#shiftCorrForm').hidden=false;$('#shiftCorrStatus').textContent='Controlla i dati e calcola l’anteprima.';
+ }catch(e){if(seq===shiftCorrSeq_&&dialog.open)$('#shiftCorrStatus').textContent='Lettura non disponibile. Nessun dato modificato.';}
+}
+$('#shiftCorrForm').addEventListener('input',()=>{$('#shiftCorrResult').replaceChildren();});
+$('#shiftCorrForm').addEventListener('submit',async e=>{
+ e.preventDefault();const data=shiftCorrData_,operation=shiftCorrOperation_,seq=++shiftCorrSeq_,dialog=$('#shiftCorrDialog');
+ $('#shiftCorrResult').replaceChildren();
+ try{
+  const edit={};if(operation==='MODIFICA'){
+   $('#shiftCorrFields').querySelectorAll('[data-shift-corr-field]').forEach(x=>{edit[x.dataset.shiftCorrField]=x.dataset.shiftCorrField==='ticketCents'?Math.round(Number(x.value)*100):x.value;});
+   edit.withForfait=edit.activity==='Accompagnamento';
+  }
+  if(!window.crypto||typeof crypto.randomUUID!=='function')throw Error('Identificativo sicuro non disponibile.');
+  const cmd=shiftCorrCommand_(data,operation,edit,$('#shiftCorrReason').value,crypto.randomUUID());
+  const form=$('#shiftCorrForm'),fields=Array.from(form.querySelectorAll('input,select,textarea,button')),disabled=fields.map(x=>x.disabled);
+  fields.forEach(x=>x.disabled=true);$('#shiftCorrStatus').textContent='Calcolo sul server…';
+  let p;try{p=await adminFreshRead_('anteprimaCorrezionePrestazioneTest',JSON.stringify(cmd));}finally{if(seq===shiftCorrSeq_)fields.forEach((x,i)=>x.disabled=disabled[i]);}
+  if(seq!==shiftCorrSeq_||!dialog.open)return;
+  if(!p||p.test!==true||p.id!==cmd.shiftId||p.revision!==cmd.revision||p.requestId!==cmd.requestId||p.operation!==cmd.operation||!Array.isArray(p.before)||!Array.isArray(p.after)||p.canSave!==false)throw Error('Anteprima non valida.');
+  const out=$('#shiftCorrResult');out.append(node('h3','','Anteprima calcolata dal server'),node('p','','Prima: '+shiftCorrSummary_(p.before)),node('p','','Dopo: '+shiftCorrSummary_(p.after)));
+  if(p.calculation&&Number.isSafeInteger(p.calculation.totalCents))out.append(node('p','','Nuovo compenso previsto: '+eur(p.calculation.totalCents)));
+  if(p.requiresNewAdminDecision)out.append(node('p','','Sarà necessaria una nuova decisione degli amministratori.'));
+  $('#shiftCorrStatus').textContent='Anteprima disponibile. Nessuna modifica salvata.';
+ }catch(e){if(seq===shiftCorrSeq_&&dialog.open)$('#shiftCorrStatus').textContent='Anteprima non disponibile: '+String(e.message||e)+'. Nessuna modifica salvata.';}
+});
+$('#shiftCorrClose').addEventListener('click',()=>$('#shiftCorrDialog').close());
+$('#shiftCorrDialog').addEventListener('close',()=>{shiftCorrSeq_++;shiftCorrData_=null;if(shiftCorrLaunch_?.isConnected)shiftCorrLaunch_.focus();else $('#reload').focus();shiftCorrLaunch_=null;});
+
 
 const eur=n=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(n/100);
 let saldoPreview=null,saldoPeopleLoaded=false,saldoSequence=0,saldoWriting=false;
