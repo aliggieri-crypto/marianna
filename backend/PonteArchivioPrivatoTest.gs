@@ -174,7 +174,8 @@ function leggiSpesePonte_(input){
     entries.push({kind:'expense',date:date,category:String(r[3]||''),description:String(r[4]||''),
       cents:cents,source:String(r[8]||'Non specificato'),actor:auditRecordTest_(r[6],r[1])});
   });
-  leggiMovimentiEsterniTest_(book).filter(r=>r.reimbursement&&r.date>=d.from&&r.date<=d.to).forEach(r=>{
+  const external=leggiMovimentiEsterniTest_(book,true).filter(r=>r.date>=d.from&&r.date<=d.to);
+  external.filter(r=>r.reimbursement).forEach(r=>{
     expenseCents+=r.cents;entries.push({kind:'expense',date:r.date,category:'Rimborso spesa anticipata',description:r.person+' · '+r.note,cents:r.cents,source:r.account,actor:auditRecordTest_(r.who,r.at)});
   });
   const pay=book.getSheetByName('Pagamenti');
@@ -198,8 +199,15 @@ function leggiSpesePonte_(input){
     entries.push({kind:'payment',date:date,category:'Compensi assistenti',description:person,
       cents:cents,source:String(r[10]||'Non specificato'),actor:auditRecordTest_(r[7],r[8]||r[1])});
   });
+  external.filter(r=>r.rettifica&&r.direction==='Uscita').forEach(r=>{
+    const key=r.person.toLocaleLowerCase('it-IT'),prev=paidByPerson.get(key)||{person:r.person,cents:0};
+    prev.cents+=r.cents;paidByPerson.set(key,prev);paidCents+=r.cents;
+    entries.push({kind:'payment',date:r.date,category:'Rettifica prestazione',description:r.person,cents:r.cents,source:r.account,actor:auditRecordTest_(r.who,r.at),rettifica:true});
+  });
+  const recovered=external.filter(r=>r.rettifica&&r.direction==='Entrata').reduce((n,r)=>n+r.cents,0);
   entries.sort(function(a,b){return b.date.localeCompare(a.date);});
   return {from:d.from,to:d.to,count:entries.length,expenseCents:expenseCents,paidCents:paidCents,
+    ...(recovered?{adjustmentRecoveredCents:recovered}:{}),
     paidByPerson:Array.from(paidByPerson.values()).sort(function(a,b){return a.person.localeCompare(b.person,'it');}),
     totalCents:expenseCents+paidCents,entries:entries.slice(0,100),extra:Math.max(0,entries.length-100)};
 }
