@@ -823,3 +823,39 @@ function registraPersonaleCentraleTest_(props,person,data){
   return pageResult_(true,'Prestazione inviata. Rimane in attesa di verifica e approvazione.');
  }catch(e){return pageResult_(false,'Invio non confermato. Controlla il riepilogo prima di riprovare.');}
 }
+
+
+/** Staff-only central report RPC. Hold the local identity/revocation lock during
+ * the call; no access token or admin secret is sent to the central service. */
+function chiamaSegnalazioneCentraleTest_(token,action,input){
+ if(!['staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'].includes(action))throw Error('Operazione non autorizzata.');
+ const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Servizio occupato.');
+ try{
+  const person=identitaLinkPersonale_(token).toLowerCase(),props=PropertiesService.getScriptProperties();
+  const url=String(props.getProperty('STAFF_CENTRAL_URL_TEST')||'').trim(),key=String(props.getProperty('STAFF_CENTRAL_SECRET_TEST')||'');
+  if(props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true'||props.getProperty('SPREADSHEET_ID')!==MARIANNA.testSpreadsheetId||
+    !/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||key.length<64||key===String(props.getProperty('BRIDGE_SECRET')||''))throw Error('Servizio centrale non disponibile.');
+  const data=Object.assign({},input,{person}),timestamp=Date.now(),nonce=Utilities.getUuid(),body=JSON.stringify(data);
+  if(body.length>2000)throw Error('Richiesta troppo grande.');
+  const signed=['staff-central-v1',timestamp,nonce,person,action,body].join('\n');
+  const signature=Utilities.computeHmacSha256Signature(signed,key).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
+  const response=UrlFetchApp.fetch(url,{method:'post',contentType:'application/json',muteHttpExceptions:true,followRedirects:true,
+    payload:JSON.stringify({version:1,person,action,data,timestamp,nonce,signature})});
+  if(response.getResponseCode()!==200)throw Error('Risposta non confermata.');
+  const result=JSON.parse(response.getContentText());
+  if(!result||result.ok!==true||result.test!==true||!result.data||result.data.test!==true)throw Error('Operazione non confermata.');
+  if(identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');
+  return result.data;
+ }finally{lock.releaseLock();}
+}
+function preparaInvioSegnalazionePersonaleTest(token,id,category,description,requestId){
+ const local=anteprimaSegnalazionePersonaleTest(token,id,category,description);
+ if(PropertiesService.getScriptProperties().getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true')return local;
+ return chiamaSegnalazioneCentraleTest_(token,'staffAnteprimaSegnalazioneTest',{shiftId:id,category,description:local.description,requestId});
+}
+function inviaSegnalazionePersonaleTest(token,command,digest,confirmed){
+ if(typeof command!=='string'||command.length>1600||confirmed!==true||typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest))throw Error('Conferma non valida.');
+ const cmd=JSON.parse(command);
+ if(!cmd||cmd.action!=='SEGNALA')throw Error('Operazione non disponibile.');
+ return chiamaSegnalazioneCentraleTest_(token,'staffSalvaSegnalazioneTest',{command,digest,confirmed});
+}
