@@ -739,6 +739,7 @@ function simpleBudgetExpenses(seq,snapshot,detail,readKey,readEpoch,output,expen
    if(!d.extra&&(['expense','payment'].some(kind=>d.entries.filter(x=>x.kind===kind).reduce((n,x)=>n+x.cents,0)!==(kind==='expense'?d.expenseCents:d.paidCents))))throw Error('Dettaglio non coerente');
     header();
     if(d.totalCents!==expected)detail.append(simpleNode('p','I totali sono cambiati. Premi Aggiorna.','simple-warning'));
+    if(Number.isSafeInteger(d.adjustmentRecoveredCents)&&d.adjustmentRecoveredCents>0)detail.append(simpleNode('p','Soldi recuperati da correzioni: '+eur(d.adjustmentRecoveredCents)+'. Sono separati dal budget della pensione.','simple-small'));
     [['expense','Le tue spese',d.expenseCents],['payment','Soldi dati a Sara e Sonia',d.paidCents]].forEach(([kind,title,total])=>{
      const group=simpleNode('section',undefined,'simple-card simple-expense-group'),items=d.entries.filter(x=>x.kind===kind).sort((a,b)=>b.date.localeCompare(a.date));
      group.append(simpleNode('h3',title),simpleNode('strong',eur(total),'simple-number'));
@@ -746,7 +747,7 @@ function simpleBudgetExpenses(seq,snapshot,detail,readKey,readEpoch,output,expen
       const expand=simpleNode('details',undefined,'simple-expense-expand'),summary=simpleNode('summary','Vedi i dettagli'),list=simpleNode('div',undefined,'simple-expense-list');
       expand.append(summary,list);expand.addEventListener('toggle',()=>{summary.textContent=expand.open?'Nascondi i dettagli':'Vedi i dettagli';});
       items.forEach(x=>{
-       const row=simpleNode('article',undefined,'simple-expense-row'),label=kind==='payment'?'Pagamento a '+x.description:x.description||x.category||'Spesa';
+       const row=simpleNode('article',undefined,'simple-expense-row'),label=kind==='payment'?(x.rettifica?'Rettifica pagata a ':'Pagamento a ')+x.description:x.description||x.category||'Spesa';
        row.append(monteLine(label,eur(x.cents)),simpleNode('p',displayDate(x.date)+' · '+(x.source==='Poste'?'Libretto postale':x.source==='Postepay'?'Postepay':x.source==='Contanti'?'Contanti':'Pagamento non specificato'),'simple-small'));
        list.append(row);
       });group.append(expand);
