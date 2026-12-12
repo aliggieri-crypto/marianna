@@ -908,7 +908,7 @@ function render(){
  });
  card.append(buttons);
  const corrections=node('div','actions');
- const options=p.status==='Annullato'||p.paid==='Saldato'?[['STORICO','Storico correzioni']]:[['MODIFICA','Modifica'],['ANNULLA','Annulla'],['STORICO','Storico correzioni']];
+ const options=p.status==='Annullato'?[['STORICO','Storico correzioni']]:p.paid==='Saldato'?[['RETTIFICA','Rettifica'],['STORICO','Storico correzioni']]:[['MODIFICA','Modifica'],['ANNULLA','Annulla'],['STORICO','Storico correzioni']];
  options.forEach(([op,label])=>{const b=node('button','',label);b.type='button';b.disabled=busy;b.onclick=()=>shiftCorrOpen_(b,p,op);corrections.append(b);});
  card.append(corrections);list.append(card);
  });
@@ -954,7 +954,7 @@ function shiftCorrEdit_(values){
  return {date:String(values[2]),start:String(values[5]),end:String(values[6]),activity:String(values[8]),mezzo:String(values[9]||''),notes:String(values[19]||''),ticketCents:Math.round(ticket*100),withForfait:values[8]==='Accompagnamento'};
 }
 function shiftCorrCommand_(data,operation,edit,reason,requestId,report=null){
- if(!data||data.test!==true||data.canPreview!==true||!data.id||!data.revision||!['MODIFICA','ANNULLA'].includes(operation)||typeof reason!=='string'||!reason.trim()||reason.trim().length>500)throw Error('Controlla i dati e la motivazione.');
+ if(!data||data.test!==true||(operation==='RETTIFICA'?data.canAdjust!==true:data.canPreview!==true)||!data.id||!data.revision||!['MODIFICA','ANNULLA','RETTIFICA'].includes(operation)||typeof reason!=='string'||!reason.trim()||reason.trim().length>500)throw Error('Controlla i dati e la motivazione.');
  if(report&&(!report.id||report.shiftId!==data.id||!Number.isSafeInteger(report.revision)||!['IN_ATTESA','IN_ESAME'].includes(report.status)))throw Error('Segnalazione non valida.');
  return {action:'CORREGGI',requestId,shiftId:data.id,revision:data.revision,operation,edit:operation==='ANNULLA'?{}:edit,reason:reason.trim(),reportId:report?report.id:'',reportRevision:report?report.revision:null};
 }
@@ -987,7 +987,7 @@ function shiftCorrFields_(values){
 async function shiftCorrOpen_(button,p,operation,report=null){
  const dialog=$('#shiftCorrDialog');if(dialog.open||busy||shiftCorrSaving_)return;
  const seq=++shiftCorrSeq_;shiftCorrLaunch_=button;shiftCorrOperation_=operation;shiftCorrData_=null;shiftCorrReport_=report;
- $('#shiftCorrTitle').textContent=operation==='MODIFICA'?'Modifica prestazione':operation==='ANNULLA'?'Annulla prestazione':'Storico correzioni';
+ $('#shiftCorrTitle').textContent=operation==='MODIFICA'?'Modifica prestazione':operation==='ANNULLA'?'Annulla prestazione':operation==='RETTIFICA'?'Rettifica prestazione saldata':'Storico correzioni';
  $('#shiftCorrStatus').textContent='Lettura della prestazione…';$('#shiftCorrOriginal').replaceChildren();$('#shiftCorrFields').replaceChildren();$('#shiftCorrHistory').replaceChildren();$('#shiftCorrResult').replaceChildren();$('#shiftCorrForm').hidden=true;$('#shiftCorrReason').value='';$('#shiftCorrPreview').disabled=false;
  dialog.showModal();
  try{
@@ -998,7 +998,7 @@ async function shiftCorrOpen_(button,p,operation,report=null){
   shiftCorrHistory_(data.history);
   if(report)$('#shiftCorrOriginal').append(node('p','','Segnalazione da risolvere: '+report.description));
   if(operation==='STORICO'){$('#shiftCorrStatus').textContent='Storico aggiornato.';return;}
-  if(data.canPreview!==true){$('#shiftCorrStatus').textContent=data.paid?'Prestazione saldata: serve una rettifica separata.':'Prestazione non modificabile.';return;}
+  if(operation==='RETTIFICA'?data.canAdjust!==true:data.canPreview!==true){$('#shiftCorrStatus').textContent=data.paid?'Prestazione saldata: rettifica non disponibile per questa registrazione o già presente.':'Prestazione non modificabile.';return;}
   shiftCorrFields_(data.values);$('#shiftCorrForm').hidden=false;$('#shiftCorrStatus').textContent='Controlla i dati e calcola l’anteprima.';
  }catch(e){if(seq===shiftCorrSeq_&&dialog.open)$('#shiftCorrStatus').textContent='Lettura non disponibile. Nessun dato modificato.';}
 }
@@ -1007,7 +1007,7 @@ $('#shiftCorrForm').addEventListener('submit',async e=>{
  e.preventDefault();if(shiftCorrSaving_)return;const data=shiftCorrData_,operation=shiftCorrOperation_,seq=++shiftCorrSeq_,dialog=$('#shiftCorrDialog');
  $('#shiftCorrResult').replaceChildren();
  try{
-  const edit={};if(operation==='MODIFICA'){
+  const edit={};if(operation==='MODIFICA'||operation==='RETTIFICA'){
    $('#shiftCorrFields').querySelectorAll('[data-shift-corr-field]').forEach(x=>{edit[x.dataset.shiftCorrField]=x.dataset.shiftCorrField==='ticketCents'?Math.round(Number(x.value)*100):x.value;});
    edit.withForfait=edit.activity==='Accompagnamento';
   }
@@ -1020,6 +1020,10 @@ $('#shiftCorrForm').addEventListener('submit',async e=>{
   if(!p||p.test!==true||p.id!==cmd.shiftId||p.revision!==cmd.revision||p.requestId!==cmd.requestId||p.operation!==cmd.operation||!Array.isArray(p.before)||!Array.isArray(p.after)||typeof p.canSave!=='boolean'||p.canSave&&!/^[0-9a-f]{64}$/.test(p.previewDigest||''))throw Error('Anteprima non valida.');
   const out=$('#shiftCorrResult');out.append(node('h3','','Anteprima calcolata dal server'),node('p','','Prima: '+shiftCorrSummary_(p.before)),node('p','','Dopo: '+shiftCorrSummary_(p.after)));
   if(p.calculation&&Number.isSafeInteger(p.calculation.totalCents))out.append(node('p','','Nuovo compenso previsto: '+eur(p.calculation.totalCents)));
+  if(operation==='RETTIFICA'){
+   if(!p.adjustment||!Number.isSafeInteger(p.adjustment.deltaCents))throw Error('Rettifica non valida.');
+   const delta=p.adjustment.deltaCents;out.append(node('p','',delta>0?'Differenza da corrispondere: '+eur(delta):delta<0?'Differenza da recuperare: '+eur(-delta):'Nessuna differenza economica.'),node('p','meta','Il pagamento originale rimane invariato. Nessun movimento fino al regolamento.'));
+  }
   if(p.requiresNewAdminDecision)out.append(node('p','','Sarà necessaria una nuova decisione degli amministratori.'));
   $('#shiftCorrStatus').textContent='Anteprima disponibile. Nessuna modifica salvata.';
   if(p.canSave){const b=node('button','primary','Conferma e salva');b.type='button';b.onclick=()=>shiftCorrCommit_(b,cmd,p,seq);out.append(b);}
@@ -2185,7 +2189,7 @@ function shiftReportsRender_(r){
      finally{buttons.forEach(x=>x.disabled=false);reason.disabled=false;}
     };actions.append(b);
    }
-   for(const [operation,title] of [['MODIFICA','Accogli e modifica'],['ANNULLA','Accogli e annulla']]){
+   for(const [operation,title] of [['MODIFICA','Accogli e modifica'],['ANNULLA','Accogli e annulla'],['RETTIFICA','Accogli e rettifica']]){
     const b=node('button','',title);b.type='button';b.onclick=()=>shiftCorrOpen_(b,{id:report.shiftId},operation,report);actions.append(b);
    }
    card.append(actions,status,node('p','meta','La segnalazione sarà accolta soltanto con una correzione effettivamente registrata.'));
