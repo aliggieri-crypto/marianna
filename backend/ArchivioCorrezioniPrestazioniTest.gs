@@ -124,10 +124,11 @@ function snapshotArchivioPrestazioniTest_(book,id){
 /** Read-only admin preview: all authoritative inputs are loaded on the server. */
 function anteprimaArchivioPrestazioniTest_(identity,cmd){
   const book=contestoArchivioPrestazioniTest_(identity);
-  if(!cmd||cmd.action!=='CORREGGI'||cmd.operation==='RETTIFICA')throw Error('Operazione non disponibile.');
+  if(!cmd||cmd.action!=='CORREGGI'||!['MODIFICA','ANNULLA','RETTIFICA'].includes(cmd.operation))throw Error('Operazione non disponibile.');
   const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Archivio occupato.');
   try{
     const state=snapshotArchivioPrestazioniTest_(book,cmd.shiftId);
+    preparaContestoRettificaArchivioTest_(state,cmd);
     return pianoFlussoPrestazioniTest_(state.snapshot,cmd,{role:'amministratore',id:identity},new Date().toISOString());
   }finally{lock.releaseLock();}
 }
@@ -157,11 +158,12 @@ function salvaFlussoPrestazioniCentraleTest_(identity,role,json,digest,confirmed
  const book=contestoArchivioPrestazioniTest_(identity,role);
  if(confirmed!==true||typeof json!=='string'||json.length>4000||typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest))throw Error('Conferma non valida.');
  const cmd=JSON.parse(json);
- if(!cmd||!(role==='staff'?cmd.action==='SEGNALA':role==='amministratore'&&['CORREGGI','ESAMINA','RESPINGI'].includes(cmd.action))||cmd.action==='CORREGGI'&&!['MODIFICA','ANNULLA'].includes(cmd.operation))throw Error('Operazione non disponibile.');
+ if(!cmd||!(role==='staff'?cmd.action==='SEGNALA':role==='amministratore'&&['CORREGGI','ESAMINA','RESPINGI'].includes(cmd.action))||cmd.action==='CORREGGI'&&!['MODIFICA','ANNULLA','RETTIFICA'].includes(cmd.operation))throw Error('Operazione non disponibile.');
  const lock=LockService.getScriptLock();if(!lock.tryLock(20000))throw Error('Archivio occupato.');
  try{
   if(!scritturePrestazioniAbilitateTest_())throw Error('Scritture non abilitate.');
   const state=snapshotArchivioPrestazioniTest_(book,cmd.shiftId);
+  preparaContestoRettificaArchivioTest_(state,cmd);
   const plan=pianoFlussoPrestazioniTest_(state.snapshot,cmd,{role,id:identity},new Date().toISOString());
   const props=PropertiesService.getScriptProperties(),flag='SHIFT_CORRECTIONS_UNCERTAIN_TEST';
   function journalPlans(id){
@@ -206,16 +208,16 @@ function leggiArchivioPrestazioniTest_(identity,id){
     const {snapshot:s}=snapshotArchivioPrestazioniTest_(book,id);
     const history=storicoFlussoPrestazioniTest_(s.events,{role:'amministratore',id:identity}).filter(e=>e.shiftId===id);
     const paid=String(s.row[21]).trim()==='Saldato'||!!String(s.row[20]).trim()||s.calculationContext.hasPaymentDetail;
-    return {test:true,id,revision:s.revision,values:s.row,history,canPreview:!paid&&String(s.row[14])!=='Annullato',paid,canSave:false};
+    return {test:true,id,revision:s.revision,values:s.row,history,canPreview:!paid&&String(s.row[14])!=='Annullato',canAdjust:paid&&s.row[21]==='Saldato'&&s.row[14]==='Approvato'&&!s.events.some(e=>e.shiftId===id&&e.operation==='RETTIFICA'),paid,canSave:false};
   }finally{lock.releaseLock();}
 }
 function anteprimaInterfacciaPrestazioniTest_(identity,json){
   if(typeof json!=='string'||json.length>4000)throw Error('Richiesta non valida.');
   const cmd=JSON.parse(json);
-  if(!cmd||cmd.action!=='CORREGGI'||!['MODIFICA','ANNULLA'].includes(cmd.operation)||(cmd.reportId===''?cmd.reportRevision!==null:typeof cmd.reportId!=='string'||!Number.isSafeInteger(cmd.reportRevision)))throw Error('Operazione non disponibile.');
+  if(!cmd||cmd.action!=='CORREGGI'||!['MODIFICA','ANNULLA','RETTIFICA'].includes(cmd.operation)||(cmd.reportId===''?cmd.reportRevision!==null:typeof cmd.reportId!=='string'||!Number.isSafeInteger(cmd.reportRevision)))throw Error('Operazione non disponibile.');
   const p=anteprimaArchivioPrestazioniTest_(identity,cmd);
-  if(p.duplicate||!p.shift||!p.event||p.event.revision!==cmd.revision)throw Error('Anteprima non disponibile.');
-  return {test:true,id:cmd.shiftId,revision:cmd.revision,requestId:cmd.requestId,operation:cmd.operation,before:p.event.before,after:p.shift.after,calculation:p.event.calculation,requiresNewAdminDecision:p.shift.requiresNewAdminDecision,...anteprimaConfermaPrestazioniTest_(p)};
+  if(p.duplicate||!p.event||p.event.revision!==cmd.revision||(cmd.operation==='RETTIFICA'?(!p.adjustment||p.shift):!p.shift))throw Error('Anteprima non disponibile.');
+  return {test:true,id:cmd.shiftId,revision:cmd.revision,requestId:cmd.requestId,operation:cmd.operation,before:p.event.before,after:p.shift?p.shift.after:p.adjustment.corrected,calculation:p.event.calculation,requiresNewAdminDecision:!!(p.shift&&p.shift.requiresNewAdminDecision),...(p.adjustment?{adjustment:{deltaCents:p.adjustment.deltaCents,direction:p.adjustment.direction,status:p.adjustment.status}}:{}),...anteprimaConfermaPrestazioniTest_(p)};
 }
 
 /** Read-only report queue in the signed administrator bridge. */
@@ -294,4 +296,17 @@ function anteprimaSegnalazioneCentraleTest_(person,data){
 function salvaSegnalazioneCentraleTest_(person,data){
  if(!data||Object.keys(data).sort().join(',')!=='command,confirmed,digest,person'||data.person!==person||typeof data.command!=='string')throw Error('Richiesta non valida.');
  return salvaFlussoPrestazioniCentraleTest_(person,'staff',data.command,data.digest,data.confirmed);
+}
+
+
+/** Reconcile original payment before any paid correction. Repeated paid
+ * corrections stay blocked until their effective historical rows are integrated
+ * into all overlap and report readers. Identical request replay remains safe. */
+function preparaContestoRettificaArchivioTest_(state,cmd){
+ if(cmd.action!=='CORREGGI'||cmd.operation!=='RETTIFICA'||state.snapshot.events.some(e=>e.requestId===cmd.requestId))return;
+ const paid=state.paidContext();
+ if(paid.previousIds.length)throw Error('Rettifica precedente presente: riconciliazione necessaria.');
+ // An accompaniment has no recoverable hourly rate. Do not invent one.
+ if(state.snapshot.row[8]==='Accompagnamento'&&cmd.edit&&cmd.edit.activity!=='Accompagnamento')throw Error('Tariffa oraria storica non verificabile.');
+ Object.assign(state.snapshot.calculationContext,paid);
 }
