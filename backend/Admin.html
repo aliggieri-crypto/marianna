@@ -970,7 +970,7 @@ function shiftCorrHistory_(history){
  const out=$('#shiftCorrHistory');out.replaceChildren();out.append(node('h3','','Storico delle correzioni'));
  if(!history.length)out.append(node('p','meta','Nessuna correzione registrata.'));
  history.slice().reverse().forEach(h=>{
-  const d=node('details','card');d.append(node('summary','',String(h.operation)+' · '+corrHistoryDate(h.at)),node('p','','Autore: '+String(h.actor||'')),node('p','','Motivo: '+String(h.reason||'')),node('p','','Prima: '+shiftCorrSummary_(h.before)),node('p','','Dopo: '+shiftCorrSummary_(h.after||h.corrected)));
+  const d=node('details','card');d.append(node('summary','',String(h.operation)+' · '+corrHistoryDate(h.at)),node('p','','Autore: '+String(h.actor||'')),node('p','','Motivo: '+String(h.reason||'')),node('p','','Prima: '+shiftCorrSummary_(h.effectiveBefore||h.before)),node('p','','Dopo: '+shiftCorrSummary_(h.after||h.corrected)));
   out.append(d);
  });
 }
@@ -1004,6 +1004,7 @@ async function shiftCorrOpen_(button,p,operation,report=null){
   if(!data||data.test!==true||data.id!==p.id||typeof data.revision!=='string'||!Array.isArray(data.values)||data.values.length!==22||!Array.isArray(data.history))throw Error('Risposta non valida.');
   shiftCorrData_=data;$('#shiftCorrOriginal').append(node('h3','','Prestazione attuale'),node('p','',shiftCorrSummary_(data.values)));
   shiftCorrHistory_(data.history);
+  if(data.paid&&Array.isArray(data.originalValues))$('#shiftCorrOriginal').append(node('p','meta','Registrazione storica: '+shiftCorrSummary_(data.originalValues)));
   if(report)$('#shiftCorrOriginal').append(node('p','','Segnalazione da risolvere: '+report.description));
   if(operation==='STORICO'){$('#shiftCorrStatus').textContent='Storico aggiornato.';return;}
   if(operation==='RETTIFICA'?data.canAdjust!==true:data.canPreview!==true){$('#shiftCorrStatus').textContent=data.paid?'Prestazione saldata: rettifica non disponibile per questa registrazione o già presente.':'Prestazione non modificabile.';return;}
@@ -2876,7 +2877,7 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
   r.entries.forEach(e=>{
    const wrap=document.createElement('div'),b=document.createElement('button'),title=document.createElement('strong'),detail=document.createElement('span'),time=document.createElement('small');
    wrap.className='notif-entry'+(e.read?'':' unread');b.type='button';title.textContent=(e.read?'':'• ')+e.title;detail.textContent=e.detail;const d=new Date(e.at);time.textContent=Number.isNaN(d.getTime())?'':d.toLocaleString('it-IT',{timeZone:'Europe/Rome',dateStyle:'medium',timeStyle:'short'});
-   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;if(e.read){dialog.close();if(e.correction){adminReadForget_('prestazioni');adminReadForget_('segnalazioni');adminReadForget_('audit');}navigateApp(e.section);return;}request('mark',e.id,false,()=>{dialog.close();if(e.correction){adminReadForget_('prestazioni');adminReadForget_('segnalazioni');adminReadForget_('audit');}navigateApp(e.section);});});
+   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;if(e.read){dialog.close();if(e.correction){adminReadForget_('prestazioni');adminReadForget_('segnalazioni');adminReadForget_('rettifiche');adminReadForget_('audit');}navigateApp(e.section);return;}request('mark',e.id,false,()=>{dialog.close();if(e.correction){adminReadForget_('prestazioni');adminReadForget_('segnalazioni');adminReadForget_('rettifiche');adminReadForget_('audit');}navigateApp(e.section);});});
   });
   if(r.prefs&&!dirty)fillPrefs(r.prefs);
  }
