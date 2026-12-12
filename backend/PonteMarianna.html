@@ -849,6 +849,7 @@ function changeTab(next,options){
 }
 
 function descrizioneCompensoScheda(p){
+ if(p.status==='Annullato')return {valid:false,lines:['Questo lavoro è stato annullato. Non è da pagare.'],total:null};
  const d=p.compensation;
  const accomp=p.activity==='Accompagnamento';
  const validMoney=v=>Number.isSafeInteger(v)&&v>=0;
