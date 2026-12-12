@@ -10,9 +10,10 @@
  */
 function doGet(){
   verificaIdentitaPonte_();
-  return HtmlService.createHtmlOutputFromFile('PonteMarianna')
-    .setTitle('Marianna - DEV').setFaviconUrl('https://raw.githubusercontent.com/aliggieri-crypto/marianna/837598728611e5e591d0afe4c3de26572515ce83/assets/favicon-dev.svg')
-    .addMetaTag('viewport','width=device-width, initial-scale=1');
+  const output=HtmlService.createHtmlOutputFromFile('PonteMarianna').addMetaTag('viewport','width=device-width, initial-scale=1');
+  try{output.setTitle('Gestionale Marianna - Marianna - DEV');}catch(e){}
+  try{output.setFaviconUrl('https://raw.githubusercontent.com/aliggieri-crypto/marianna/b3d9466766917f97b25ddb91753b1b7f614b9f10/assets/favicon-dev.png');}catch(e){console.warn('Favicon DEV non disponibile.');}
+  return output;
 }
 function verificaIdentitaPonte_(){
   const props=PropertiesService.getScriptProperties();
