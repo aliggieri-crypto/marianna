@@ -324,3 +324,6 @@ function anteprimaCorrezionePrestazioneTest(json){return chiamaArchivioAdminMult
 function elencoSegnalazioniPrestazioniTest(){return chiamaArchivioAdminMultiTest_('elencoSegnalazioniPrestazioniTest',[]);}
 function anteprimaDecisioneSegnalazioneTest(json){return chiamaArchivioAdminMultiTest_('anteprimaDecisioneSegnalazioneTest',[json]);}
 function salvaCorrezionePrestazioneTest(json,digest,confirmed){return chiamaArchivioAdminMultiTest_('salvaCorrezionePrestazioneTest',[json,digest,confirmed]);}
+function elencoRettificheTest(){return chiamaArchivioAdminMultiTest_('elencoRettificheTest',[]);}
+function anteprimaRegolamentoRettificaTest(json){return chiamaArchivioAdminMultiTest_('anteprimaRegolamentoRettificaTest',[json]);}
+function salvaRegolamentoRettificaTest(json,digest,confirmed){return chiamaArchivioAdminMultiTest_('salvaRegolamentoRettificaTest',[json,digest,confirmed]);}
