@@ -172,7 +172,8 @@ jobs:
                       out.append((n,t,source))
                   return sorted(out)
               candidate=apply_patch(deployed)
-              editor_candidate=apply_patch(current)
+              editor_candidate=candidate
+              if current!=candidate:raise ValueError('Editor does not match reviewed candidate')
               if candidate==deployed:raise ValueError('Empty change')
               print('Verified exact reviewed sources for admin TEST; untouched files preserved.')
               if os.environ.get('PREFLIGHT_ONLY')=='yes':
@@ -267,7 +268,7 @@ jobs:
           except urllib.error.URLError:
               print('OAuth network error.')
               raise SystemExit(1)
-          except Exception:
-              print('OAuth authentication failed; no credentials or response body logged.')
+          except Exception as exc:
+              print('Resume stopped:',type(exc).__name__,'; no credentials or response body logged.')
               raise SystemExit(1)
           PY
