@@ -340,3 +340,22 @@ function dettagliRettificheReportTest_(plans,person,from,to,filter){
  }
  return out;
 }
+
+/** Payment-history view: settlements are distinct from original wage payments.
+ * Scope by authenticated role before returning any entry; no receipt or actor identity. */
+function storicoRegolamentiVisibiliTest_(plans,person,from,to,source){
+ if(!['all','sara','sonia'].includes(person)||!['all','Poste','Postepay','Contanti','unknown'].includes(source))throw Error('Filtri non validi.');
+ indiceRettificheEffettiveTest_(plans);
+ const rows=[];
+ for(const p of plans){
+  if(!p.settlement)continue;
+  const x=p.settlement,e=p.event;
+  if(e.action!=='REGOLA'||x.id!==e.requestId||x.person!==e.person||x.shiftId!==e.shiftId||!['sara','sonia'].includes(x.person)||
+    !['Poste','Postepay','Contanti'].includes(x.account)||!['Entrata','Uscita'].includes(x.direction)||!Number.isSafeInteger(x.cents)||x.cents<=0||
+    typeof x.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x.date))throw Error('Regolamento incoerente.');
+  if(person!=='all'&&person!==x.person||x.date<from||x.date>to||source!=='all'&&source!==x.account)continue;
+  rows.push({id:x.id,adjustmentId:x.adjustmentId,paymentId:x.paymentId,person:x.person,date:x.date,source:x.account,direction:x.direction,cents:x.cents});
+ }
+ rows.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
+ return {entries:rows,paidCents:rows.filter(r=>r.direction==='Uscita').reduce((n,r)=>n+r.cents,0),recoveredCents:rows.filter(r=>r.direction==='Entrata').reduce((n,r)=>n+r.cents,0)};
+}
