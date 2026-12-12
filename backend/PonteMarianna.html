@@ -1766,7 +1766,7 @@ function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#audi
  if(!from.value)from.value=date.slice(0,7)+'-01';if(!to.value)to.value=date;
  const seq=++auditSeq;out.replaceChildren();status.textContent='Caricamento…';btn.disabled=true;
  portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida.';return;}
- const labels={REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo Poste'};
+ const labels={CORREZIONE_PRESTAZIONE_TEST:'Correzione prestazione',REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo Poste'};
  r.entries.forEach(e=>{const card=document.createElement('article');card.className='audit-entry';const title=document.createElement('strong');title.textContent=labels[e.operation]||String(e.operation||'').replace(/_TEST$/,'').replace(/_/g,' ').toLowerCase();card.append(title);auditActorUi_(card,'Autore',{name:e.name,at:e.at});const detail=document.createElement('p');detail.textContent=e.detail||'';card.append(detail);const id=document.createElement('small');id.textContent=e.id?'Riferimento: '+e.id:'';card.append(id);out.append(card);});
  status.textContent=r.total===0?'Nessuna operazione nel periodo.':'Mostrate '+r.entries.length+' di '+r.total+' operazioni. '+(r.total>r.entries.length?'Riduci il periodo per vedere le altre.':'');
  }).withFailureHandler(()=>{if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditMariannaTest(from.value,to.value);
@@ -1969,7 +1969,7 @@ changeTab('home',{focus:false});
   r.entries.forEach(e=>{
    const wrap=document.createElement('div'),b=document.createElement('button'),title=document.createElement('strong'),detail=document.createElement('span'),time=document.createElement('small');
    wrap.className='notif-entry'+(e.read?'':' unread');b.type='button';title.textContent=(e.read?'':'• ')+e.title;detail.textContent=e.detail;const d=new Date(e.at);time.textContent=Number.isNaN(d.getTime())?'':d.toLocaleString('it-IT',{timeZone:'Europe/Rome',dateStyle:'medium',timeStyle:'short'});
-   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;if(e.read){dialog.close();changeTab(e.section);return;}request('mark',e.id,false,()=>{dialog.close();changeTab(e.section);});});
+   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;if(e.read){dialog.close();if(e.correction)mariannaInvalidateReads_();changeTab(e.section);return;}request('mark',e.id,false,()=>{dialog.close();if(e.correction)mariannaInvalidateReads_();changeTab(e.section);});});
   });
   
  }
