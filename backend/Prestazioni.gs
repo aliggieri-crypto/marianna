@@ -102,10 +102,10 @@ function pdfPersonaleTest(token,from,to){
  if(r.person!==person||identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');
  return mailReportAutorizza_({test:true,person:r.person,filename:r.filename,base64:r.base64,mimeType:r.mimeType,message:r.message,recipient:mailReportRecapitoPersonale_(person)},'personale:'+person);
 }
-function registraPersonaleTest(token,p){return registraPersonaleInterno_(token,p);}
+function registraPersonaleTest(token,p,requestId){return registraPersonaleInterno_(token,p,requestId);}
 function pageResult_(ok,message,kind){return {test:true,ok:ok,message:message,conflict:kind==='duplicate'};}
 
-function registraPersonaleInterno_(token,p) {
+function registraPersonaleInterno_(token,p,requestId) {
   try {
     if(!p||Object.keys(p).sort().join(',')!=='attivita,data,ingresso,mezzo,note,rimborso,uscita')throw Error('Richiesta non valida.');
     const person=identitaLinkPersonale_(token);
@@ -152,6 +152,9 @@ function registraPersonaleInterno_(token,p) {
     }
     try {
       if(identitaLinkPersonale_(token)!==person)throw Error('Accesso revocato.');
+      const mode=props.getProperty('STAFF_CENTRAL_WRITES_TEST');
+      if(mode==='true')return registraPersonaleCentraleTest_(props,person,{id:requestId||Utilities.getUuid(),person:person.toLowerCase(),date,start,end,activity,mezzo,notes:note,ticketCents:refund,withForfait:accomp});
+      if(mode&&mode!=='false'||props.getProperty('SHIFT_CORRECTIONS_ENABLED_TEST')==='true')return pageResult_(false,'Registrazione temporaneamente non disponibile.');
       const book = SpreadsheetApp.openById(sheetId);
       if (book.getId() !== MARIANNA.testSpreadsheetId ||
           !/archivio test prestazioni/i.test(book.getName())) {
@@ -795,4 +798,28 @@ function storicoCorrezioniPersonaleTest(token){
  const history=storicoCorrezioniVisibileTest_(notifRegistroPrestazioniTest_(book),'staff',person);
  if(identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');
  return {test:true,person,corrections:history.corrections.slice(0,200),reports:history.reports.slice(0,200),extra:Math.max(0,history.corrections.length-200)+Math.max(0,history.reports.length-200)};
+}
+
+/** Called only after token verification, with local lock held through the remote write.
+ * Never send the personal access token or use the administrator secret.
+ * Once central mode is selected, do not fall back to the local spreadsheet.
+ */
+function registraPersonaleCentraleTest_(props,person,data){
+ const url=String(props.getProperty('STAFF_CENTRAL_URL_TEST')||'').trim(),key=String(props.getProperty('STAFF_CENTRAL_SECRET_TEST')||'');
+ if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url)||key.length<64||key===String(props.getProperty('BRIDGE_SECRET')||'')||
+    props.getProperty('SPREADSHEET_ID')!==MARIANNA.testSpreadsheetId||!MARIANNA.allowedPeople.includes(person)||data.person!==person.toLowerCase()||
+    typeof data.id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(data.id))return pageResult_(false,'Servizio centrale non configurato.');
+ const timestamp=Date.now(),nonce=Utilities.getUuid(),action='staffRegistraPrestazioneTest',body=JSON.stringify(data);
+ const signed=['staff-central-v1',timestamp,nonce,data.person,action,body].join('\n');
+ const signature=Utilities.computeHmacSha256Signature(signed,key).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
+ try{
+  const response=UrlFetchApp.fetch(url,{method:'post',contentType:'application/json',muteHttpExceptions:true,followRedirects:true,
+    payload:JSON.stringify({version:1,person:data.person,action,data,timestamp,nonce,signature})});
+  if(response.getResponseCode()!==200)throw Error('Risposta non confermata.');
+  const result=JSON.parse(response.getContentText()),r=result&&result.data;
+  if(!result||result.ok!==true||result.test!==true||!r||r.test!==true)throw Error('Esito non confermato.');
+  if(r.conflict===true)return pageResult_(false,'Esiste già una prestazione sovrapposta oppure i dati sono da verificare. Nessuna nuova registrazione.','duplicate');
+  if(r.id!==data.id||typeof r.duplicate!=='boolean')throw Error('Esito non confermato.');
+  return pageResult_(true,'Prestazione inviata. Rimane in attesa di verifica e approvazione.');
+ }catch(e){return pageResult_(false,'Invio non confermato. Controlla il riepilogo prima di riprovare.');}
 }
