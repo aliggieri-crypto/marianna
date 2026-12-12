@@ -70,15 +70,17 @@ function registraPrestazioneMariannaPonteTest_(p,email){
   return registraPrestazioneManualePonteTest_(p,email,'marianna');
 }
 function registraPrestazioneManualePonteTest_(p,email,role){
-  if(!['amministratore','marianna'].includes(role))throw new Error('Ruolo non autorizzato.');
-  const source=role==='amministratore'?'Admin manuale TEST':'Marianna manuale TEST';
+  if(!['amministratore','marianna','assistente'].includes(role))throw new Error('Ruolo non autorizzato.');
+  const source=role==='amministratore'?'Admin manuale TEST':role==='marianna'?'Marianna manuale TEST':'Area personale TEST';
   const props=PropertiesService.getScriptProperties(),identity=String(email||'').trim().toLowerCase();
   const expected=String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();
-  if(!(role==='amministratore'?adminEmailConsentitaMulti_(props,identity):expected&&identity===expected))throw new Error('Accesso non autorizzato.');
+  const staff=role==='assistente';
+  if(!(staff?props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&['sara','sonia'].includes(identity)&&p&&p.person===identity:role==='amministratore'?adminEmailConsentitaMulti_(props,identity):expected&&identity===expected))throw new Error('Accesso non autorizzato.');
   const v=validaRegistrazionePrestazioneAdminPonteTest_(p);
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(15000))throw new Error('Archivio occupato.');
   try{
+    if(staff&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true')throw Error('Registrazione centrale non disponibile.');
     const sheets=schedeRegistrazioneAdminPonteTest_(),sh=sheets.shifts;
     const people=leggiPersoneRegistrazioneAdminPonteTest_(sheets.people);
     const person=people.find(function(x){return x.id===v.person;});
@@ -97,11 +99,11 @@ function registraPrestazioneManualePonteTest_(p,email,role){
     const previousAudit=auditRows.filter(function(r){return String(r[1])==='REGISTRA_PRESTAZIONE_TEST'&&String(r[4])===v.id;});
     function writeAudit(){
       if(previousAudit.length===0)audit.appendRow([new Date(),'REGISTRA_PRESTAZIONE_TEST',identity,
-        role,v.id,'Registrazione manuale (TEST)']);
+        role,v.id,staff?'Registrazione area personale (TEST)':'Registrazione manuale (TEST)']);
     }
     if(same.length){
       const r=same[0];
-      if(same.length!==1||String(r[16])!==source||
+      if(same.length!==1||staff&&previousAudit.length!==1||String(r[16])!==source||
         String(r[3])!==v.person||dataPonte_(r[2])!==v.date||clock(r[5])!==v.start||clock(r[6])!==v.end||
         String(r[8])!==v.activity||String(r[9]||'')!==v.mezzo||denaroPonte_(r[10])!==v.ticketCents||
         (v.activity==='Accompagnamento'?denaroPonte_(r[11])<=0:denaroPonte_(r[11])!==0)||
@@ -125,9 +127,21 @@ function registraPrestazioneManualePonteTest_(p,email,role){
     const fields=[v.id,new Date(),v.date,v.person,person.name,v.start,v.end,
       Math.round(v.minutes/60*100)/100,v.activity,v.mezzo,v.ticketCents/100,extra/100,
       '','','In attesa','',source,'','',safe,'','Non saldato'];
-    sh.appendRow(fields);
-    SpreadsheetApp.flush();
-    writeAudit();
+    if(staff){
+      if(typeof Sheets==='undefined'||!Sheets.Spreadsheets)throw Error('Servizio Sheets non disponibile.');
+      const book=sh.getParent();
+      if(book.getId()!==props.getProperty('SPREADSHEET_ID')||book.getId()!==props.getProperty('SHIFT_CORRECTIONS_DEV_ARCHIVE_ID')||! /archivio test prestazioni/i.test(book.getName()))throw Error('Archivio non autorizzato.');
+      const entry=fields.slice();entry[1]=fields[1].toISOString();entry[19]=v.notes;
+      const trace=[entry[1],'REGISTRA_PRESTAZIONE_TEST',identity,role,v.id,'Registrazione area personale (TEST)'];
+      SpreadsheetApp.flush();
+      // One atomic request; never retry a transport error. A repeated request with
+      // the same UUID is reconciled from the exact row and audit under this lock.
+      Sheets.Spreadsheets.batchUpdate({requests:[correzioneAppendTest_(sh,[entry]),correzioneAppendTest_(audit,[trace])]},book.getId());
+    }else{
+      sh.appendRow(fields);
+      SpreadsheetApp.flush();
+      writeAudit();
+    }
     return {test:true,duplicate:false,id:v.id,hours:fields[7]};
   }finally{lock.releaseLock();}
 }
