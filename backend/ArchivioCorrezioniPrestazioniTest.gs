@@ -148,3 +148,35 @@ function anteprimaInterfacciaPrestazioniTest_(identity,json){
   if(p.duplicate||!p.shift||!p.event||p.event.revision!==cmd.revision)throw Error('Anteprima non disponibile.');
   return {test:true,id:cmd.shiftId,revision:cmd.revision,requestId:cmd.requestId,operation:cmd.operation,before:p.event.before,after:p.shift.after,calculation:p.event.calculation,requiresNewAdminDecision:p.shift.requiresNewAdminDecision,canSave:false};
 }
+
+/** Read-only report queue in the signed administrator bridge. */
+function elencoSegnalazioniPrestazioniTest_(identity){
+ const book=contestoArchivioPrestazioniTest_(identity),lock=LockService.getScriptLock();
+ if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+ try{
+  const schema=schemaFlussoPrestazioniTest_(),sh=correzioniSheetTest_(book,'Registro correzioni prestazioni',schema.journal);
+  const n=sh.getLastRow();if(n>30001)throw Error('Registro troppo grande.');
+  const reg=leggiRegistroPrestazioniTest_(n>1?sh.getRange(2,1,n-1,7).getValues():[]);
+  return proiezioneSegnalazioniAdminTest_(reg);
+ }finally{lock.releaseLock();}
+}
+function proiezioneSegnalazioniAdminTest_(reg){
+ if(!reg||!Array.isArray(reg.reports))throw Error('Registro non valido.');
+ const open=reg.reports.filter(x=>['IN_ATTESA','IN_ESAME'].includes(x.status)),closed=reg.reports.filter(x=>!['IN_ATTESA','IN_ESAME'].includes(x.status));
+ if(open.length>500)throw Error('Troppe segnalazioni aperte.');
+ return {test:true,openCount:open.length,entries:open.slice().reverse().concat(closed.slice().reverse().slice(0,100)),canSave:false};
+}
+/** A decision is only a simulation until persistence and notification are enabled. */
+function anteprimaDecisioneSegnalazioneTest_(identity,json){
+ const book=contestoArchivioPrestazioniTest_(identity);
+ if(typeof json!=='string'||json.length>4000)throw Error('Richiesta non valida.');
+ const cmd=JSON.parse(json);
+ if(!cmd||!['ESAMINA','RESPINGI'].includes(cmd.action)||typeof cmd.shiftId!=='string')throw Error('Decisione non disponibile.');
+ const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+ try{
+  const {snapshot}=snapshotArchivioPrestazioniTest_(book,cmd.shiftId);
+  const p=pianoFlussoPrestazioniTest_(snapshot,cmd,{role:'amministratore',id:identity},new Date().toISOString());
+  if(p.duplicate||!p.report||p.shift||p.adjustment)throw Error('Anteprima non valida.');
+  return {test:true,requestId:cmd.requestId,reportId:p.report.id,status:p.report.status,canSave:false};
+ }finally{lock.releaseLock();}
+}
