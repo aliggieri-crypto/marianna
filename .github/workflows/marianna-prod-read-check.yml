@@ -1,0 +1,75 @@
+name: Marianna PROD - Read-only configuration check
+on:
+  push:
+    branches: [prod]
+    paths: ['.github/workflows/marianna-prod-read-check.yml']
+permissions: {}
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/prod'
+    runs-on: ubuntu-latest
+    environment: marianna-prod
+    timeout-minutes: 5
+    steps:
+      - name: Validate credentials and pinned production project identities without mutations
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          WRITE_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          APPROVAZIONI: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          PONTE: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          PORTALE: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ARCHIVIO: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.parse, urllib.error
+          def request(url, token=None, data=None):
+              req = urllib.request.Request(url, data=data, headers={'Authorization':'Bearer '+token} if token else {})
+              with urllib.request.urlopen(req,timeout=20) as res:
+                  return json.load(res)
+          def token(key, scope):
+              result = request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({
+                  'client_id':os.environ['CLIENT_ID'],'client_secret':os.environ['CLIENT_SECRET'],
+                  'refresh_token':os.environ[key],'grant_type':'refresh_token'}).encode())
+              scopes = set(result.get('scope','').split())
+              if scope not in scopes or not scopes.issubset({scope,scope+'.readonly'}):
+                  raise ValueError('Unexpected scope')
+              return result['access_token']
+          def norm(s):
+              return s.strip().casefold().replace('–','-').replace('—','-')
+          stage = 'credentials'
+          try:
+              read = token('READ_TOKEN','https://www.googleapis.com/auth/script.projects.readonly')
+              print('Read credential verified.')
+              write = token('WRITE_TOKEN','https://www.googleapis.com/auth/script.projects')
+              print('Write credential scope verified; no write performed.')
+              deploy = token('DEPLOY_TOKEN','https://www.googleapis.com/auth/script.deployments')
+              print('Deployment credential scope verified; no publication performed.')
+              projects = {'APPROVAZIONI':'marianna - approvazioni prod','PONTE':'marianna - ponte archivio prod','PORTALE':'marianna - portale autenticato prod','ARCHIVIO':'marianna - archivio operativo prod'}
+              ids = [os.environ[k].strip() for k in projects]
+              if not all(ids) or len(set(ids)) != len(ids):
+                  raise ValueError('Invalid or duplicate identifiers')
+              for key,title in projects.items():
+                  stage = key
+                  sid = os.environ[key].strip()
+                  base = 'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(sid,safe='')
+                  meta = request(base,read)
+                  if meta.get('scriptId') != sid or norm(meta.get('title','')) != title:
+                      raise ValueError('Project identity mismatch')
+                  if key == 'ARCHIVIO' and not meta.get('parentId'):
+                      raise ValueError('Archive parent mismatch')
+                  a = request(base+'/content',read)
+                  if a.get('scriptId') != sid or not a.get('files'):
+                      raise ValueError('Source identity mismatch')
+                  listing = request(base+'/deployments',deploy)
+                  print(key, 'identity and source access verified; deployments page count:',len(listing.get('deployments',[])))
+              print('All production identities verified; no Google mutations performed.')
+          except urllib.error.HTTPError as e:
+              print('Check failed at',stage,'HTTP status',e.code)
+              raise SystemExit(1)
+          except Exception as e:
+              print('Check failed at',stage,'category',type(e).__name__)
+              raise SystemExit(1)
+          PY
