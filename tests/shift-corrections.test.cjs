@@ -304,3 +304,57 @@ test('staff history endpoint verifies token before and after read and only passe
  assert.equal(c.storicoCorrezioniPersonaleTest('token').person,'sara');
  let calls=0;c.identitaLinkPersonale_=()=>++calls===1?'Sara':'Sonia';assert.throws(()=>c.storicoCorrezioniPersonaleTest('token'),/non autorizzato/);
 });
+
+vm.runInContext(fs.readFileSync('backend/RettificheSaldateTest.gs','utf8'),context);
+const paidRecord=()=>{const r=paid();r[14]='Approvato';return r;};
+const paymentRows=()=>[['payment-test','2026-01-03','sara','2026-01-01','2026-01-02',3,30,'admin','2026-01-03','CONFERMATO_TEST','Contanti']];
+const detailRows=()=>[['payment-test',id,30,'2026-01-03']];
+const paidPlan=(end='13:00',n=20)=>workflow({...snap(),row:paidRecord(),calculationContext:pc()},{...correction(),operation:'RETTIFICA',requestId:req(n),edit:{...edit(),end}},admin);
+const settlementCommand=(p,n=21)=>({requestId:req(n),adjustmentId:p.adjustment.id,revision:context.correzioneDigestTest_(p.adjustment),account:'Contanti',date:'2026-12-12',reference:'Ricevuta test '+n,confirmed:true});
+const settle=(plans,cmd,a=admin)=>context.pianoRegolamentoRettificaTest_(plans,cmd,a,'2026-12-12T11:00:00Z','2026-12-12');
+test('paid correction reconciles original confirmed payment, details and unique historical rate',()=>{
+ const r=paidRecord(),p=paymentRows(),d=detailRows(),s=[r];
+ const v=context.riconciliaRettificaSaldataTest_(r,p,d,s);
+ assert.equal(v.paidCents,3000);assert.equal(v.confirmedPaymentId,'payment-test');assert.equal(v.historicalRateCents,1000);
+ assert.throws(()=>context.riconciliaRettificaSaldataTest_(r,[...p,...p],d,s),/non confermato/);
+ assert.throws(()=>context.riconciliaRettificaSaldataTest_(r,p,[...d,...d],s),/non univoco/);
+ assert.throws(()=>context.riconciliaRettificaSaldataTest_(r,p,d,[...s,...s]));
+ p[0][6]=31;assert.throws(()=>context.riconciliaRettificaSaldataTest_(r,p,d,s),/Totale pagamento/);
+ const short=r.slice();short[6]='09:01';short[12]=0.17;assert.throws(()=>context.rettificaTariffaStoricaTest_(short),/non univoca/);
+ const accompaniment=r.slice();accompaniment[8]='Accompagnamento';accompaniment[12]=0;assert.equal(context.rettificaTariffaStoricaTest_(accompaniment),null);
+});
+test('positive and negative settlements use original obligation exactly and are not new ordinary wages',()=>{
+ for(const [end,direction,amount] of [['13:00','Uscita',1000],['11:00','Entrata',1000]]){
+  const p=paidPlan(end),cmd=settlementCommand(p),before=JSON.stringify(p),s=settle([p],cmd);
+  assert.equal(s.settlement.direction,direction);assert.equal(s.settlement.cents,amount);assert.equal(s.settlement.paymentId,'payment-test');
+  assert.equal(s.shift,null);assert.equal(s.canSave,false);assert.equal(JSON.stringify(p),before);
+  const rec=context.statoRettificheSaldateTest_([p,s]).records[0];assert.equal(rec.status,'REGOLATA');
+  const summary=context.riepilogoRettificheSaldateTest_([p,s],'2026-12-01','2026-12-31');
+  assert.equal(summary.paidAdjustmentCents,direction==='Uscita'?1000:0);assert.equal(summary.recoveredAdjustmentCents,direction==='Entrata'?1000:0);
+  assert.equal(summary.pendingPayCents,0);assert.equal(summary.pendingRecoverCents,0);
+  assert.equal(context.riepilogoRettificheSaldateTest_([p,s],'2026-01-01','2026-01-31').settlements.length,0);
+ }
+});
+test('settlement requires admin, real confirmation, valid date, exact revision and unique request',()=>{
+ const p=paidPlan(),cmd=settlementCommand(p),s=settle([p],cmd);
+ assert.equal(settle([p,s],cmd).duplicate,true);
+ assert.throws(()=>settle([p,s],{...cmd,account:'Postepay'}),/già utilizzato/);
+ assert.throws(()=>settle([p,s],{...cmd,requestId:req(22)}),/già regolata/);
+ assert.throws(()=>settle([p],cmd,sara),/non autorizzato/);
+ assert.throws(()=>settle([p],{...cmd,confirmed:false}));
+ assert.throws(()=>settle([p],{...cmd,date:'2026-12-13'}));
+ assert.throws(()=>settle([p],{...cmd,revision:'old'}),/cambiata/);
+ assert.throws(()=>settle([p],{...cmd,amount:2000}));
+ assert.throws(()=>context.statoRettificheSaldateTest_([p,s,{...s,event:{...s.event,requestId:req(99)},settlement:{...s.settlement,id:req(99)}}]),/duplicato/);
+});
+test('pending obligations never affect cash totals; settled adjustments enter cumulative basis exactly once',()=>{
+ const p=paidPlan(),cmd=settlementCommand(p),s=settle([p],cmd);
+ const pending=context.riepilogoRettificheSaldateTest_([p],'2026-12-01','2026-12-31');
+ assert.equal(pending.pendingPayCents,1000);assert.equal(pending.paidAdjustmentCents,0);
+ assert.throws(()=>context.contestoRettifichePrecedentiTest_([p],id,'payment-test',3000),/Regola prima/);
+ const prior=context.contestoRettifichePrecedentiTest_([p,s],id,'payment-test',3000);
+ assert.equal(prior.previousAdjustmentCents,1000);
+ assert.throws(()=>context.contestoRettifichePrecedentiTest_([p,s],id,'wrong',3000),/non riconciliate/);
+ const zero=workflow({...snap(),row:paidRecord(),calculationContext:pc()},{...correction(),operation:'RETTIFICA',requestId:req(40),edit:{...edit(),end:'12:00',notes:'Note corrette'}},admin);
+ assert.equal(zero.adjustment.status,'NESSUNA_DIFFERENZA');assert.throws(()=>settle([zero],settlementCommand(zero)),/senza differenza/);
+});
