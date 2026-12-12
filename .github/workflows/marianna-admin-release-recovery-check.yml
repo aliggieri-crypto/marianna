@@ -129,32 +129,36 @@ jobs:
                   if doc.get('scriptId') != script_id:
                       raise ValueError('Project mismatch')
                   return sorted((f['name'], f['type'], f['source']) for f in doc['files'])
-              if fingerprint!='dc999d434ed622523171af8b787d8eec3f45179d1fbaf5bb1cf08c7caf8faf19' or ver not in (70,72):
-                  raise ValueError('Unexpected deployment')
+              if fingerprint!='dc999d434ed622523171af8b787d8eec3f45179d1fbaf5bb1cf08c7caf8faf19':
+                  raise ValueError('Unexpected deployment identity')
               baseline=content(70)
               backup=content(71)
               previous=content(72)
               head=content()
               live=content(ver)
-              if baseline!=backup or baseline==previous:raise ValueError('Unexpected backup or candidate')
               import subprocess, pathlib
               old=subprocess.check_output(['git','show','e1b9ec25ccf91ef933b42c08cc56457eebef83a6:backend/Admin.html']).decode('utf-8')
               new=pathlib.Path('backend/Admin.html').read_bytes().decode('utf-8')
-              if old==new or 'adminSessionReads_' not in new:raise ValueError('Unexpected candidate')
-              matches=[f for f in baseline if f[0]=='Admin' and f[1]=='HTML' and f[2].rstrip('\n')==old.rstrip('\n')]
-              if len(matches)!=1:raise ValueError('Version 70 does not match reviewed navigation baseline')
-              original=matches[0]
-              replacement=(original[0],original[1],new.rstrip('\n')+original[2][len(original[2].rstrip('\n')):])
-              navigation=sorted(replacement if f==original else f for f in baseline)
+              def admin(rows):
+                  matches=[f[2] for f in rows if f[0]=='Admin' and f[1]=='HTML']
+                  if len(matches)!=1:raise ValueError('Missing unique Admin HTML')
+                  return matches[0]
+              def normalized(source):return source.rstrip('\n')
+              def differences(a,b):
+                  x={(n,t):v for n,t,v in a};y={(n,t):v for n,t,v in b}
+                  return sorted(n+' ('+t+')' for n,t in x.keys()|y.keys() if x.get((n,t))!=y.get((n,t)))
               print('Active version:',ver)
-              print('Backup matches original:',baseline==backup)
-              print('Editor equals version 70:',head==baseline)
-              print('Published equals version 70:',live==baseline)
-              print('Reviewed navigation baseline matches version 70: yes')
-              print('Navigation-only candidate changes exactly one HTML file: yes')
-              print('Previous version 72 equals navigation-only candidate:',previous==navigation)
-              if ver!=70 or head!=baseline or live!=baseline:raise ValueError('Unexpected active state; no write performed')
-              print('Read-only navigation preflight complete; no changes made.')
+              print('Backup 71 matches version 70:',baseline==backup)
+              print('Editor equals active version:',head==live)
+              print('Published Admin HTML equals reviewed GitHub navigation candidate:',normalized(admin(live))==normalized(new))
+              print('Published Admin HTML equals version 70:',normalized(admin(live))==normalized(admin(baseline)))
+              print('Version 70 Admin HTML equals reviewed baseline:',normalized(admin(baseline))==normalized(old))
+              print('Published Admin session navigation markers:',all(marker in admin(live) for marker in ('adminSessionReads_','adminCanReuse_','adminEconomicNavigate_','adminInvalidateSession_')))
+              print('Published Admin approval preflight marker:', 'adminSamePrestazione_' in admin(live))
+              print('Published vs version 70 changed files:',differences(baseline,live))
+              print('Published vs version 72 changed files:',differences(previous,live))
+              print('Editor vs published changed files:',differences(live,head))
+              print('Read-only active navigation inventory complete; no changes made.')
           except Exception as e:
               print('Inspection failed:',type(e).__name__,getattr(e,'code',''))
               raise SystemExit(1)
