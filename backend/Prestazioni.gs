@@ -72,8 +72,9 @@ function periodoPersonale_(from,to){
 }
 function riepilogoPersonaleTest(token,from,to){
  const person=identitaLinkPersonale_(token).toLowerCase(),period=periodoPersonale_(from,to);
- const report=datiReportPrestazioniPonteTest_({person:person,from:period.from,to:period.to,filter:'all'});
- const history=storicoPagamentiPonteTest_({person:person,from:period.from,to:period.to,source:'all'});
+ const book=archivioPonte_(),read=letturaRiepilogoPersonale_(book);
+ const report=datiReportPrestazioniPonteTest_({person:person,from:period.from,to:period.to,filter:'all'},read);
+ const history=storicoPagamentiPonteTest_({person:person,from:period.from,to:period.to,source:'all'},read);
  if(report.person!==person||history.person!==person||identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');
  return {test:true,person:person,from:from,to:to,rows:report.rows,totals:report.totals,
  payments:history.entries.map(dettaglioPagamentoPersonale_),paymentTotal:history.totalCents};
@@ -317,10 +318,11 @@ function denaroPonte_(v){
   return Math.round(n*100);
 }
 
-function storicoPagamentiPonteTest_(p){
+function storicoPagamentiPonteTest_(p,sharedRead){
  if(!p||Object.keys(p).sort().join(',')!=='from,person,source,to'||!['all','sara','sonia'].includes(p.person)||!['all','Poste','Postepay','Contanti','unknown'].includes(p.source))throw Error('Filtri non validi.');
- const period=controlloDatePonte_(p),book=archivioPonte_();
+ const period=controlloDatePonte_(p),book=sharedRead?null:archivioPonte_();
  function read(name,headers){
+  if(sharedRead)return sharedRead(name,headers);
   const sh=book.getSheetByName(name);if(!sh)throw Error('Scheda assente: '+name);
   const h=sh.getRange(1,1,1,headers.length).getDisplayValues()[0];
   if(headers.some((v,i)=>v!==null&&h[i]!==v))throw Error('Schema non valido: '+name);
@@ -384,7 +386,7 @@ function calcolaCompensoPrestazionePonteTest_(row,minutes,rate){
 
 /** Configurazione riservata al solo amministratore, applicata ai nuovi accompagnamenti. */
 function archivioPonte_(){return archivioPersonaleTest_();}
-function datiReportPrestazioniPonteTest_(p){
+function datiReportPrestazioniPonteTest_(p,sharedRead){
   const period=controlloDatePonte_(p);
   const person=String(p.person||'').trim().toLowerCase();
   const filter=String(p.filter||'all');
@@ -393,8 +395,9 @@ function datiReportPrestazioniPonteTest_(p){
     throw new Error('Selezione report non valida.');
   const days=(Date.parse(period.to)-Date.parse(period.from))/86400000;
   if(days>366)throw new Error('Seleziona al massimo un anno.');
-  const book=archivioPonte_();
+  const book=sharedRead?null:archivioPonte_();
   function read(name,headers){
+    if(sharedRead)return sharedRead(name,headers);
     const sh=book.getSheetByName(name);
     if(!sh)throw new Error('Scheda report assente: '+name);
     const head=sh.getRange(1,1,1,headers.length).getDisplayValues()[0];
@@ -734,3 +737,18 @@ function verificaAutorizzazioneEmailPersonaleTest(){verificaEditorPersonale_();r
 
 function notifichePersonaleTest(token){const person=identitaLinkPersonale_(token).toLowerCase();return notifListCoreTest_(archivioPersonaleTest_(),'staff',person);}
 function leggiNotificaPersonaleTest(token,id,all){const person=identitaLinkPersonale_(token).toLowerCase();return notifMarkCoreTest_(archivioPersonaleTest_(),'staff',person,String(id||''),all===true);}
+
+/** Request-local read reuse, only for the authenticated personal summary. */
+function letturaRiepilogoPersonale_(book){
+ const cache=new Map();
+ return function(name,headers){
+  let entry=cache.get(name);
+  if(!entry||entry.head.length<headers.length){
+   const sh=book.getSheetByName(name);if(!sh)throw Error('Scheda assente: '+name);
+   const head=sh.getRange(1,1,1,headers.length).getDisplayValues()[0],n=sh.getLastRow();
+   entry={head,rows:n>1?sh.getRange(2,1,n-1,headers.length).getValues():[]};cache.set(name,entry);
+  }
+  if(headers.some((v,i)=>v!==null&&v!==entry.head[i]))throw Error('Schema non valido: '+name);
+  return entry.rows.map(row=>row.slice(0,headers.length));
+ };
+}
