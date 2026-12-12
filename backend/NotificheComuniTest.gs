@@ -303,7 +303,7 @@ function indiceRettificheEffettiveTest_(plans){
   if(p.settlement){
    const x=p.settlement,a=index.get(e.shiftId);
    if(e.action!=='REGOLA'||!a||a.id!==x.adjustmentId||!a.pending||settled.has(x.adjustmentId)||x.person!==a.person||x.paymentId!==a.paymentId)throw Error('Regolamento incoerente.');
-   settled.add(x.adjustmentId);
+   settled.add(x.adjustmentId);a.pending=false;
   }
  }
  return index;
@@ -319,4 +319,24 @@ function righeEffettiveRettificheTest_(rows,plans){
  });
  if(seen.size!==index.size)throw Error('Prestazione rettificata mancante.');
  return result;
+}
+
+
+/** Keep the service-period report's original accounting totals intact.
+ * Show the effective service and its cumulative differences as a separate detail. */
+function dettagliRettificheReportTest_(plans,person,from,to,filter){
+ if(!['sara','sonia'].includes(person))throw Error('Persona non autorizzata.');
+ if(!['all','approved','paid'].includes(filter))return [];
+ const index=indiceRettificheEffettiveTest_(plans),out=[];
+ for(const a of index.values()){
+  if(a.person!==person)continue;
+  const originalDate=dataPonte_(a.original[2]),date=dataPonte_(a.row[2]);
+  if(!(originalDate>=from&&originalDate<=to||date>=from&&date<=to))continue;
+  const related=plans.filter(p=>p.event.shiftId===a.row[0]&&p.settlement);
+  const settled=related.reduce((n,p)=>n+(p.settlement.direction==='Uscita'?p.settlement.cents:-p.settlement.cents),0);
+  const historical=denaroPonte_(a.original[13]),pending=a.cumulativeDelta-settled;
+  if(![historical,settled,pending,a.calculation.totalCents].every(Number.isSafeInteger)||historical+a.cumulativeDelta!==a.calculation.totalCents)throw Error('Importi rettifica incoerenti.');
+  out.push({id:a.row[0],originalDate,originalStart:a.original[5],originalEnd:a.original[6],originalActivity:a.original[8],date,start:a.row[5],end:a.row[6],activity:a.row[8],historicalCents:historical,correctedCents:a.calculation.totalCents,settledDeltaCents:settled,pendingDeltaCents:pending});
+ }
+ return out;
 }
