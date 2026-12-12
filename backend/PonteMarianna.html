@@ -1843,9 +1843,14 @@ function simpleLoadHours(seq,snapshot){
      if(t.missing>0)card.append(monteLine('Ore non fatte nelle settimane finite',monteHours(t.missing)));
      if(t.extra>0)card.append(simpleNode('p','Attenzione: hai superato le ore previste in una o più settimane di '+monteHours(t.extra)+'.','simple-warning'));
     }else card.append(simpleNode('p','Non riesco a confrontare le ore. Chiedi aiuto.','simple-warning'));
-    if(counts.hourPending>0)card.append(simpleButton('Controlla '+counts.hourPending+(counts.hourPending===1?' prestazione':' prestazioni'),()=>simplePendingOpen(person,false),'simple-primary'));
-    else card.append(monteLine('Prestazioni da approvare',0));
-    if(t.pending>0)card.append(monteLine('Ore non ancora approvate (totali)',monteHours(t.pending)));
+    if(snapshot.adminPending>0){
+     if(counts.hourPending>0)card.append(simpleButton('Controlla '+counts.hourPending+(counts.hourPending===1?' prestazione':' prestazioni'),()=>simplePendingOpen(person,false),'simple-primary'));
+     else card.append(monteLine('Prestazioni da approvare',0));
+     if(t.pending>0)card.append(monteLine('Ore non ancora approvate (totali)',monteHours(t.pending)));
+    }else{
+     if(counts.hourPending>0)card.append(simpleButton(t.pending>0?'Ore da approvare: '+monteHours(t.pending):'Ore dei mesi passati da approvare',()=>simplePendingOpen(person,false),'simple-primary'));
+     else card.append(monteLine('Ore da approvare',monteHours(t.pending)));
+    }
     const acc=simpleNode('article',undefined,'simple-card');acc.append(simpleNode('h3','Accompagnamenti'),monteLine('Accompagnamenti fatti',counts.accomp));
     if(counts.accompPending>0)acc.append(simpleButton('Da approvare: '+counts.accompPending,()=>simplePendingOpen(person,true),'simple-primary'));
     else acc.append(monteLine('Da approvare',0));
