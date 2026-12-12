@@ -11,7 +11,7 @@
 function doGet(){
   verificaIdentitaPonte_();
   return HtmlService.createHtmlOutputFromFile('PonteMarianna')
-    .setTitle('Marianna · accesso personale TEST')
+    .setTitle('Marianna - DEV').setFaviconUrl('https://raw.githubusercontent.com/aliggieri-crypto/marianna/837598728611e5e591d0afe4c3de26572515ce83/assets/favicon-dev.svg')
     .addMetaTag('viewport','width=device-width, initial-scale=1');
 }
 function verificaIdentitaPonte_(){
