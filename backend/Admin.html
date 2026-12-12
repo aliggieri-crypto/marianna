@@ -1107,6 +1107,7 @@ function validaStoricoPagamenti(data,person,from,to,source){
   seen.add(e.id);
  });
  if(data.entries.reduce((a,e)=>a+e.cents,0)!==data.totalCents)throw Error('Totale storico non coerente.');
+ if(data.regolamenti){const r=data.regolamenti;if(!Array.isArray(r.entries)||r.entries.some(e=>!e.id||seen.has(e.id)||!['sara','sonia'].includes(e.person)||person!=='all'&&e.person!==person||e.date<from||e.date>to||!['Poste','Postepay','Contanti'].includes(e.source)||source!=='all'&&source!==e.source||!['Entrata','Uscita'].includes(e.direction)||!Number.isSafeInteger(e.cents)||e.cents<=0)||new Set(r.entries.map(e=>e.id)).size!==r.entries.length||r.entries.filter(e=>e.direction==='Uscita').reduce((n,e)=>n+e.cents,0)!==r.paidCents||r.entries.filter(e=>e.direction==='Entrata').reduce((n,e)=>n+e.cents,0)!==r.recoveredCents)throw Error('Regolamenti non coerenti.');}
  return data;
 }
 function totaliStoricoPagamenti(entries){
@@ -1147,6 +1148,7 @@ function disegnaStoricoSaldo(data){
  overview.append(node('h3','','Storico dei pagamenti confermati'),node('strong','','Totale saldato: '+eur(data.totalCents)));
  righeStoricoPagamenti(data.entries).forEach(s=>overview.append(node('div','',s)));
  target.append(overview);
+ if(data.regolamenti?.entries.length){const reg=node('div','summary');reg.append(node('h3','','Regolamenti delle rettifiche (separati dai pagamenti originali)'),node('p','','Corrisposti: '+eur(data.regolamenti.paidCents)+' · Recuperati: '+eur(data.regolamenti.recoveredCents)));for(const e of data.regolamenti.entries)reg.append(node('p','',e.date+' · '+(e.person==='sara'?'Sara':'Sonia')+' · '+nomeFonteLiquidita(e.source)+' · '+e.direction+' '+eur(e.cents)));target.append(reg);}
  const people=data.person==='all'?['sara','sonia']:[data.person];
  people.forEach(id=>{
   const entries=data.entries.filter(e=>e.person===id),box=node('div','summary');
