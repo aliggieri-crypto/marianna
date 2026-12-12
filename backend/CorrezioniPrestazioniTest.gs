@@ -21,7 +21,8 @@ function pianoCorrezionePrestazioneTest_(row,edit,ctx){
      (payId||ctx.confirmedPaymentId||ctx.hasPaymentDetail!==false||!['','Non saldato'].includes(payment)))
     throw Error('Stato contabile da riconciliare.');
   if(paid!==(ctx.operation==='RETTIFICA'))throw Error('Operazione incompatibile con il pagamento.');
-  const before=row.slice(),after=row.slice();
+  const before=row.slice(),effectiveBefore=paid&&ctx.effectiveBefore?ctx.effectiveBefore.slice():before.slice(),after=effectiveBefore.slice();
+  if(effectiveBefore.length!==22||[0,1,3,4,12,13,14,15,16,17,18,20,21].some(i=>JSON.stringify(effectiveBefore[i])!==JSON.stringify(before[i])))throw Error('Base storica rettifica incoerente.');
   const clock=x=>x instanceof Date?Utilities.formatDate(x,'Europe/Rome','HH:mm'):String(x||'').trim();
   const reasonText=reason;
   if(ctx.operation==='ANNULLA'){
@@ -44,7 +45,7 @@ function pianoCorrezionePrestazioneTest_(row,edit,ctx){
   let forfait=0;
   if(v.activity==='Accompagnamento'){
     // Conserva il forfait storico se l'attività non cambia.
-    forfait=String(row[8])==='Accompagnamento'?denaroPonte_(row[11]):ctx.forfaitCents;
+    forfait=String(effectiveBefore[8])==='Accompagnamento'?denaroPonte_(effectiveBefore[11]):ctx.forfaitCents;
     if(!Number.isSafeInteger(forfait)||forfait<=0)throw Error('Forfait da verificare.');
   }
   after[2]=v.date;after[5]=v.start;after[6]=v.end;after[7]=Math.round(v.minutes/60*100)/100;
@@ -55,12 +56,12 @@ function pianoCorrezionePrestazioneTest_(row,edit,ctx){
   const calc=calcolaCompensoPrestazionePonteTest_(after,v.minutes,rate);
   const fields=[2,5,6,7,8,9,10,11,19];
   const comparable=(r,i)=>i===2?dataPonte_(r[i]):i===5||i===6?clock(r[i]):i===7?Number(r[i]):i===10||i===11?denaroPonte_(r[i]):String(r[i]||'');
-  if(fields.every(i=>comparable(before,i)===comparable(after,i)))throw Error('Nessuna variazione.');
+  if(fields.every(i=>comparable(effectiveBefore,i)===comparable(after,i)))throw Error('Nessuna variazione.');
   if(paid){
     if(!Number.isSafeInteger(ctx.previousAdjustmentCents)||!Number.isSafeInteger(ctx.paidCents+ctx.previousAdjustmentCents)||ctx.paidCents+ctx.previousAdjustmentCents<0)
       throw Error('Rettifiche precedenti da verificare.');
     const delta=calc.totalCents-ctx.paidCents-ctx.previousAdjustmentCents;
-    return {id,person,operation:ctx.operation,reason:reasonText,before,after:null,editable:[],corrected:after,calculation:calc,paymentId:payId,deltaCents:delta,direction:delta>0?'DA_CORRISPONDERE':delta<0?'DA_RECUPERARE':'NESSUNA_DIFFERENZA',requiresNewAdminDecision:false};
+    return {id,person,operation:ctx.operation,reason:reasonText,before,effectiveBefore,after:null,editable:[],corrected:after,calculation:calc,paymentId:payId,deltaCents:delta,direction:delta>0?'DA_CORRISPONDERE':delta<0?'DA_RECUPERARE':'NESSUNA_DIFFERENZA',requiresNewAdminDecision:false};
   }
   after[12]='';after[13]='';after[17]='';after[18]='';
   after[14]=state==='Da verificare'?'Da verificare':'In attesa';
