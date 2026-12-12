@@ -226,7 +226,7 @@ const portalLoadingRunner_=(()=>{
 <label>Descrizione<textarea id="staffReportDescription" required maxlength="500" rows="4" style="width:100%"></textarea></label>
 <button type="submit" id="staffReportPreview">Verifica segnalazione</button>
 </form>
-<p class="muted">Modalità di prova: la segnalazione non viene ancora inviata.</p>
+<p class="muted">L’invio è disponibile solo dopo l’abilitazione del servizio TEST.</p>
 <button type="button" id="staffReportClose">Chiudi</button>
 </dialog>
 <script>
@@ -409,14 +409,30 @@ $('staffReportForm').addEventListener('submit',async e=>{
  if(!category||!description){$('staffReportStatus').textContent='Compila tipo e descrizione.';return;}
  const fields=[$('staffReportCategory'),$('staffReportDescription'),$('staffReportPreview')];fields.forEach(x=>x.disabled=true);$('staffReportStatus').textContent='Verifica in corso…';
  try{
-  const r=await staffReportRead_('anteprimaSegnalazionePersonaleTest',active,d.id,category,description);
+  if(!window.crypto||typeof crypto.randomUUID!=='function')throw Error('Identificativo sicuro non disponibile.');
+  const requestId=crypto.randomUUID();
+  const r=await staffReportRead_('preparaInvioSegnalazionePersonaleTest',active,d.id,category,description,requestId);
   if(seq!==staffReportSeq_||!dialog.open||active!==token)return;
-  if(!r||r.test!==true||r.id!==d.id||r.person!==person.toLowerCase()||r.category!==category||r.description!==description||r.canSave!==false)throw Error('Risposta non valida.');
+  if(!r||r.test!==true||r.id!==d.id||r.person!==person.toLowerCase()||r.category!==category||r.description!==description||typeof r.canSave!=='boolean')throw Error('Risposta non valida.');
   $('staffReportStatus').textContent='Segnalazione verificata. Non è stata inviata.';
+  if(!r.canSave)return;
+  const cmd=r.command;
+  if(!cmd||cmd.action!=='SEGNALA'||cmd.requestId!==requestId||cmd.shiftId!==d.id||cmd.category!==category||cmd.description!==description||!/^[0-9a-f]{64}$/.test(r.previewDigest||''))throw Error('Anteprima non valida.');
+  if(!await confermaInterna_('Confermi l’invio della segnalazione?','Invia segnalazione'))return;
+  if(seq!==staffReportSeq_||!dialog.open||active!==token)return;
+  $('staffReportStatus').textContent='Invio in corso…';$('staffReportClose').disabled=true;
+  try{
+   const saved=await staffReportRead_('inviaSegnalazionePersonaleTest',active,JSON.stringify(cmd),r.previewDigest,true);
+   if(seq!==staffReportSeq_||!dialog.open||active!==token)return;
+   if(!saved||saved.test!==true||saved.requestId!==requestId||saved.verified!==true)throw Error('Esito non verificato.');
+   staffHistoryClear_();$('staffReportForm').hidden=true;$('staffReportStatus').textContent='Segnalazione inviata e registrata. Puoi seguirla nello storico.';
+  }catch(e){if(seq===staffReportSeq_&&dialog.open){staffHistoryClear_();$('staffReportForm').hidden=true;$('staffReportStatus').textContent='Invio non confermato. Controlla lo storico prima di riprovare.';}}
+  finally{$('staffReportClose').disabled=false;}
  }catch(e){if(seq===staffReportSeq_&&dialog.open&&!secureFailure(e))$('staffReportStatus').textContent='Verifica non riuscita. Nessuna segnalazione inviata.';}
  finally{fields.forEach(x=>x.disabled=false);}
 });
 $('staffReportClose').addEventListener('click',()=>$('staffReportDialog').close());
+$('staffReportDialog').addEventListener('cancel',e=>{if($('staffReportClose').disabled)e.preventDefault();});
 $('staffReportDialog').addEventListener('close',()=>{staffReportClear_();if(staffReportLaunch_?.isConnected)staffReportLaunch_.focus();staffReportLaunch_=null;});
 
 function renderRows(){
