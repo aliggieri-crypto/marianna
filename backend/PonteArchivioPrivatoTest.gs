@@ -203,6 +203,26 @@ function leggiSpesePonte_(input){
     paidByPerson:Array.from(paidByPerson.values()).sort(function(a,b){return a.person.localeCompare(b.person,'it');}),
     totalCents:expenseCents+paidCents,entries:entries.slice(0,100),extra:Math.max(0,entries.length-100)};
 }
+/** Pending corrected shifts are for administrators only. Read narrow journal columns once per request.
+ * Missing journal is allowed on the pre-migration baseline, but not after activation.
+ */
+function correzioniRiservateAdminTest_(book){
+ const sh=book.getSheetByName('Registro correzioni prestazioni');
+ if(!sh){
+  if(PropertiesService.getScriptProperties().getProperty('SHIFT_CORRECTIONS_ENABLED_TEST')==='true')throw Error('Registro correzioni mancante.');
+  return new Set();
+ }
+ const headers=['ID richiesta','ID prestazione','ID persona','Data e ora ISO','Azione','Impronta richiesta','Evento JSON'];
+ if(sh.getLastColumn()!==headers.length||sh.getRange(1,1,1,headers.length).getDisplayValues()[0].some((v,i)=>v!==headers[i]))throw Error('Registro correzioni non conforme.');
+ const n=sh.getLastRow();if(n>30001)throw Error('Registro correzioni troppo grande.');
+ const rows=n>1?sh.getRange(2,1,n-1,5).getValues():[],seen=new Set(),ids=new Set();
+ for(const r of rows){
+  if(!r[0]||!r[1]||seen.has(String(r[0]))||!['sara','sonia'].includes(String(r[2]))||!['CORREGGI','SEGNALA','ESAMINA','RESPINGI','REGOLA'].includes(String(r[4])))throw Error('Registro correzioni incoerente.');
+  seen.add(String(r[0]));
+  if(r[4]==='CORREGGI')ids.add(String(r[1]));
+ }
+ return ids;
+}
 function leggiTurniPonte_(input){
   const d=controlloDatePonte_(input);
   const book=archivioPonte_(),sh=book.getSheetByName(PONTE_PRIVATO_TEST.sheets.shifts);
@@ -211,7 +231,7 @@ function leggiTurniPonte_(input){
   if(head[0]!=='ID prestazione'||head[2]!=='Data servizio'||head[14]!=='Stato verifica')
     throw new Error('Schema Prestazioni errato.');
   const n=sh.getLastRow(),raw=n>1?sh.getRange(2,1,n-1,22).getValues():[];
-  const rates=tariffeSchedePrestazioni_(book),traceIndex=auditIndiceTest_(book);
+  const rates=tariffeSchedePrestazioni_(book),traceIndex=auditIndiceTest_(book),reserved=correzioniRiservateAdminTest_(book);
   const result=[];
   raw.forEach(function(r){
     const person=String(r[3]||'').trim().toLowerCase();
@@ -220,7 +240,7 @@ function leggiTurniPonte_(input){
     const time=function(v){return v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'')};
     result.push({id:String(r[0]),date:date,person:String(r[4]||''),
       start:time(r[5]),end:time(r[6]),status:String(r[14]||'In attesa'),
-      paid:String(r[21]||''),activity:String(r[8]||''),note:String(r[19]||''),trace:auditPrestazioneTest_(r,traceIndex),
+      paid:String(r[21]||''),activity:String(r[8]||''),note:String(r[19]||''),trace:auditPrestazioneTest_(r,traceIndex),adminOnly:reserved.has(String(r[0]))&&['In attesa','Da verificare'].includes(String(r[14]||'In attesa').trim()),
       compensation:dettaglioSchedaPrestazione_(r,time(r[5]),time(r[6]),rates.get(person)??null)});
   });
   result.sort(function(a,b){
@@ -297,6 +317,7 @@ function decidiTurnoPonteTest_(data,identity){
       matching.push({row:i+2,data:r});});
     if(matching.length!==1)throw new Error('Turno non trovato oppure duplicato.');
     const item=matching[0],r=item.data;
+    if(correzioniRiservateAdminTest_(book).has(id))throw Error('Prestazione corretta: decisione riservata agli amministratori.');
     const person=String(r[3]||'').trim().toLowerCase();
     if(person!=='sara'&&person!=='sonia')
       throw new Error('Turno non autorizzato.');
@@ -687,7 +708,7 @@ function homeMariannaPonteTest_(p){
  const head=sh.getRange(1,1,1,22).getDisplayValues()[0];if(head[0]!=='ID prestazione'||head[3]!=='ID persona'||head[14]!=='Stato verifica'||head[20]!=='ID saldo'||head[21]!=='Stato pagamento')throw Error('Struttura prestazioni non valida.');
  const n=sh.getLastRow();if(n>30001)throw Error('Archivio troppo grande.');
  const rows=n>1?sh.getRange(2,1,n-1,22).getValues():[],rates=tariffeSchedePrestazioni_(book),index=auditIndiceTest_(book);
- const pending=[],ids=new Set(),counts={sara:{accomp:0,accompPending:0,hourPending:0},sonia:{accomp:0,accompPending:0,hourPending:0}};let futurePending=0,futureApproved=0,anomalies=0,earliest=today;
+ const reserved=correzioniRiservateAdminTest_(book),pending=[],ids=new Set(),counts={sara:{accomp:0,accompPending:0,hourPending:0},sonia:{accomp:0,accompPending:0,hourPending:0}};let futurePending=0,futureApproved=0,anomalies=0,adminPending=0,earliest=today;
  const validDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
  const time=v=>v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'').trim();
  const refs=new Set(auditRigheTest_(book,'Dettaglio saldi',4).map(r=>String(r[1]||'').trim()));
@@ -701,10 +722,11 @@ function homeMariannaPonteTest_(p){
   }
   const linked=!!String(r[20]||'').trim()||refs.has(id);
   if(paid==='Saldato'||linked){const payId=String(r[20]||'').trim();if(paid!=='Saldato'||!payId||!refs.has(id)||!index.payments.has(payId)||status!=='Approvato')anomalies++;else if(date>=first&&date<=today&&String(r[8])==='Accompagnamento')counts[person].accomp++;return;}
-  if(date>today){if(['In attesa','Da verificare'].includes(status))futurePending++;if(status==='Approvato')futureApproved++;return;}
+  if(date>today){if(['In attesa','Da verificare'].includes(status)&&!reserved.has(id))futurePending++;if(status==='Approvato')futureApproved++;return;}
   if(date<earliest)earliest=date;
   const isPending=['In attesa','Da verificare'].includes(status),isAccomp=String(r[8])==='Accompagnamento';
   if(isAccomp&&date>=first&&status!=='Rifiutato')counts[person].accomp++;
+  if(isPending&&reserved.has(id)){adminPending++;return;}
   if(isPending){if(isAccomp)counts[person].accompPending++;else counts[person].hourPending++;}
   if(!isPending)return;
   const start=time(r[5]),end=time(r[6]);
@@ -721,5 +743,5 @@ function homeMariannaPonteTest_(p){
  const due=people.reduce((s,r)=>s+(r.cents||0),0),complete=anomalies===0&&people.every(r=>r.available&&r.blocked===0);
  let month=null,prior=null;
  try{const result=budgetMensilePonteTest_({from:previous,to:last});month=result.months.find(x=>x.month===first.slice(0,7))||null;prior=result.months.find(x=>x.month===previous.slice(0,7))||null;}catch(e){}
- return {test:true,today,from:earliest,to:today,month,prior,pendingCount:pending.length,pending:pending.slice(0,100),futurePending,futureApproved,anomalies,people,due,complete,counts,available:homeDisponibilitaTest_(month,due,complete)};
+ return {test:true,today,from:earliest,to:today,month,prior,pendingCount:pending.length,pending:pending.slice(0,100),adminPending,futurePending,futureApproved,anomalies,people,due,complete,counts,available:homeDisponibilitaTest_(month,due,complete)};
 }
