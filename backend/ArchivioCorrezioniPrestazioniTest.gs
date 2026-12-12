@@ -90,9 +90,9 @@ function richiesteArchivioPrestazioniTest_(plan,location,journal,audit){
   }
   return requests;
 }
-function contestoArchivioPrestazioniTest_(identity){
+function contestoArchivioPrestazioniTest_(identity,role='amministratore'){
   const props=PropertiesService.getScriptProperties();
-  if(!adminEmailConsentitaMulti_(props,identity)||props.getProperty('ENVIRONMENT')!=='DEV')
+  if(props.getProperty('ENVIRONMENT')!=='DEV'||!(role==='amministratore'?adminEmailConsentitaMulti_(props,identity):role==='staff'&&['sara','sonia'].includes(identity)&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'))
     throw Error('Accesso non autorizzato.');
   const book=archivioPonte_();
   if(!props.getProperty('SHIFT_CORRECTIONS_DEV_ARCHIVE_ID')||book.getId()!==props.getProperty('SHIFT_CORRECTIONS_DEV_ARCHIVE_ID')||
@@ -151,17 +151,18 @@ function anteprimaConfermaPrestazioniTest_(plan){
  return scritturePrestazioniAbilitateTest_()?{canSave:true,previewDigest:improntaAnteprimaPrestazioniTest_(plan)}:{canSave:false};
 }
 /** Authenticated administrator route. Replan under central lock and fence any uncertain write. */
-function salvaArchivioPrestazioniTest_(identity,json,digest,confirmed){
+function salvaArchivioPrestazioniTest_(identity,json,digest,confirmed){return salvaFlussoPrestazioniCentraleTest_(identity,'amministratore',json,digest,confirmed);}
+function salvaFlussoPrestazioniCentraleTest_(identity,role,json,digest,confirmed){
  if(!scritturePrestazioniAbilitateTest_())throw Error('Scritture correzioni prestazioni non abilitate: collaudo integrazione necessario.');
- const book=contestoArchivioPrestazioniTest_(identity);
+ const book=contestoArchivioPrestazioniTest_(identity,role);
  if(confirmed!==true||typeof json!=='string'||json.length>4000||typeof digest!=='string'||!/^[0-9a-f]{64}$/.test(digest))throw Error('Conferma non valida.');
  const cmd=JSON.parse(json);
- if(!cmd||!['CORREGGI','ESAMINA','RESPINGI'].includes(cmd.action)||cmd.action==='CORREGGI'&&!['MODIFICA','ANNULLA'].includes(cmd.operation))throw Error('Operazione non disponibile.');
+ if(!cmd||!(role==='staff'?cmd.action==='SEGNALA':role==='amministratore'&&['CORREGGI','ESAMINA','RESPINGI'].includes(cmd.action))||cmd.action==='CORREGGI'&&!['MODIFICA','ANNULLA'].includes(cmd.operation))throw Error('Operazione non disponibile.');
  const lock=LockService.getScriptLock();if(!lock.tryLock(20000))throw Error('Archivio occupato.');
  try{
   if(!scritturePrestazioniAbilitateTest_())throw Error('Scritture non abilitate.');
   const state=snapshotArchivioPrestazioniTest_(book,cmd.shiftId);
-  const plan=pianoFlussoPrestazioniTest_(state.snapshot,cmd,{role:'amministratore',id:identity},new Date().toISOString());
+  const plan=pianoFlussoPrestazioniTest_(state.snapshot,cmd,{role,id:identity},new Date().toISOString());
   const props=PropertiesService.getScriptProperties(),flag='SHIFT_CORRECTIONS_UNCERTAIN_TEST';
   function journalPlans(id){
    const n=state.journal.getLastRow();if(n>30001)throw Error('Registro troppo grande.');
@@ -172,7 +173,7 @@ function salvaArchivioPrestazioniTest_(identity,json,digest,confirmed){
   function auditCount(id){
    const n=state.audit.getLastRow();if(n>30001)throw Error('Registro troppo grande.');
    const rows=n>1?state.audit.getRange(2,1,n-1,6).getValues():[];
-   return rows.filter(r=>r[1]==='FLUSSO_PRESTAZIONI_TEST'&&r[4]===cmd.shiftId&&String(r[5]).endsWith(' · '+id)&&r[2]===identity&&r[3]==='amministratore').length;
+   return rows.filter(r=>r[1]==='FLUSSO_PRESTAZIONI_TEST'&&r[4]===cmd.shiftId&&String(r[5]).endsWith(' · '+id)&&r[2]===identity&&r[3]===role).length;
   }
   if(plan.duplicate){
    const existing=journalPlans(cmd.requestId);
@@ -274,4 +275,23 @@ function eseguiPianoArchivioPrestazioniTest_(plan,location,journal,audit,adapter
  // Adapter must provide a durable fence; do not retry even on a missing journal.
  adapter.halt(requestId);
  throw Error('Esito scrittura non verificato. Archivio bloccato: riconciliazione necessaria.');
+}
+
+
+/** Signed staff bridge only: the person is verified before accessing the archive. */
+function anteprimaSegnalazioneCentraleTest_(person,data){
+ const book=contestoArchivioPrestazioniTest_(person,'staff');
+ if(!data||Object.keys(data).sort().join(',')!=='category,description,person,requestId,shiftId'||data.person!==person)throw Error('Richiesta non valida.');
+ const lock=LockService.getScriptLock();if(!lock.tryLock(15000))throw Error('Archivio occupato.');
+ try{
+  const {snapshot}=snapshotArchivioPrestazioniTest_(book,data.shiftId);
+  const cmd={action:'SEGNALA',requestId:data.requestId,shiftId:data.shiftId,revision:snapshot.revision,category:data.category,description:data.description};
+  const plan=pianoFlussoPrestazioniTest_(snapshot,cmd,{role:'staff',id:person},new Date().toISOString());
+  if(plan.duplicate||!plan.report)throw Error('Segnalazione non disponibile.');
+  return {test:true,person,id:cmd.shiftId,category:cmd.category,description:plan.report.description,command:cmd,...anteprimaConfermaPrestazioniTest_(plan)};
+ }finally{lock.releaseLock();}
+}
+function salvaSegnalazioneCentraleTest_(person,data){
+ if(!data||Object.keys(data).sort().join(',')!=='command,confirmed,digest,person'||data.person!==person||typeof data.command!=='string')throw Error('Richiesta non valida.');
+ return salvaFlussoPrestazioniCentraleTest_(person,'staff',data.command,data.digest,data.confirmed);
 }
