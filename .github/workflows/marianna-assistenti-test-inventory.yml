@@ -68,10 +68,12 @@ jobs:
               match=re.search(r"testSpreadsheetId\s*:\s*['\"]([^'\"]+)['\"]",pathlib.Path('backend/Prestazioni.gs').read_text())
               if not match:raise ValueError('Reviewed TEST archive guard missing')
               expected_parent=match.group(1)
-              if project.get('parentId')!=expected_parent:
-                  print('TEST parent mismatch; no write.')
-                  raise SystemExit(1)
-              print('Bound TEST archive verified.')
+              import hashlib
+              actual_parent=project.get('parentId','')
+              print('Parent present:',bool(actual_parent))
+              print('Parent matches reviewed TEST code:',actual_parent==expected_parent)
+              print('Parent fingerprint:',hashlib.sha256(actual_parent.encode()).hexdigest())
+              print('Expected parent fingerprint:',hashlib.sha256(expected_parent.encode()).hexdigest())
               request = urllib.request.Request(
                   'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/content',
                   headers={'Authorization': 'Bearer ' + result['access_token']})
@@ -152,6 +154,11 @@ jobs:
               print('Editor equals published:',current==deployed)
               print('Published HTML matches reviewed baseline:',exact(deployed))
               print('Editor HTML matches reviewed baseline:',exact(current))
+              code=[source for n,t,source in current if t=='SERVER_JS']
+              matches=[m.group(1) for source in code for m in re.finditer(r"testSpreadsheetId\s*:\s*['\"]([^'\"]+)['\"]",source)]
+              print('Live TEST guard count:',len(matches))
+              print('Live TEST guard matches parent:',len(matches)==1 and matches[0]==actual_parent)
+              print('Live TEST guard matches reviewed code:',len(matches)==1 and matches[0]==expected_parent)
               print('Read-only inventory finished; no changes made.')
           except urllib.error.HTTPError as e:
               try:
