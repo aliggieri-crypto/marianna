@@ -583,7 +583,7 @@ function calcolaSaldoTest_(personId, from, to, expectedIds, letture) {
   const rateConfirmed = rate !== null && rate > 0;
   const raw=dati.read(sheet,22);
   const allPaidDetails=dati.read(detail,4);
-  const referenced = new Set(allPaidDetails.map(function(r) { return String(r[1] || '').trim(); }));
+  const referenced = dati.referencedForReadOnly ? dati.referencedForReadOnly(allPaidDetails) : new Set(allPaidDetails.map(function(r) { return String(r[1] || '').trim(); }));
   const items = [], blocked = [];
   raw.forEach(function(row, idx) {
     if (String(row[3] || '').trim().toLowerCase() !== person) return;
@@ -1327,6 +1327,12 @@ function quadroEconomicoTest(from,to,probe){
   // approvate, non saldate e con importi calcolabili. Le voci bloccate
   // restano separate: non vanno conteggiate come zero da pagare.
   const persons=elencoPersoneSaldoTest(lettureCompensi);
+  // Shared only by the read-only summaries within this request.
+  let referencedRows,referencedIds;
+  lettureCompensi.referencedForReadOnly=rows=>{
+    if(rows!==referencedRows){referencedIds=new Set(rows.map(r=>String(r[1]||'').trim()));referencedRows=rows;}
+    return referencedIds;
+  };
   const outstanding={totalCents:0,itemCount:0,blockedCount:0,people:[]};
   persons.forEach(function(person){
     const summary=calcolaSaldoTest_(person.id,from,to,null,lettureCompensi);
