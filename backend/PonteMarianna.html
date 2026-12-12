@@ -552,13 +552,17 @@ let paymentRequest=null;
 let expenseRequest=null;
 let expensesCanRegister=false;
 // Only consultation views may reuse successfully rendered data, in memory, for 60 seconds.
-const mariannaReuseMs=60000;
 let mariannaReadEpoch=0,mariannaWrites=0;
 let homeRendered=false,reviewRendered=false,budgetRendered=false,expenseCategoriesAt=0,moveOpened=false;
+let reviewSnapshot=null,reviewGeneration=0,reviewReadParts=null;
+function mariannaReviewPart_(seq,part){const r=reviewReadParts;if(!r||r.seq!==seq||seq!==simpleSeq||tab!=='review')return;r[part]=true;if(r.hours&&r.payments)mariannaRemember_('review',r.key,r.epoch);}
+function mariannaFreshRead_(name,...args){return new Promise((resolve,reject)=>portalLoadingRunner_().withSuccessHandler(resolve).withFailureHandler(reject)[name](...args));}
+function sameReviewItem_(a,b){return !!(a&&b&&['id','person','date','start','end','activity','status','note'].every(k=>a[k]===b[k])&&JSON.stringify(a.compensation)===JSON.stringify(b.compensation));}
+function samePaymentItems_(fresh,original,items){if(!fresh||fresh.test!==true||fresh.person!==original.person||fresh.from!==original.from||fresh.to!==original.to||!fresh.canConfirm||!Array.isArray(fresh.items)||!Array.isArray(fresh.excluded)||fresh.excluded.some(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato'))return false;return items.every(item=>fresh.items.some(x=>x.id===item.id&&JSON.stringify(x)===JSON.stringify(item)))&&(items.length!==original.items.length||fresh.items.length===items.length);}
 const mariannaReadViews=new Map();
 function mariannaInvalidateReads_(){mariannaReadEpoch++;mariannaReadViews.clear();}
-function mariannaReadKey_(view){return view==='home'?monteToday():[monteToday(),$('#start').value,$('#end').value].join('|');}
-function mariannaCanReuse_(view){const r=mariannaReadViews.get(view);return !!(!mariannaWrites&&r&&r.key===mariannaReadKey_(view)&&Date.now()-r.at<mariannaReuseMs);}
+function mariannaReadKey_(view){return ['home','review'].includes(view)?monteToday():[monteToday(),$('#start').value,$('#end').value].join('|');}
+function mariannaCanReuse_(view){const r=mariannaReadViews.get(view);return !!(!mariannaWrites&&r&&r.key===mariannaReadKey_(view));}
 function mariannaRemember_(view,key,epoch){if(!mariannaWrites&&epoch===mariannaReadEpoch&&key===mariannaReadKey_(view))mariannaReadViews.set(view,{key,at:Date.now()});}
 function mariannaWriteRunner_(){
  function chain(success,failure){return new Proxy({}, {get(_,name){
@@ -752,7 +756,7 @@ function simpleBudgetExpenses(seq,snapshot,detail,readKey,readEpoch,output){
     detail.append(monteLine('Totale speso',eur(d.totalCents)));
     if(d.extra)detail.append(simpleNode('p','Sono mostrate le ultime '+d.entries.length+' spese. Altre '+d.extra+' sono comprese nei totali. Chiedi ad Alessandro o Valentina per vederle.','simple-small'));
     $('#budgetResult').replaceChildren(output);budgetRendered=true;
-    if(d.totalCents===expected&&snapshot.complete&&snapshot.available&&Number.isSafeInteger(snapshot.available.remaining)&&Number.isSafeInteger(snapshot.available.over)&&snapshot.today===monteToday())mariannaRemember_('budget',readKey,readEpoch);
+    if(snapshot.today===monteToday())mariannaRemember_('budget',readKey,readEpoch);
    }catch(e){failed();}
  }).withFailureHandler(failed).leggiDatiMariannaPonteTest('spese',from,to);
 }
@@ -831,9 +835,9 @@ function changeTab(next,options){
   if(tab==='budget'){const [y,m]=period.from.split('-').map(Number);$('#start').value=new Date(Date.UTC(y-1,m-1,1)).toISOString().slice(0,10);$('#end').value=new Date(Date.UTC(y,m-1,0)).toISOString().slice(0,10);}
  }
  aggiornaFiltriPagamentiMarianna();
- if(tab==='home'||tab==='review'){simpleReviewDeferred.clear();simpleReviewFilter=options&&options.reviewTarget||null;simplePayFocusId=null;simpleApprovalNotice=null;if(tab!=='home'||!mariannaCanReuse_('home'))simpleLoad();}
+ if(tab==='home'){if(!mariannaCanReuse_('home'))simpleLoad();}else if(tab==='review'){if(mariannaCanReuse_('review')&&reviewSnapshot&&!(options&&(options.reviewTarget||options.person))){simpleSnapshot=reviewSnapshot;}else{simpleReviewDeferred.clear();simpleReviewFilter=options&&options.reviewTarget||null;simplePayFocusId=null;simpleApprovalNotice=null;simpleLoad();}}
  else if(tab==='newwork'){manualShiftUpdate();manualShiftLoad();}
- else if(tab==='newexpense'){if(!expensesCanRegister||Date.now()-expenseCategoriesAt>=mariannaReuseMs)loadExpenseCategories();}
+ else if(tab==='newexpense'){if(!expensesCanRegister||!expenseCategoriesAt)loadExpenseCategories();}
  else if(tab==='movemoney'){if(!moveOpened&&!moveRequest){resetMoveMoney();moveOpened=true;}$('#moveDate').max=monteToday();}
  else if(tab==='newincome'){const el=$('#externalIncomeDate');el.max=monteToday();if(!el.value)el.value=monteToday();}
  else if(tab==='audit')auditLoad();
@@ -1776,13 +1780,13 @@ function simpleLoad(){
  if(simplePayBusy||simpleReviewBusy)return;
  const current=tab,seq=++simpleSeq;if(!['home','review'].includes(current))return;
  const readEpoch=mariannaReadEpoch,readKey=mariannaReadKey_('home');if(current==='home')mariannaReadViews.delete('home');
- if(current==='review'){const area=$('#simpleReviewArea');area.parentNode.insertBefore(area,simpleReviewFilter&&simpleReviewFilter.id?$('#simpleHours'):$('#simplePayArea'));}
+ if(current==='review'){mariannaReadViews.delete('review');reviewGeneration=seq;reviewReadParts={seq,key:readKey,epoch:readEpoch,hours:false,payments:false};const area=$('#simpleReviewArea');area.parentNode.insertBefore(area,simpleReviewFilter&&simpleReviewFilter.id?$('#simpleHours'):$('#simplePayArea'));}
  if(current==='home'){if(!homeRendered)simpleResetHome();simpleText('simpleHomeStatus',homeRendered?'Dati precedenti · aggiornamento in corso…':'Carico le informazioni…');$('#simpleReload').disabled=true;}
  else{simplePayNeedsRefresh=true;$('#simpleReview').inert=true;simpleText('simpleHoursStatus',reviewRendered?'Dati precedenti · aggiornamento in corso…':'Caricamento…');if(!reviewRendered){$('#simpleHours').replaceChildren();$('#simpleReviewArea').hidden=true;$('#simplePayArea').hidden=true;$('#simpleReviewList').replaceChildren();$('#simplePayList').replaceChildren();}$('#simpleReviewReload').disabled=true;}
  const fail=()=>{if(seq!==simpleSeq||tab!==current)return;simpleSnapshot=null;$('#simpleReview').inert=false;$('#simpleReviewArea').hidden=true;$('#simplePayArea').hidden=true;$('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;simpleText(current==='home'?'simpleHomeStatus':'simpleHoursStatus','Non riesco a leggere i dati. Premi Aggiorna. Se non funziona, chiedi aiuto ad Alessandro o Valentina.');};
  portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==simpleSeq||tab!==current)return;
   try{if(!r||r.test!==true||!Array.isArray(r.pending)||!Array.isArray(r.people)||!Number.isSafeInteger(r.pendingCount)||r.pendingCount<r.pending.length||!Number.isSafeInteger(r.due)||r.due<0||typeof r.complete!=='boolean'||!/^\d{4}-\d{2}-\d{2}$/.test(r.today))throw Error('Dati incompleti');simpleSnapshot=r;
-   if(current==='home'){simpleResetHome();simpleRenderHome(r);homeRendered=true;if(r.complete&&r.month&&r.available&&r.today===readKey)mariannaRemember_('home',readKey,readEpoch);}else{simpleRenderReview(r);reviewRendered=true;$('#simpleReview').inert=false;simpleLoadHours(seq,r);simpleLoadPayments(seq,r);if(simpleReviewFilter&&simpleReviewFilter.id&&!$('#simpleReviewArea').hidden){const jump=()=>{if(seq===simpleSeq&&tab==='review')simpleJump('simpleReviewHeading');};requestAnimationFrame(jump);}}
+   if(current==='home'){simpleResetHome();simpleRenderHome(r);homeRendered=true;if(r.today===readKey)mariannaRemember_('home',readKey,readEpoch);}else{reviewSnapshot=r;simpleRenderReview(r);reviewRendered=true;$('#simpleReview').inert=false;simpleLoadHours(seq,r);simpleLoadPayments(seq,r);if(simpleReviewFilter&&simpleReviewFilter.id&&!$('#simpleReviewArea').hidden){const jump=()=>{if(seq===simpleSeq&&tab==='review')simpleJump('simpleReviewHeading');};requestAnimationFrame(jump);}}
    $('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;
   }catch(e){fail();}
  }).withFailureHandler(fail).homeMariannaTest();
@@ -1842,7 +1846,7 @@ function simpleLoadHours(seq,snapshot){
     if(due&&(!due.available||due.blocked||due.cents>0)){const box=simpleNode('article',undefined,'simple-card');box.append(simpleNode('h3','Devi ancora pagare '+p.name),simpleNode('strong',due.available?(due.blocked?'Almeno ':'')+eur(due.cents):'Da controllare','simple-number'));if(due.available&&due.cents>0)box.append(simpleButton('Controlla e paga '+p.name,()=>simpleJump('simple-pay-'+person),'simple-primary'));else box.append(simpleNode('p','Chiedi aiuto prima di pagare.','simple-warning'));group.append(box);}
     out.append(group);
    });
-   status.textContent=new Date(period.today+'T12:00:00Z').toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'Europe/Rome'});
+   status.textContent=new Date(period.today+'T12:00:00Z').toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'Europe/Rome'});mariannaReviewPart_(seq,'hours');
   }catch(e){out.replaceChildren();status.textContent='Non riesco a leggere le ore. Controlla che il ponte TEST sia aggiornato, poi premi Aggiorna.';}
  }).withFailureHandler(()=>{if(seq===simpleSeq&&tab==='review')status.textContent='Non riesco a leggere le ore. Premi Aggiorna.';}).monteOreMariannaTest('all',period.from,period.to);
 }
@@ -1894,7 +1898,7 @@ function simpleLoadPayments(seq,snapshot){
    if(r.items.length>1&&r.items.length<=40){const all=simpleNode('article',undefined,'simple-card');all.append(simpleNode('h3','Paga tutto insieme'),monteLine('Totale',eur(r.totalCents)));simplePayControls(all,r,r.items,name,seq,'Ho pagato tutto a '+name);group.append(all);}
    out.append(group);
   });
-  simplePayNeedsRefresh=false;area.hidden=visible===0;const focus=simplePayFocusId;simplePayFocusId=null;if(focus){const id='simple-pay-item-'+focus;const noticeId='simple-approved-item-'+focus;if(document.getElementById(noticeId))simpleJump(noticeId);else if(document.getElementById(id))simpleJump(id);else if(!area.hidden)simpleJump('simplePayHeading');}
+  simplePayNeedsRefresh=false;mariannaReviewPart_(seq,'payments');area.hidden=visible===0;const focus=simplePayFocusId;simplePayFocusId=null;if(focus){const id='simple-pay-item-'+focus;const noticeId='simple-approved-item-'+focus;if(document.getElementById(noticeId))simpleJump(noticeId);else if(document.getElementById(id))simpleJump(id);else if(!area.hidden)simpleJump('simplePayHeading');}
  }).catch(()=>{if(seq===simpleSeq&&tab==='review'){out.replaceChildren();status.textContent='Non riesco a leggere i pagamenti. Premi Aggiorna.';area.hidden=false;}});
 }
 function simplePayControls(card,r,items,name,seq,label){
@@ -1903,21 +1907,22 @@ function simplePayControls(card,r,items,name,seq,label){
  const select=simpleNode('select');select.setAttribute('aria-label','Come hai pagato '+name+'?');select.append(new Option('Scegli come hai pagato',''),new Option('Con la Postepay','Postepay'),new Option('In contanti','Contanti'));
  const paidDate=simpleNode('input');paidDate.type='date';paidDate.value=monteToday();paidDate.max=monteToday();const paidDateLabel=simpleNode('label','Quando hai pagato?');paidDateLabel.append(paidDate);
  const confirm=simpleButton('Conferma pagamento di '+eur(total),async()=>{
-  if(simplePayBusy||simpleReviewBusy||simplePayNeedsRefresh||seq!==simpleSeq||tab!=='review'||!['Postepay','Contanti'].includes(select.value))return;
+  if(simplePayBusy||simpleReviewBusy||simplePayNeedsRefresh||seq!==reviewGeneration||tab!=='review'||!['Postepay','Contanti'].includes(select.value))return;
   const paymentDate=paidDate.value;
   if(!paymentDate||paymentDate>monteToday()||items.some(x=>x.date>paymentDate)){$('#simplePayStatus').textContent='Controlla la data del pagamento.';return;}
   simplePayBusy=true;confirm.disabled=true;cancel.disabled=true;select.disabled=true;paidDate.disabled=true;
   const source=select.value,status=$('#simplePayStatus'),key=JSON.stringify([r.person,r.from,r.to,ids.slice().sort(),total,source,paymentDate]);
   const release=()=>{simplePayBusy=false;confirm.disabled=false;cancel.disabled=false;select.disabled=false;paidDate.disabled=false;};
+  try{const fresh=await mariannaFreshRead_('anteprimaPagamentoMariannaPonteTest',r.person,r.from,r.to);if(!samePaymentItems_(fresh,r,items))throw Error('changed');}catch(e){release();simplePayNeedsRefresh=true;mariannaReadViews.delete('review');status.textContent='I dati potrebbero essere cambiati. Premi Aggiorna prima di riprovare.';return;}
   if(!await chiediConfermaPagamento('Hai già dato '+eur(total)+' a '+name+' '+(source==='Postepay'?'con la Postepay':'in contanti')+' il '+displayDate(paymentDate)+'?')){release();return;}
-  if(seq!==simpleSeq||tab!=='review'){release();return;}
+  if(seq!==reviewGeneration||tab!=='review'){release();return;}
   if(!window.crypto||typeof crypto.randomUUID!=='function'){release();status.textContent='Non riesco a registrare il pagamento. Chiedi aiuto.';return;}
   if(!simplePayRequests.has(key))simplePayRequests.set(key,'mpay-'+crypto.randomUUID());
   const requestId=simplePayRequests.get(key);status.textContent='Registro il pagamento…';
   mariannaWriteRunner_().withSuccessHandler(result=>{
-   release();if(!result||result.test!==true||result.paymentId!==requestId||result.totalCents!==total||result.count!==ids.length||result.source!==source||result.paymentDate!==paymentDate){simplePayNeedsRefresh=true;confirm.disabled=true;if(tab==='review'&&seq===simpleSeq)status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';return;}
-   simplePayRequests.delete(key);if(tab!=='review'||seq!==simpleSeq)return;simpleApprovalNotice=null;simpleFeedback_('Hai registrato '+eur(total)+' pagati a '+name+'.');simpleReviewFilter=null;simpleLoad();
-  }).withFailureHandler(()=>{release();simplePayNeedsRefresh=true;if(tab==='review'&&seq===simpleSeq){status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';confirm.disabled=true;}}).confermaPagamentoMariannaPonteTest(requestId,r.person,r.from,r.to,ids,total,source,paymentDate);
+   release();if(!result||result.test!==true||result.paymentId!==requestId||result.totalCents!==total||result.count!==ids.length||result.source!==source||result.paymentDate!==paymentDate){simplePayNeedsRefresh=true;confirm.disabled=true;if(tab==='review'&&seq===reviewGeneration)status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';return;}
+   simplePayRequests.delete(key);if(tab!=='review'||seq!==reviewGeneration)return;simpleApprovalNotice=null;simpleFeedback_('Hai registrato '+eur(total)+' pagati a '+name+'.');simpleReviewFilter=null;simpleLoad();
+  }).withFailureHandler(()=>{release();simplePayNeedsRefresh=true;if(tab==='review'&&seq===reviewGeneration){status.textContent='Pagamento non confermato. Premi Aggiorna e chiedi aiuto prima di riprovare.';confirm.disabled=true;}}).confermaPagamentoMariannaPonteTest(requestId,r.person,r.from,r.to,ids,total,source,paymentDate);
  },'simple-approve');confirm.disabled=true;
  select.addEventListener('change',()=>{confirm.disabled=!select.value||simplePayBusy||simplePayNeedsRefresh;});
  const cancel=simpleButton('Annulla',()=>{if(simplePayBusy)return;panel.hidden=true;open.hidden=false;select.value='';paidDate.value=monteToday();confirm.disabled=true;},'simple-defer');
@@ -1927,6 +1932,7 @@ async function simpleDecision(p,decision,card){
  if(simpleReviewBusy||simplePayBusy||tab!=='review'||$('#simpleReview').inert)return;simpleReviewBusy=true;
  const seq=simpleSeq;const buttons=[...card.querySelectorAll('button')],states=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
  const restore=()=>{simpleReviewBusy=false;buttons.forEach((b,i)=>b.disabled=states[i]);};
+ try{const fresh=await mariannaFreshRead_('homeMariannaTest');if(!fresh||fresh.test!==true||!Array.isArray(fresh.pending)||!sameReviewItem_(fresh.pending.find(x=>x.id===p.id),p))throw Error('changed');}catch(e){restore();mariannaReadViews.delete('review');simpleText('simpleReviewStatus','I dati potrebbero essere cambiati. Premi Aggiorna prima di riprovare.');return;}
  const dayLabel=new Date(p.date+'T12:00:00Z').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Rome'});
  const accepted=await chiediConfermaPagamento(decision==='Approvato'?'Vuoi approvare '+(p.activity==='Accompagnamento'?'l’accompagnamento':'le ore')+' di '+p.person+' di '+dayLabel+' per '+eur(p.compensation.totalCents)+'?':'Vuoi non approvare l’attività di '+p.person+' di '+dayLabel+'?');
  if(!accepted||tab!=='review'||seq!==simpleSeq){restore();return;}
