@@ -1,0 +1,154 @@
+name: Marianna DEV - Source recovery smoke test
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-source-recovery-smoke.yml']
+permissions: {}
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  oauth:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 5
+    steps:
+      - name: Verify TEST source recovery from immutable snapshot
+        env:
+          GOOGLE_SCRIPT_ID_TEST: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.parse, urllib.error
+          try:
+              keys = ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN')
+              if not all(os.environ.get(k) for k in keys):
+                  print('Required credential missing.')
+                  raise SystemExit(1)
+              data = urllib.parse.urlencode({
+                  'client_id': os.environ[keys[0]],
+                  'client_secret': os.environ[keys[1]],
+                  'refresh_token': os.environ[keys[2]],
+                  'grant_type': 'refresh_token',
+              }).encode()
+              req = urllib.request.Request('https://oauth2.googleapis.com/token', data=data)
+              with urllib.request.urlopen(req, timeout=20) as res:
+                  result = json.load(res)
+              if not result.get('access_token'):
+                  raise ValueError()
+              if 'https://www.googleapis.com/auth/script.projects' not in set(result.get('scope', '').split()) or not set(result.get('scope', '').split()).issubset({'https://www.googleapis.com/auth/script.projects', 'https://www.googleapis.com/auth/script.projects.readonly'}):
+                  print('Unexpected OAuth scope; test stopped.')
+                  raise SystemExit(1)
+              print('OAuth authentication OK; write scope confirmed.')
+              script_id = os.environ.get('GOOGLE_SCRIPT_ID_TEST', '').strip()
+              if not script_id:
+                  print('Test project ID missing.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe=''),
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project = json.load(res)
+              if project.get('scriptId') != script_id or project.get('title', '').strip().casefold().replace('–', '-').replace('—', '-') != 'marianna - approvazioni test':
+                  print('Test project identity mismatch; stopped.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/content',
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project_content = json.load(res)
+              files = project_content.get('files', [])
+              if not files or not any(f.get('name') == 'Admin' and f.get('type') == 'HTML' for f in files):
+                  print('Expected test content missing.')
+                  raise SystemExit(1)
+              def sources(doc):
+                  if doc.get('scriptId') != script_id:
+                      raise ValueError('Project mismatch')
+                  return sorted((f['name'], f['type'], f['source']) for f in doc['files'])
+              before = sources(project_content)
+              if not any(n == 'appsscript' and t == 'JSON' for n,t,s in before):
+                  raise ValueError('Manifest missing')
+              base = 'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='')
+              headers = {'Authorization': 'Bearer ' + result['access_token'], 'Content-Type': 'application/json'}
+              def api(path, body=None):
+                  req = urllib.request.Request(base + path, headers=headers,
+                      data=None if body is None else json.dumps(body).encode())
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      return json.load(res)
+              version = api('/versions', {'description': 'Marianna TEST backup verification run ' + os.environ['GITHUB_RUN_ID']})
+              number = version.get('versionNumber')
+              if version.get('scriptId') != script_id or type(number) is not int or number < 1:
+                  raise ValueError('Invalid version')
+              if sources(api('/content?versionNumber=' + str(number))) != before:
+                  raise ValueError('Snapshot differs from original')
+              if sources(api('/content')) != before:
+                  raise ValueError('Current code changed during test')
+              print('Verified immutable TEST backup version:', number)
+              if sources(api('/content?versionNumber=63')) != before:
+                  raise ValueError('Baseline mismatch')
+              if len({(n,t) for n,t,s in before}) != len(before):
+                  raise ValueError('Duplicate file identity')
+              # Add only an inert comment to an existing server-side script.
+              indexes = [i for i, (n,t,s) in enumerate(before) if t == 'SERVER_JS']
+              if not indexes:
+                  raise ValueError('No server script')
+              candidate = list(before)
+              i = indexes[0]
+              n,t,s = candidate[i]
+              candidate[i] = (n,t,s + '\n// Marianna TEST source recovery check ' + os.environ['GITHUB_RUN_ID'] + '\n')
+              def put(snapshot):
+                  payload = {'files': [{'name': n, 'type': t, 'source': s} for n,t,s in snapshot]}
+                  req = urllib.request.Request(base + '/content', headers=headers,
+                      data=json.dumps(payload).encode(), method='PUT')
+                  with urllib.request.urlopen(req, timeout=30) as res:
+                      return sources(json.load(res))
+              def recover():
+                  state = sources(api('/content'))
+                  if state == before:
+                      return
+                  if state != candidate:
+                      raise ValueError('Unexpected concurrent change; refusing overwrite')
+                  saved = sources(api('/content?versionNumber=' + str(number)))
+                  if saved != before:
+                      raise ValueError('Backup integrity mismatch')
+                  put(saved)
+                  if sources(api('/content')) != before:
+                      raise ValueError('Recovery verification failed')
+              if sources(api('/content')) != before:
+                  raise ValueError('Concurrent edit; stopped')
+              try:
+                  put(candidate)
+                  if sources(api('/content')) != candidate:
+                      raise ValueError('Temporary source verification failed')
+                  print('Temporary inert TEST source change verified.')
+                  # Simulate a failed post-update validation.
+                  raise RuntimeError('Simulated validation failure')
+              except RuntimeError:
+                  recover()
+                  print('Automatic source recovery after simulated failure verified.')
+              except Exception:
+                  recover()
+                  raise
+              if sources(api('/content')) != before:
+                  raise ValueError('Final source integrity mismatch')
+              print('Original TEST sources fully restored; no deployment performed.')
+          except urllib.error.HTTPError as e:
+              try:
+                  code = json.load(e).get('error')
+              except Exception:
+                  code = None
+              allowed = ('invalid_grant', 'invalid_client', 'unauthorized_client', 'invalid_request', 'invalid_scope', 'access_denied', 'unsupported_grant_type')
+              print('OAuth HTTP status:', e.code)
+              print('OAuth error category:', code if code in allowed else 'unclassified')
+              raise SystemExit(1)
+          except urllib.error.URLError:
+              print('OAuth network error.')
+              raise SystemExit(1)
+          except Exception:
+              print('OAuth authentication failed; no credentials or response body logged.')
+              raise SystemExit(1)
+          PY
