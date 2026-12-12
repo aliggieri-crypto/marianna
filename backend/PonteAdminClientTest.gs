@@ -318,3 +318,6 @@ function preferenzeNotificheAdminTest(prefs){return chiamaPonteAdminTest_('admin
 function correzioniLeggiTest(kind,id){return chiamaArchivioAdminMultiTest_('correzioniLeggiTest',[kind,id]);}
 function correzioniSalvaTest(kind,id,revision,requestId,operation,json,reason){return chiamaArchivioAdminMultiTest_('correzioniSalvaTest',[kind,id,revision,requestId,operation,json,reason]);}
 function correzioniStoricoTest(from,to){return chiamaArchivioAdminMultiTest_('correzioniStoricoTest',[from,to]);}
+/** Prestazioni: anteprima amministrativa, nessun endpoint di salvataggio. */
+function leggiCorrezionePrestazioneTest(id){return chiamaArchivioAdminMultiTest_('leggiCorrezionePrestazioneTest',[id]);}
+function anteprimaCorrezionePrestazioneTest(json){return chiamaArchivioAdminMultiTest_('anteprimaCorrezionePrestazioneTest',[json]);}
