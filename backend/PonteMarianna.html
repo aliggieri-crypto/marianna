@@ -551,7 +551,7 @@ let requestSequence=0;
 let paymentRequest=null;
 let expenseRequest=null;
 let expensesCanRegister=false;
-// Only consultation views may reuse successfully rendered data, in memory, for 60 seconds.
+// Completed views remain in session memory; writes and explicit refresh invalidate them.
 let mariannaReadEpoch=0,mariannaWrites=0;
 let homeRendered=false,reviewRendered=false,budgetRendered=false,expenseCategoriesAt=0,moveOpened=false;
 let reviewSnapshot=null,reviewGeneration=0,reviewReadParts=null;
@@ -1783,7 +1783,7 @@ function simpleLoad(){
  if(current==='review'){mariannaReadViews.delete('review');reviewGeneration=seq;reviewReadParts={seq,key:readKey,epoch:readEpoch,hours:false,payments:false};const area=$('#simpleReviewArea');area.parentNode.insertBefore(area,simpleReviewFilter&&simpleReviewFilter.id?$('#simpleHours'):$('#simplePayArea'));}
  if(current==='home'){if(!homeRendered)simpleResetHome();simpleText('simpleHomeStatus',homeRendered?'Dati precedenti · aggiornamento in corso…':'Carico le informazioni…');$('#simpleReload').disabled=true;}
  else{simplePayNeedsRefresh=true;$('#simpleReview').inert=true;simpleText('simpleHoursStatus',reviewRendered?'Dati precedenti · aggiornamento in corso…':'Caricamento…');if(!reviewRendered){$('#simpleHours').replaceChildren();$('#simpleReviewArea').hidden=true;$('#simplePayArea').hidden=true;$('#simpleReviewList').replaceChildren();$('#simplePayList').replaceChildren();}$('#simpleReviewReload').disabled=true;}
- const fail=()=>{if(seq!==simpleSeq||tab!==current)return;simpleSnapshot=null;$('#simpleReview').inert=false;$('#simpleReviewArea').hidden=true;$('#simplePayArea').hidden=true;$('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;simpleText(current==='home'?'simpleHomeStatus':'simpleHoursStatus','Non riesco a leggere i dati. Premi Aggiorna. Se non funziona, chiedi aiuto ad Alessandro o Valentina.');};
+ const fail=()=>{if(seq!==simpleSeq||tab!==current)return;simpleSnapshot=null;if(current==='review'){$('#simpleReview').inert=false;$('#simpleReviewArea').hidden=true;$('#simplePayArea').hidden=true;}$('#simpleReload').disabled=false;$('#simpleReviewReload').disabled=false;simpleText(current==='home'?'simpleHomeStatus':'simpleHoursStatus','Non riesco a leggere i dati. Premi Aggiorna. Se non funziona, chiedi aiuto ad Alessandro o Valentina.');};
  portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==simpleSeq||tab!==current)return;
   try{if(!r||r.test!==true||!Array.isArray(r.pending)||!Array.isArray(r.people)||!Number.isSafeInteger(r.pendingCount)||r.pendingCount<r.pending.length||!Number.isSafeInteger(r.due)||r.due<0||typeof r.complete!=='boolean'||!/^\d{4}-\d{2}-\d{2}$/.test(r.today))throw Error('Dati incompleti');simpleSnapshot=r;
    if(current==='home'){simpleResetHome();simpleRenderHome(r);homeRendered=true;if(r.today===readKey)mariannaRemember_('home',readKey,readEpoch);}else{reviewSnapshot=r;simpleRenderReview(r);reviewRendered=true;$('#simpleReview').inert=false;simpleLoadHours(seq,r);simpleLoadPayments(seq,r);if(simpleReviewFilter&&simpleReviewFilter.id&&!$('#simpleReviewArea').hidden){const jump=()=>{if(seq===simpleSeq&&tab==='review')simpleJump('simpleReviewHeading');};requestAnimationFrame(jump);}}
