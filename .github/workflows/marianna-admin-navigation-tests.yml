@@ -1,0 +1,16 @@
+name: Marianna DEV - admin navigation regression tests
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-admin-navigation-tests.yml']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 5ecac93ec82e39c49e438be8fecaa5a28fadb101
+          persist-credentials: false
+      - run: node --test tests/*.test.cjs
