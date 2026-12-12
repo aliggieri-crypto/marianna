@@ -1,0 +1,174 @@
+name: Marianna DEV - stage activation after verified registration
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-corrections-stage-activation-check.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 0761bcd209d434c0f29e6f32d10442c955c38eb6
+          persist-credentials: false
+      - run: node --test tests/*.test.cjs
+      - name: Prepare owner-only activation guarded by actual TEST registration
+        env:
+          CENTRAL_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ADMIN_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          PERSONAL_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ASSISTANTS_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          GOOGLE_DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+        run: |
+          python3 - <<'PY'
+          import os,json,hashlib,time,urllib.request,urllib.parse,urllib.error,pathlib,re,subprocess,tempfile
+          def call(url,token,method='GET',body=None):
+              # Retry transient READ failures only. A deployment PUT is never retried.
+              delays=(0,4,8,16) if method=='GET' else (0,)
+              for i,delay in enumerate(delays):
+                  if delay:time.sleep(delay)
+                  try:
+                      req=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+                      with urllib.request.urlopen(req,timeout=30) as res:return json.load(res)
+                  except (urllib.error.URLError,TimeoutError) as e:
+                      if method!='GET' or i==len(delays)-1 or isinstance(e,urllib.error.HTTPError) and e.code not in (429,500,502,503,504):raise
+                      print('Transient API read failure; bounded backoff:',getattr(e,'code',type(e).__name__),flush=True)
+          def token(key,scope):
+              data=urllib.parse.urlencode({'client_id':os.environ['GOOGLE_CLIENT_ID'],'client_secret':os.environ['GOOGLE_CLIENT_SECRET'],'refresh_token':os.environ[key],'grant_type':'refresh_token'}).encode()
+              with urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token',data=data),timeout=30) as res:d=json.load(res)
+              scopes=set(d.get('scope','').split())
+              if scope not in scopes or not scopes.issubset({scope,scope+'.readonly'}):raise ValueError('Unexpected OAuth scope')
+              return d['access_token']
+          def digest(rows):
+              return hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+          # portal, secret selector, exact title, deployment hash, old version, backup, new version, old hash, new hash, editor hash, backup hash
+          specs=[
+            ('central','CENTRAL_ID','marianna - ponte archivio test','76605ad0ba895b5738bf6fcb0c06c8400015d3ffc2060e94310e4899ed538d93',52,54,55,'11792d6f11225c2a80b439e4d22bb2d75bc0f5b624892d2b6b0641bc5927900d','5f01c93663520bcbd61eca145f934a4d21c2c4a205a97f3a478dce224e85c7ae','3663f136f956d7a927bcc47bf9001a0dcdc8394800d4b1b57c937dc83565e7df','e220ce5887561f2ee3be22acccb88d3864a37310c1073f552777ceb4b2063694'),
+            ('admin','ADMIN_ID','marianna - approvazioni test','dc999d434ed622523171af8b787d8eec3f45179d1fbaf5bb1cf08c7caf8faf19',75,76,77,'0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554','ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554'),
+            ('personal','PERSONAL_ID','marianna - portale autenticato test','3579d4702be89056975c4aae532e92f8c5f4791477ad4f6285ea964acf51a04e',68,69,70,'082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e','3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e'),
+            ('assistants','ASSISTANTS_ID','marianna - gestione prestazioni test','e34d754cd34c471e53dc2afcac3fcddf706466bd3cac8489334bbae5d6123620',32,34,35,'09917a5d386534cf245d6b4d95d3071b5d39abe0d37e5bbe9245d0746fbfca53','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','a297203571d90307f3cb786ed2805fb0d81912229942962df34cd7a75a1cf185')
+          ]
+          states=[]
+          attempted=[]
+          def content(s,v=None):
+              doc=call(s['base']+'/content'+('' if v is None else '?'+urllib.parse.urlencode({'versionNumber':v})),project_token)
+              if doc.get('scriptId')!=s['id']:raise ValueError('Project mismatch')
+              return sorted((f['name'],f['type'],f['source']) for f in doc['files'])
+          def listing(s):
+              page=None;found=[]
+              for _ in range(100):
+                  doc=call(s['base']+'/deployments'+('' if not page else '?'+urllib.parse.urlencode({'pageToken':page})),deployment_token)
+                  for item in doc.get('deployments',[]):
+                      cfg=item.get('deploymentConfig',{})
+                      if cfg.get('scriptId')!=s['id']:raise ValueError('Deployment project mismatch')
+                      if type(cfg.get('versionNumber')) is int and cfg['versionNumber']>0 and any(e.get('entryPointType')=='WEB_APP' for e in item.get('entryPoints',[])):found.append(item)
+                  page=doc.get('nextPageToken')
+                  if not page:break
+              else:raise ValueError('Pagination limit')
+              if len(found)!=1 or hashlib.sha256(found[0]['deploymentId'].encode()).hexdigest()!=s['fingerprint']:raise ValueError('Unique target mismatch')
+              return found[0]
+          def cfg(s,v):
+              old=s['target']['deploymentConfig']
+              return dict({k:old[k] for k in ('scriptId','manifestFileName','description') if k in old},versionNumber=v)
+          def observed(s):
+              direct=call(s['url'],deployment_token);listed=listing(s)
+              if direct!=listed:raise ValueError('Deployment observations differ')
+              return direct
+          def matches(s,item,v):
+              return item.get('deploymentId')==s['target']['deploymentId'] and item.get('deploymentConfig')==cfg(s,v) and item.get('entryPoints')==s['target'].get('entryPoints')
+          def stable(s,v):
+              streak=0
+              for _ in range(7):
+                  item=observed(s)
+                  ok=matches(s,item,v)
+                  streak=streak+1 if ok else 0
+                  if streak>=2:
+                      if digest(content(s,v))!=s['hashes'][v] or digest(content(s))!=s['head']:raise ValueError('Source changed')
+                      return
+                  time.sleep(4)
+              raise ValueError('Deployment state not stable')
+          try:
+              project_token=token('GOOGLE_REFRESH_TOKEN','https://www.googleapis.com/auth/script.projects')
+              deployment_token=token('GOOGLE_DEPLOY_TOKEN','https://www.googleapis.com/auth/script.deployments')
+              source=pathlib.Path('backend/Prestazioni.gs').read_text()
+              ids_found=re.findall(r"testSpreadsheetId\s*:\s*['\"]([^'\"]+)['\"]",source)
+              if len(ids_found)!=1:raise ValueError('TEST archive guard missing')
+              archive=ids_found[0]
+              name,selector,title,fingerprint,old,backup,new,oldhash,newhash,headhash,backuphash=specs[0]
+              script_id=os.environ[selector].strip()
+              s={'name':name,'id':script_id,'base':'https://script.googleapis.com/v1/projects/'+urllib.parse.quote(script_id,safe=''),'fingerprint':fingerprint,'old':old,'new':new,'head':headhash,'hashes':{old:oldhash,new:newhash}}
+              p=call(s['base'],project_token)
+              if p.get('scriptId')!=script_id or p.get('title','').strip().casefold().replace('–','-').replace('—','-')!=title:raise ValueError('TEST title mismatch')
+              s['target']=listing(s)
+              s['url']=s['base']+'/deployments/'+urllib.parse.quote(s['target']['deploymentId'],safe='')
+              if not matches(s,s['target'],new) or not matches(s,call(s['url'],deployment_token),new):raise ValueError('Deployment mismatch')
+              current=content(s)
+              if digest(current)!='fea0a3aa2bf5d4b31d98a466d6faf1880fccdea1763f1056207ddf0efd8ca73d' or digest(content(s,new))!=newhash or digest(content(s,56))!=headhash:raise ValueError('Unexpected editor or version')
+              helper=r"""
+              /** Owner editor ONLY. Requires real signed registration from Sara's TEST portal. */
+              function verificaRegistrazioneEAbilitaCorrezioniTest(){
+                const expected=__ARCHIVE__,project=__PROJECT__;
+                if(ScriptApp.getScriptId()!==project)throw Error('Progetto non autorizzato.');
+                const book=SpreadsheetApp.openById(expected),p=PropertiesService.getScriptProperties();
+                const active=String(Session.getActiveUser().getEmail()||'').trim().toLowerCase(),effective=String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase(),owner=book.getOwner();
+                if(!active||active!==effective||!owner||String(owner.getEmail()).trim().toLowerCase()!==active||! /archivio test prestazioni/i.test(book.getName())||!adminEmailConsentitaMulti_(p,active))throw Error('Solo proprietario TEST.');
+                const lock=LockService.getScriptLock();lock.waitLock(20000);
+                try{
+                  if(p.getProperty('ENVIRONMENT')!=='DEV'||p.getProperty('SPREADSHEET_ID')!==expected||p.getProperty('SHIFT_CORRECTIONS_DEV_ARCHIVE_ID')!==expected||p.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true'||p.getProperty('SHIFT_CORRECTIONS_ENABLED_TEST')!=='false'||p.getProperty('SHIFT_CORRECTIONS_CENTRAL_VERIFIED_TEST')!=='false'||p.getProperty('SHIFT_CORRECTIONS_UNCERTAIN_TEST'))throw Error('Configurazione non conforme; nessuna attivazione.');
+                  const schema=schemaFlussoPrestazioniTest_();
+                  const sh=correzioniSheetTest_(book,'Prestazioni',schema.shifts),audit=correzioniSheetTest_(book,'Audit',schema.audit),journal=correzioniSheetTest_(book,'Registro correzioni prestazioni',schema.journal);
+                  for(const [name,headers] of [['Persone',schema.people],['Pagamenti',schema.payments],['Dettaglio saldi',schema.details]])correzioniSheetTest_(book,name,headers);
+                  if(journal.getLastRow()!==1)throw Error('Registro non vuoto.');
+                  const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,22).getValues():[];
+                  const hits=rows.filter(r=>String(r[19])==='COLLAUDO DEV 20261212');
+                  if(hits.length!==1)throw Error('Registrazione di collaudo assente o duplicata.');
+                  const r=normalizzaRigaCorrezionePrestazioneTest_(hits[0]),id=String(r[0]);
+                  if(r[3]!=='sara'||r[2]!=='2020-01-02'||r[5]!=='03:00'||r[6]!=='03:10'||r[8]!=='Pulizie'||r[14]!=='In attesa'||r[16]!=='Area personale TEST'||r[21]!=='Non saldato'||r[20]||denaroPonte_(r[10])!==0||denaroPonte_(r[11])!==0)throw Error('Registrazione TEST non conforme.');
+                  const trace=audit.getLastRow()>1?audit.getRange(2,1,audit.getLastRow()-1,6).getValues():[];
+                  if(trace.filter(a=>a[1]==='REGISTRA_PRESTAZIONE_TEST'&&a[2]==='sara'&&a[3]==='assistente'&&String(a[4])===id&&a[5]==='Registrazione area personale (TEST)').length!==1)throw Error('Traccia centrale non univoca.');
+                  const details=book.getSheetByName('Dettaglio saldi');
+                  if(details.getLastRow()>1&&details.getRange(2,2,details.getLastRow()-1,1).getValues().some(a=>String(a[0])===id))throw Error('Prestazione di prova associata a saldo.');
+                  const state=snapshotArchivioPrestazioniTest_(book,id);
+                  if(state.snapshot.calculationContext.hasPaymentDetail)throw Error('Prestazione di prova non libera.');
+                  const cmd={action:'CORREGGI',requestId:Utilities.getUuid(),shiftId:id,revision:state.snapshot.revision,operation:'ANNULLA',edit:null,reason:'Collaudo DEV - annullamento prestazione fittizia',reportId:'',reportRevision:null};
+                  const plan=pianoFlussoPrestazioniTest_(state.snapshot,cmd,{role:'amministratore',id:active},new Date().toISOString());
+                  if(!plan.shift||plan.shift.after[14]!=='Annullato')throw Error('Piano di annullamento non verificato.');
+                  if(typeof Sheets==='undefined'||!Sheets.Spreadsheets||Sheets.Spreadsheets.get(expected,{fields:'spreadsheetId'}).spreadsheetId!==expected)throw Error('Servizio Sheets non verificato.');
+                  p.setProperties({'SHIFT_CORRECTIONS_CENTRAL_VERIFIED_TEST':'true','SHIFT_CORRECTIONS_ENABLED_TEST':'true'});
+                  if(!scritturePrestazioniAbilitateTest_())throw Error('Interruttori non verificati.');
+                  console.log('Registrazione TEST e Audit centrale verificati; anteprima annullamento valida. Correzioni abilitate esclusivamente in DEV. Nessuna modifica alle righe o ai saldi eseguita da questa funzione.');
+                }finally{lock.releaseLock();}
+              }
+              """
+              import textwrap
+              helper=textwrap.dedent(helper).strip()+'\n'
+              for marker,value in [('__ARCHIVE__',archive),('__PROJECT__',script_id)]:helper=helper.replace(marker,json.dumps(value))
+              candidate=sorted(current+[('AttivaCorrezioniTest','SERVER_JS',helper)])
+              with tempfile.TemporaryDirectory() as d:
+                  js=pathlib.Path(d,'combined.js')
+                  js.write_text('\n;\n'.join(v for n,t,v in candidate if t=='SERVER_JS'))
+                  if subprocess.run(['node','--check',str(js)],capture_output=True).returncode:raise ValueError('Helper syntax failed')
+              b=call(s['base']+'/versions',project_token,'POST',{'description':'TEST before guarded correction activation '+os.environ['GITHUB_RUN_ID']})
+              v=b.get('versionNumber')
+              if b.get('scriptId')!=script_id or type(v) is not int or content(s,v)!=current:raise ValueError('Native backup mismatch')
+              print('Verified activation helper backup:',v,flush=True)
+              if content(s)!=current or not matches(s,listing(s),new):raise ValueError('Concurrent editor or deployment change')
+              call(s['base']+'/content',project_token,'PUT',{'files':[{'name':n,'type':t,'source':v} for n,t,v in candidate]})
+              if content(s)!=candidate or not matches(s,listing(s),new) or digest(content(s,new))!=newhash:raise ValueError('Staged helper state not verified')
+              print('Activation helper staged only; active central remains',new,'editor digest',digest(candidate),flush=True)
+              print('No helper executed, no properties or archive changes, no deployment update.',flush=True)
+          except Exception as e:
+              print('Activation staging stopped:',type(e).__name__,getattr(e,'code',''),str(e) if isinstance(e,ValueError) else '',flush=True)
+              raise SystemExit(1)
+          PY
