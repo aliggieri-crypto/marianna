@@ -1,0 +1,171 @@
+name: Marianna PROD - Read-only release and recovery simulation
+on:
+  push:
+    branches: [prod]
+    paths: ['.github/workflows/marianna-prod-dry-run.yml']
+permissions: {}
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/prod'
+    runs-on: ubuntu-latest
+    environment: marianna-prod
+    timeout-minutes: 8
+    steps:
+      - name: Simulate guarded release and recovery without Google writes
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          WRITE_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          APPROVAZIONI: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          PONTE: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          PORTALE: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ARCHIVIO: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+        run: |
+          python3 - <<'PY'
+          import os, json, urllib.request, urllib.parse, urllib.error
+          def request(url, token=None, data=None):
+              req = urllib.request.Request(url, data=data, headers={'Authorization':'Bearer '+token} if token else {})
+              with urllib.request.urlopen(req,timeout=20) as res:
+                  return json.load(res)
+          def token(key, scope):
+              result = request('https://oauth2.googleapis.com/token',data=urllib.parse.urlencode({
+                  'client_id':os.environ['CLIENT_ID'],'client_secret':os.environ['CLIENT_SECRET'],
+                  'refresh_token':os.environ[key],'grant_type':'refresh_token'}).encode())
+              scopes = set(result.get('scope','').split())
+              if scope not in scopes or not scopes.issubset({scope,scope+'.readonly'}):
+                  raise ValueError('Unexpected scope')
+              return result['access_token']
+          def norm(s):
+              return s.strip().casefold().replace('–','-').replace('—','-')
+          stage = 'credentials'
+          try:
+              read = token('READ_TOKEN','https://www.googleapis.com/auth/script.projects.readonly')
+              print('Read credential verified.')
+              write = token('WRITE_TOKEN','https://www.googleapis.com/auth/script.projects')
+              print('Write credential scope verified; no write performed.')
+              deploy = token('DEPLOY_TOKEN','https://www.googleapis.com/auth/script.deployments')
+              print('Deployment credential scope verified; no publication performed.')
+              projects = {'APPROVAZIONI':'marianna - approvazioni prod','PONTE':'marianna - ponte archivio prod','PORTALE':'marianna - portale autenticato prod','ARCHIVIO':'marianna - archivio operativo prod'}
+              ids = [os.environ[k].strip() for k in projects]
+              if not all(ids) or len(set(ids)) != len(ids):
+                  raise ValueError('Invalid or duplicate identifiers')
+              failures = 0
+              for key,title in projects.items():
+                  try:
+                      stage = key
+                      sid = os.environ[key].strip()
+                      base = 'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(sid,safe='')
+                      meta = request(base,read)
+                      if meta.get('scriptId') != sid or norm(meta.get('title','')) != title:
+                          raise ValueError('Project identity mismatch')
+                      if key == 'ARCHIVIO':
+                          import hashlib
+                          if hashlib.sha256(meta.get('parentId','').encode()).hexdigest() != '1dc69570be831e6ee1109801cde6f615a076896f2b641e5ad63c25d22dae77c4':
+                              raise ValueError('Archive parent mismatch')
+                          print('ARCHIVIO exact parent verified.')
+                      a = request(base+'/content',read)
+                      if a.get('scriptId') != sid or not a.get('files'):
+                          raise ValueError('Source identity mismatch')
+                      page = None
+                      entries = []
+                      for _ in range(100):
+                          suffix = '' if not page else '?' + urllib.parse.urlencode({'pageToken':page})
+                          listing = request(base+'/deployments'+suffix,deploy)
+                          entries.extend(listing.get('deployments',[]))
+                          page = listing.get('nextPageToken')
+                          if not page:
+                              break
+                      else:
+                          raise ValueError('Pagination limit')
+                      import hashlib
+                      candidates = []
+                      for item in entries:
+                          cfg = item.get('deploymentConfig',{})
+                          if cfg.get('scriptId') != sid:
+                              raise ValueError('Deployment identity mismatch')
+                          v = cfg.get('versionNumber')
+                          web = any(e.get('entryPointType') == 'WEB_APP' for e in item.get('entryPoints',[]))
+                          if type(v) is int and v > 0 and web:
+                              candidates.append(item)
+                      if len(candidates) != 1:
+                          print(key,'ambiguous versioned web deployment count:',len(candidates))
+                          raise ValueError('Deployment ambiguity')
+                      target = candidates[0]
+                      v = target['deploymentConfig']['versionNumber']
+                      direct = request(base+'/deployments/'+urllib.parse.quote(target['deploymentId'],safe=''),deploy)
+                      if direct.get('deploymentId') != target['deploymentId'] or direct.get('deploymentConfig') != target.get('deploymentConfig'):
+                          raise ValueError('Deployment readings disagree')
+                      published = request(base+'/content?versionNumber='+str(v),read)
+                      def sources(doc):
+                          if doc.get('scriptId') != sid:
+                              raise ValueError('Source identity mismatch')
+                          return sorted((f['name'],f['type'],f['source']) for f in doc['files'])
+                      pins = {
+                          'APPROVAZIONI': (3,'27900a8111a260b0e5b50ca04cc573656245fc81c74a1950f6aecb086fb1adfd'),
+                          'PONTE': (5,'66a82a8f507b3d7fcd480cb21097cff415e23c196a6c29496fb4e45875e7596a'),
+                          'PORTALE': (1,'aca8ab7e6a382bd7e23acb8b206f20cc9d4a2f5d061b02861beea2762dd03e5b'),
+                          'ARCHIVIO': (3,'be3a17ffe29557fbcbc73da63f26e09f54d28fae6cd8c149bf8863eb696d317d')}
+                      if (v,hashlib.sha256(target['deploymentId'].encode()).hexdigest()) != pins[key]:
+                          raise ValueError('Pinned baseline mismatch')
+                      before = sources(a)
+                      if before != sources(published):
+                          raise ValueError('Unpublished source changes')
+                      if len({(n,t) for n,t,s in before}) != len(before):
+                          raise ValueError('Duplicate file identity')
+                      manifest = [s for n,t,s in before if n == 'appsscript' and t == 'JSON']
+                      if len(manifest) != 1:
+                          raise ValueError('Manifest missing')
+                      json.loads(manifest[0])
+                      import copy
+                      # All release and recovery actions below operate only on in-memory values.
+                      saved = copy.deepcopy(before)
+                      original_config = copy.deepcopy(direct['deploymentConfig'])
+                      original_entries = copy.deepcopy(direct.get('entryPoints',[]))
+                      indexes = [i for i,(n,t,s) in enumerate(before) if t == 'SERVER_JS']
+                      if not indexes:
+                          raise ValueError('No server source')
+                      candidate = copy.deepcopy(before)
+                      i = indexes[0]
+                      n,t,s = candidate[i]
+                      candidate[i] = (n,t,s+'\n// Local simulation only\n')
+                      if any(x != y for j,(x,y) in enumerate(zip(candidate,before)) if j != i):
+                          raise ValueError('Unexpected file modification')
+                      if candidate[i][2][:-len('\n// Local simulation only\n')] != before[i][2]:
+                          raise ValueError('Unexpected patch')
+                      if [s for n,t,s in candidate if n == 'appsscript' and t == 'JSON'] != manifest:
+                          raise ValueError('Manifest changed')
+                      simulated = {'sources':candidate,'config':copy.deepcopy(original_config),'entries':copy.deepcopy(original_entries)}
+                      simulated['config']['versionNumber'] = v+1
+                      simulated['sources'] = copy.deepcopy(saved)
+                      simulated['config'] = copy.deepcopy(original_config)
+                      if simulated['sources'] != before or simulated['config'] != original_config or simulated['entries'] != original_entries:
+                          raise ValueError('Simulated recovery mismatch')
+                      # Re-read real source and deployment; no writes or version creation are allowed.
+                      if sources(request(base+'/content',read)) != before or sources(request(base+'/content?versionNumber='+str(v),read)) != saved:
+                          raise ValueError('Real source changed')
+                      after = request(base+'/deployments/'+urllib.parse.quote(target['deploymentId'],safe=''),deploy)
+                      if after.get('deploymentConfig') != original_config or after.get('entryPoints',[]) != original_entries:
+                          raise ValueError('Real deployment changed')
+                      print(key,'baseline',v,'existing version backup verified; local patch and recovery simulation passed; real source unchanged.')
+                  except urllib.error.HTTPError as e:
+                      failures += 1
+                      print(key,'diagnostic HTTP status:',e.code)
+                  except ValueError as e:
+                      failures += 1
+                      print(key,'diagnostic:',str(e) if str(e) in ('Project identity mismatch','Archive parent mismatch','Source identity mismatch','Pagination limit','Deployment identity mismatch','Deployment ambiguity','Deployment readings disagree','Pinned baseline mismatch','Unpublished source changes','Duplicate file identity','Manifest missing','No server source','Unexpected file modification','Unexpected patch','Manifest changed','Simulated recovery mismatch','Real source changed','Real deployment changed') else 'validation error')
+                  except Exception as e:
+                      failures += 1
+                      print(key,'diagnostic category:',type(e).__name__)
+              print('Inventory failures:',failures)
+              if failures:
+                  raise SystemExit(1)
+              print('All production identities verified; no Google mutations performed.')
+          except urllib.error.HTTPError as e:
+              print('Check failed at',stage,'HTTP status',e.code)
+              raise SystemExit(1)
+          except Exception as e:
+              print('Check failed at',stage,'category',type(e).__name__)
+              raise SystemExit(1)
+          PY
