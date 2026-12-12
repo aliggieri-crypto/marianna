@@ -828,7 +828,7 @@ function changeTab(next,options){
  $('#archiveDataPanel').hidden=true;$('#archiveFilters').hidden=tab==='review';$('#simpleAllPayments').hidden=true;$('#auditPanel').hidden=tab!=='audit';$('#montePanel').hidden=tab!=='monte';$('#pressPanel').hidden=tab!=='pressione';$('#personLabel').hidden=tab!=='pagamenti';
  $('#expenseFormSection').hidden=tab!=='newexpense';$('#externalIncomeSection').hidden=tab!=='newincome';$('#moveMoneySection').hidden=tab!=='movemoney';$('#manualShiftSection').hidden=tab!=='newwork';$('#reportSection').hidden=tab!=='report';$('#budgetPanel').hidden=tab!=='budget';
  reportReset();mailConfirmClose_();
- if(tab!=='pressione')pressInvalidate();
+ if(tab!=='pressione')pressClearPdf();
  if(['budget','spese','turni','pagamenti','review'].includes(tab)){
   const period=periodoMeseCorrenteRoma(new Date());$('#start').value=period.from;$('#end').value=period.to;
   if(tab==='pagamenti'||tab==='review'){ $('#person').value=options&&options.person||'all';$('#paymentMode').value='due';$('#paymentFilter').value='all';$('#start').value='2020-01-01';$('#end').value=period.today;}
@@ -841,7 +841,7 @@ function changeTab(next,options){
  else if(tab==='movemoney'){if(!moveOpened&&!moveRequest){resetMoveMoney();moveOpened=true;}$('#moveDate').max=monteToday();}
  else if(tab==='newincome'){const el=$('#externalIncomeDate');el.max=monteToday();if(!el.value)el.value=monteToday();}
  else if(tab==='audit')auditLoad();
- else if(tab==='pressione'){if(!pressRequest&&!pressEditing&&!Array.from($('#pressForm').querySelectorAll('input[type=number]')).some(x=>x.value))pressResetForm();pressLoad();}
+ else if(tab==='pressione'){if(!pressRequest&&!pressEditing&&!Array.from($('#pressForm').querySelectorAll('input[type=number]')).some(x=>x.value))pressResetForm();if(!pressCanReuse_())pressLoad();}
  else if(tab==='monte')monteLoad();
  else if(tab!=='report'&&(tab!=='budget'||!mariannaCanReuse_('budget')))refresh();
  if(options&&options.focus===false)return;
@@ -1548,6 +1548,8 @@ monteInit();
 
 
 var pressData=null,pressFile=null,pressSeq=0,pressPdfSeq=0,pressEditing=null,pressRequest=null,pressBusy=false;
+var pressReadDay='',pressReadPending=false,pressReadReady=false;
+function pressCanReuse_(){return pressReadDay===pressNow().date&&(pressReadReady||pressReadPending);}
 function pressEl(id){return document.getElementById(id);}
 function pressNode(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);if(cls)e.className=cls;return e;}
 function pressFmtDate(d){return d.split('-').reverse().join('/');}
@@ -1580,14 +1582,14 @@ function pressResetForm(){
  pressEl('pressFormTitle').textContent='Scrivi la tua pressione';pressEl('pressSave').textContent='Salva la pressione';pressEl('pressCancel').hidden=true;pressPreview();
 }
 function pressClearPdf(){mailConfirmClose_();pressPdfSeq++;pressFile=null;pressMailTicket=null;pressMailBase64=null;pressEl('pressShare').hidden=true;pressEl('pressShareStatus').textContent='';pressEl('pressPdfStatus').textContent='';pressEl('pressPdf').disabled=false;pressEl('pressPdfPeriod').disabled=false;pressEl('pressEmail').disabled=true;pressEl('pressMailContactLabel').hidden=true;}
-function pressInvalidate(){pressSeq++;pressData=null;pressClearPdf();['pressSummary','pressCharts','pressDaily','pressHistory'].forEach(id=>pressEl(id).replaceChildren());pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='';pressEl('pressLatest').textContent='Caricamento…';}
+function pressInvalidate(){pressSeq++;pressReadDay='';pressReadPending=false;pressReadReady=false;pressData=null;pressClearPdf();['pressSummary','pressCharts','pressDaily','pressHistory'].forEach(id=>pressEl(id).replaceChildren());pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='';pressEl('pressLatest').textContent='Caricamento…';}
 function pressFilterArgs(){const from=pressEl('pressFrom').value,to=pressEl('pressTo').value,period=pressEl('pressFilter').value;if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>366)throw Error('Seleziona un periodo valido, al massimo 367 giorni.');return {from,to,period};}
 function pressLoad(){
  if(tab!=='pressione')return;pressEl('pressPreset').value='7';pressEl('pressFilter').value='all';pressEl('pressMode').value='session';pressPresetApply();pressInvalidate();let p;try{p=pressFilterArgs();}catch(e){pressEl('pressStatus').textContent=e.message;return;}
- const seq=pressSeq;pressEl('pressRefresh').disabled=true;pressEl('pressStatus').textContent='Caricamento…';
- const service=portalLoadingRunner_().withSuccessHandler(d=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;
- try{if(!d||d.test!==true||d.from!==p.from||d.to!==p.to||d.period!==p.period||!Array.isArray(d.rows)||!Array.isArray(d.daily))throw Error('Risposta non valida.');pressData=d;pressRender();pressEl('pressStatus').textContent=d.rows.length?'':'Non hai misurazioni segnate negli ultimi 7 giorni.';if(!d.rows.length)pressFindOlder(seq,p.to);}catch(e){pressInvalidate();pressEl('pressLatest').textContent='Non riesco a leggere la pressione. Premi Aggiorna.';pressEl('pressStatus').textContent='Dati non disponibili. Riprova.';}
- }).withFailureHandler(()=>{if(seq!==pressSeq)return;pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Diario non disponibile. Riprova.';pressEl('pressLatest').textContent='Non riesco a leggere la pressione. Premi Aggiorna.';});
+ const seq=pressSeq;pressReadDay=pressNow().date;pressReadPending=true;pressEl('pressRefresh').disabled=true;pressEl('pressStatus').textContent='Caricamento…';
+ const service=portalLoadingRunner_().withSuccessHandler(d=>{if(seq!==pressSeq)return;pressReadPending=false;pressEl('pressRefresh').disabled=false;
+ try{if(!d||d.test!==true||d.from!==p.from||d.to!==p.to||d.period!==p.period||!Array.isArray(d.rows)||!Array.isArray(d.daily))throw Error('Risposta non valida.');pressData=d;pressRender();pressEl('pressStatus').textContent=d.rows.length?'':'Non hai misurazioni segnate negli ultimi 7 giorni.';if(!d.rows.length){pressReadPending=true;pressFindOlder(seq,p.to);}else pressReadReady=true;}catch(e){pressInvalidate();pressEl('pressLatest').textContent='Non riesco a leggere la pressione. Premi Aggiorna.';pressEl('pressStatus').textContent='Dati non disponibili. Riprova.';}
+ }).withFailureHandler(()=>{if(seq!==pressSeq)return;pressReadPending=false;pressReadReady=false;pressEl('pressRefresh').disabled=false;pressEl('pressStatus').textContent='Diario non disponibile. Riprova.';pressEl('pressLatest').textContent='Non riesco a leggere la pressione. Premi Aggiorna.';});
  service.pressioneLeggiMariannaTest(p.from,p.to,p.period);
 }
 function pressSave(e){
@@ -1595,7 +1597,7 @@ function pressSave(e){
  try{p={id:pressEditing?pressEditing.id:'',revision:pressEditing?pressEditing.revision:0,date:pressEl('pressDate').value,time:pressEl('pressTime').value,period:pressEl('pressPeriod').value,readings:pressReadForm(),notes:pressEl('pressNotes').value.trim()};
  if(!p.date||!p.time||p.date>pressNow().date)throw Error('Seleziona data e ora valide.');const key=JSON.stringify(p);if(!pressRequest||pressRequest.key!==key)pressRequest={key,id:pressUuid()};p.requestId=pressRequest.id;
  }catch(e){pressEl('pressSaveStatus').textContent=e.message;return;}
- pressBusy=true;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=true);pressEl('pressSaveStatus').classList.remove('simple-success-note');pressEl('pressSaveStatus').textContent='Salvataggio…';
+ pressReadReady=false;pressReadPending=false;pressSeq++;pressBusy=true;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=true);pressEl('pressSaveStatus').classList.remove('simple-success-note');pressEl('pressSaveStatus').textContent='Salvataggio…';
  const finish=()=>{pressBusy=false;Array.from(pressEl('pressForm').elements).forEach(x=>x.disabled=false);};
  const service=mariannaWriteRunner_().withSuccessHandler(r=>{finish();if(!r||r.test!==true||!r.item||r.item.revision!==p.revision+1){pressEl('pressSaveStatus').textContent='Esito non confermato. Aggiorna lo storico prima di riprovare.';return;}pressResetForm();pressEl('pressSaveStatus').textContent=p.id?'Hai salvato la correzione.':'Hai salvato la pressione!';pressEl('pressSaveStatus').classList.add('simple-success-note');pressLoad();}).withFailureHandler(()=>{finish();pressEl('pressSaveStatus').textContent='Registrazione non confermata. Puoi riprovare senza cambiare i campi; per una correzione verifica prima lo storico.';});
  service.pressioneSalvaMariannaTest(p);
@@ -1631,9 +1633,9 @@ function pressShowLatest(rows){
 function pressFindOlder(seq,to){
  const from=pressShift(to,-365);
  portalLoadingRunner_().withSuccessHandler(d=>{
-  if(seq!==pressSeq||tab!=='pressione')return;
-  try{if(!d||d.test!==true||d.from!==from||d.to!==to||d.period!=='all'||!Array.isArray(d.rows))throw Error('Dati non validi');pressShowLatest(d.rows);}catch(e){pressEl('pressLatest').textContent='Non riesco a leggere l’ultima misurazione. Premi Aggiorna.';}
- }).withFailureHandler(()=>{if(seq===pressSeq&&tab==='pressione')pressEl('pressLatest').textContent='Non riesco a leggere l’ultima misurazione. Premi Aggiorna.';}).pressioneLeggiMariannaTest(from,to,'all');
+  if(seq!==pressSeq)return;pressReadPending=false;
+  try{if(!d||d.test!==true||d.from!==from||d.to!==to||d.period!=='all'||!Array.isArray(d.rows))throw Error('Dati non validi');pressShowLatest(d.rows);pressReadReady=true;}catch(e){pressReadReady=false;pressEl('pressLatest').textContent='Non riesco a leggere l’ultima misurazione. Premi Aggiorna.';}
+ }).withFailureHandler(()=>{if(seq===pressSeq){pressReadPending=false;pressReadReady=false;pressEl('pressLatest').textContent='Non riesco a leggere l’ultima misurazione. Premi Aggiorna.';}}).pressioneLeggiMariannaTest(from,to,'all');
 }
 function pressRenderCharts(){
  const target=pressEl('pressCharts');target.replaceChildren();if(!pressData||!pressData.rows.length)return;
