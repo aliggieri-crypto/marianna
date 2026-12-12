@@ -1392,19 +1392,20 @@ function quadroEconomicoTest(from,to,probe){
     }
     movimenti.push({date:d,kind:'personale',title:'Compenso personale · '+String(r[2]||''),cents:-cents});
   });
-  const eligible=saldi.map(function(r){
-    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
-  }).filter(function(r){return r.date<=to;}).sort(function(a,b){return a.date.localeCompare(b.date);});
-  const poste=eligible.length?eligible[eligible.length-1]:null;
+  // Select the latest observation in one pass; equal dates retain the last physical row.
+  const latestObservation=rows=>{
+    let latest=null;
+    rows.forEach(r=>{
+      const item={date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
+      if(item.date<=to&&(!latest||item.date.localeCompare(latest.date)>=0))latest=item;
+    });
+    return latest;
+  };
+  const poste=latestObservation(saldi);
   const isBeforePeriod=poste&&poste.date<from;
-  const cashEligible=saldiContanti.map(function(r){
-    return {date:isoDate_(r[1]),cents:centesimiLettura_(r[2])};
-  }).filter(function(r){return r.date<=to;})
-    .sort(function(a,b){return a.date.localeCompare(b.date);});
-  const contanti=cashEligible.length?cashEligible[cashEligible.length-1]:null;
+  const contanti=latestObservation(saldiContanti);
   const cashBeforePeriod=contanti&&contanti.date<from;
-  const cardEligible=saldiPostepay.map(r=>({date:isoDate_(r[1]),cents:centesimiLettura_(r[2])})).filter(r=>r.date<=to).sort((a,b)=>a.date.localeCompare(b.date));
-  const postepay=cardEligible.length?cardEligible[cardEligible.length-1]:null;
+  const postepay=latestObservation(saldiPostepay);
   movimenti.sort(function(a,b){return b.date.localeCompare(a.date);});
   return {
     test:true,from:from,to:to,
