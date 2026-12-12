@@ -13,7 +13,7 @@ jobs:
     if: github.ref == 'refs/heads/dev-ottimizzazione'
     runs-on: ubuntu-latest
     environment: marianna-dev
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
@@ -81,23 +81,46 @@ jobs:
           def cfg(s,v):
               old=s['target']['deploymentConfig']
               return dict({k:old[k] for k in ('scriptId','manifestFileName','description') if k in old},versionNumber=v)
+          def matches(s,item,v):
+              expected=cfg(s,v)
+              actual=item.get('deploymentConfig',{})
+              return item.get('deploymentId')==s['target']['deploymentId'] and all(actual.get(k)==val for k,val in expected.items()) and item.get('entryPoints')==s['target'].get('entryPoints')
+          def classify(s,direct,listed):
+              # Compare only the immutable target, configuration, access and versions.
+              # Google may return different update timestamps or stale list results.
+              for v in (s['old'],s['new']):
+                  if matches(s,direct,v) and matches(s,listed,v):return v
+              if not all(any(matches(s,item,v) for v in (s['old'],s['new'])) for item in (direct,listed)):
+                  raise ValueError('Unexpected deployment configuration')
+              return None
           def observed(s):
               direct=call(s['url'],deployment_token);listed=listing(s)
-              if direct!=listed:raise ValueError('Deployment observations differ')
-              return direct
-          def matches(s,item,v):
-              return item.get('deploymentId')==s['target']['deploymentId'] and item.get('deploymentConfig')==cfg(s,v) and item.get('entryPoints')==s['target'].get('entryPoints')
-          def stable(s,v):
-              streak=0
-              for _ in range(7):
-                  item=observed(s)
-                  ok=matches(s,item,v)
-                  streak=streak+1 if ok else 0
-                  if streak>=2:
-                      if digest(content(s,v))!=s['hashes'][v] or digest(content(s))!=s['head']:raise ValueError('Source changed')
-                      return
-                  time.sleep(4)
-              raise ValueError('Deployment state not stable')
+              v=classify(s,direct,listed)
+              print('Deployment observation:',s['name'],'direct',direct.get('deploymentConfig',{}).get('versionNumber'),'listed',listed.get('deploymentConfig',{}).get('versionNumber'),flush=True)
+              return v
+          def stable(s,v=None,limit=15):
+              streak=0;prior=None
+              for i in range(limit):
+                  actual=observed(s)
+                  if actual is not None and (v is None or actual==v):
+                      streak=streak+1 if prior==actual else 1
+                      prior=actual
+                  else:streak=0;prior=None
+                  if streak>=3:
+                      if digest(content(s,actual))!=s['hashes'][actual] or digest(content(s))!=s['head']:raise ValueError('Source changed')
+                      return actual
+                  if i+1<limit:time.sleep(5)
+              raise ValueError('Deployment propagation not verified')
+          # Exercise the classification used during live propagation without API access.
+          fake={'name':'self-test','old':1,'new':2,'target':{'deploymentId':'test','deploymentConfig':{'scriptId':'test','manifestFileName':'appsscript','description':'test','versionNumber':1},'entryPoints':[{'entryPointType':'WEB_APP'}]}}
+          def mock(v,stamp):return {'deploymentId':'test','deploymentConfig':cfg(fake,v),'entryPoints':fake['target']['entryPoints'],'updateTime':stamp}
+          assert classify(fake,mock(1,'a'),mock(1,'b'))==1
+          assert classify(fake,mock(2,'a'),mock(1,'b')) is None
+          assert classify(fake,mock(2,'a'),mock(2,'b'))==2
+          try:classify(fake,mock(3,'a'),mock(2,'b'))
+          except ValueError:pass
+          else:raise ValueError('Unexpected version not rejected')
+          print('Propagation classifier self-test passed.',flush=True)
           try:
               project_token=token('GOOGLE_REFRESH_TOKEN','https://www.googleapis.com/auth/script.projects')
               deployment_token=token('GOOGLE_DEPLOY_TOKEN','https://www.googleapis.com/auth/script.deployments')
@@ -140,7 +163,8 @@ jobs:
                   stable(s,s['old'])
                   attempted.append(s)
                   print('Single deployment update requested:',s['name'],flush=True)
-                  call(s['url'],deployment_token,'PUT',{'deploymentConfig':cfg(s,s['new'])})
+                  response=call(s['url'],deployment_token,'PUT',{'deploymentConfig':cfg(s,s['new'])})
+                  print('Update response version:',s['name'],response.get('deploymentConfig',{}).get('versionNumber'),flush=True)
                   stable(s,s['new'])
                   print('Published TEST version verified:',s['name'],s['new'],flush=True)
               for s in states:stable(s,s['new'])
@@ -152,14 +176,12 @@ jobs:
               # Roll back observed, stable candidates only; never retry an uncertain PUT.
               for s in reversed(attempted):
                   try:
-                      actual=observed(s)
-                      if matches(s,actual,s['new']):
-                          stable(s,s['new'])
+                      actual=stable(s)
+                      if actual==s['new']:
                           call(s['url'],deployment_token,'PUT',{'deploymentConfig':cfg(s,s['old'])})
                           stable(s,s['old'])
                           print('Rollback verified:',s['name'],s['old'],flush=True)
-                      elif matches(s,actual,s['old']):
-                          stable(s,s['old'])
+                      elif actual==s['old']:
                           print('Original deployment verified:',s['name'],s['old'],flush=True)
                       else:raise ValueError('Unexpected deployment state')
                   except Exception as rollback:
