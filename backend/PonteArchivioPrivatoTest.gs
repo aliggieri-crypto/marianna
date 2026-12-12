@@ -22,6 +22,12 @@ function doPost(e){
   let diag=null;
   try{
     const req=JSON.parse(String(e&&e.postData&&e.postData.contents||''));
+    // Separate service identity and key: staff never use the administrative bridge.
+    if(req&&req.action==='staffRegistraPrestazioneTest'){
+      const verified=verificaFirmaStaffCentraleTest_(req);
+      const data=registraPrestazioneManualePonteTest_(verified.payload,verified.person,'assistente');
+      return rispostaPonte_({ok:true,test:true,data});
+    }
     const p=verificaFirmaPonte_(req);
     // Solo richieste amministrative di lettura gia' autenticate. Nessun dato nei tempi.
     if(req.action==='adminOperazioneArchivioTest'&&['verificaAdminTest','budgetAdminCompletoTest'].includes(p.operation)){
@@ -763,4 +769,22 @@ function homeMariannaPonteTest_(p){
  let month=null,prior=null;
  try{const result=budgetMensilePonteTest_({from:previous,to:last});month=result.months.find(x=>x.month===first.slice(0,7))||null;prior=result.months.find(x=>x.month===previous.slice(0,7))||null;}catch(e){}
  return {test:true,today,from:earliest,to:today,month,prior,pendingCount:pending.length,pending:pending.slice(0,100),adminPending,futurePending,futureApproved,anomalies,people,due,complete,counts,available:homeDisponibilitaTest_(month,due,complete)};
+}
+
+/** Dedicated server-to-server staff scope. No token, email or admin action accepted. */
+function verificaFirmaStaffCentraleTest_(req){
+ const props=PropertiesService.getScriptProperties(),key=String(props.getProperty('STAFF_CENTRAL_SECRET_TEST')||'');
+ if(props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true'||key.length<64||key===String(props.getProperty('BRIDGE_SECRET')||''))throw Error('Servizio personale non disponibile.');
+ if(!req||Object.keys(req).sort().join(',')!=='action,data,nonce,person,signature,timestamp,version'||req.version!==1||req.action!=='staffRegistraPrestazioneTest'||
+    !['sara','sonia'].includes(req.person)||!Number.isSafeInteger(req.timestamp)||Math.abs(Date.now()-req.timestamp)>120000||
+    typeof req.nonce!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(req.nonce)||
+    !req.data||typeof req.data!=='object'||Array.isArray(req.data)||req.data.person!==req.person||
+    typeof req.signature!=='string'||!/^[0-9a-f]{64}$/.test(req.signature))throw Error('Richiesta personale non valida.');
+ const body=JSON.stringify(req.data);if(body.length>2000)throw Error('Richiesta personale non valida.');
+ const signed=['staff-central-v1',req.timestamp,req.nonce,req.person,req.action,body].join('\n');
+ const expected=Utilities.computeHmacSha256Signature(signed,key).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
+ if(!confrontoHexPonte_(req.signature,expected))throw Error('Firma personale non valida.');
+ // The central registration UUID and atomic row+audit prevent replay from
+ // causing a second registration, including concurrent identical requests.
+ return {person:req.person,payload:req.data};
 }
