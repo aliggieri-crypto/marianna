@@ -240,7 +240,7 @@ const euro=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('it-IT',{style:'curr
 const dateIt=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().join('/'):String(v||'');
 const duration=m=>Number.isSafeInteger(m)?Math.floor(m/60)+' h '+(m%60)+' min':'Non disponibile';
 const errText=e=>String(e&&e.message?e.message:e||'Servizio non disponibile.');
-function setGate(title,message){staffHistoryClear_();if($('staffReportDialog').open)$('staffReportDialog').close();staffReportClear_();if(window.notifichePortalClear)window.notifichePortalClear();if($('conflictPage').open)$('conflictPage').close();$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
+function setGate(title,message){staffRegistrationAttempt_=null;staffHistoryClear_();if($('staffReportDialog').open)$('staffReportDialog').close();staffReportClear_();if(window.notifichePortalClear)window.notifichePortalClear();if($('conflictPage').open)$('conflictPage').close();$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
 function secureFailure(e){const msg=errText(e);if(/collegamento non valido|accesso revocato|accesso non autorizzato/i.test(msg)){token='';summaryRead=null;staffPdfReset();sequence++;monteInvalidate();summary=null;$('rows').replaceChildren();$('payments').replaceChildren();$('summaryData').hidden=true;setGate('Collegamento non valido','Chiedi all’amministratore un nuovo collegamento personale.');return true;}return false;}
 function today(){const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');}
 function init(location){
@@ -324,6 +324,16 @@ function updateTransport(){
  $('refundText').textContent=t.value==='Automobile'?'Rimborso benzina (€)':'Rimborso biglietti (€)';if(!show)$('refund').value='';
 }
 $('activity').addEventListener('change',updateTransport);$('transport').addEventListener('change',()=>{$('refund').value='';updateTransport();});
+// Retain the same request ID after an ambiguous response, only for the same form.
+let staffRegistrationAttempt_=null;
+function staffRegistrationId_(p){
+ const key=JSON.stringify(p);
+ if(!staffRegistrationAttempt_||staffRegistrationAttempt_.key!==key){
+  if(!window.crypto||typeof crypto.randomUUID!=='function')return null;
+  staffRegistrationAttempt_={key,id:crypto.randomUUID()};
+ }
+ return staffRegistrationAttempt_.id;
+}
 $('workForm').addEventListener('submit',async e=>{
  e.preventDefault();if(!token||registerBusy)return;
  const d=new FormData(e.target),p={data:String(d.get('data')||''),ingresso:String(d.get('ingresso')||''),uscita:String(d.get('uscita')||''),attivita:String(d.get('attivita')||''),mezzo:String(d.get('mezzo')||''),rimborso:String(d.get('rimborso')||''),note:String(d.get('note')||'')};
@@ -333,11 +343,13 @@ $('workForm').addEventListener('submit',async e=>{
  const activeToken=token;
  if(!await confermaInterna_('Confermi la registrazione del '+dateIt(p.data)+' dalle '+p.ingresso+' alle '+p.uscita+'?', 'Conferma la prestazione'))return;
  if(!token||token!==activeToken||registerBusy)return;
+ const requestId=staffRegistrationId_(p);
+ if(!requestId){$('workStatus').textContent='Invio non disponibile. Ricarica la pagina.';return;}
  registerBusy=true;$('workFields').disabled=true;$('workStatus').textContent='Invio in corso…';
  const release=()=>{registerBusy=false;$('workFields').disabled=false;};
  portalLoadingRunner_().withSuccessHandler(r=>{release();if(!r||r.test!==true){$('workStatus').textContent='Esito non verificato. Controlla il riepilogo prima di riprovare.';return;}
- $('workStatus').textContent=r.message;if(r.ok){e.target.reset();$('date').value=today();updateTransport();invalidate();monteInvalidate();if(section==='monte')monteLoad();else if(section!=='register')refresh();}else if(r.ok===false&&r.conflict===true){showConflictPage(r.message);}else if(/accesso|collegamento/i.test(r.message))secureFailure(r.message);
- }).withFailureHandler(e=>{release();if(!secureFailure(e))$('workStatus').textContent='Invio non confermato. Controlla il riepilogo prima di riprovare.';}).registraPersonaleTest(token,p);
+ $('workStatus').textContent=r.message;if(r.ok){staffRegistrationAttempt_=null;e.target.reset();$('date').value=today();updateTransport();invalidate();monteInvalidate();if(section==='monte')monteLoad();else if(section!=='register')refresh();}else if(r.ok===false&&r.conflict===true){showConflictPage(r.message);}else if(/accesso|collegamento/i.test(r.message))secureFailure(r.message);
+ }).withFailureHandler(e=>{release();if(!secureFailure(e))$('workStatus').textContent='Invio non confermato. Controlla il riepilogo prima di riprovare.';}).registraPersonaleTest(token,p,requestId);
 });
 function elem(tag,value,cls){const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;return node;}
 
