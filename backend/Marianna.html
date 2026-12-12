@@ -173,6 +173,63 @@ input,select,textarea{border-color:#d8cbc6;background:#fff}
 </div>
 </section>
 </main>
+<!-- Shared loading feedback: estimated, never server-reported progress. -->
+<style>
+#portalLoadingFeedback{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:1500;width:min(440px,calc(100% - 24px));padding:10px 14px;background:#fff;color:#54121e;border:1px solid #d5b9b4;border-radius:12px;box-shadow:0 3px 16px #38101b30;pointer-events:none;font:600 14px/1.45 system-ui,sans-serif}
+#portalLoadingFeedback[hidden]{display:none!important}
+#portalLoadingFeedback progress{display:block;width:100%;height:10px;accent-color:#8e1f2f;margin:6px 0 0}
+#portalLoadingPercent{float:right;font-variant-numeric:tabular-nums}
+</style>
+<div id="portalLoadingFeedback" hidden><span id="portalLoadingMessage" role="status" aria-live="polite" aria-atomic="true"></span><span id="portalLoadingPercent" aria-hidden="true"></span><progress id="portalLoadingBar" max="100" value="0" aria-label="Avanzamento stimato del caricamento"></progress></div>
+<script>
+/* Loading feedback controller. No data, permissions, or server operations changed. */
+const portalLoadingRunner_=(()=>{
+ const panel=document.getElementById('portalLoadingFeedback'),message=document.getElementById('portalLoadingMessage'),percent=document.getElementById('portalLoadingPercent'),bar=document.getElementById('portalLoadingBar');
+ let pending=0,started=0,timer=null,hide=null,failed=false;
+ const silent=new Set(['notificheAdminTest','notificheMariannaTest','notifichePersonaleTest']);
+ function display(value,label){
+  bar.value=value;percent.textContent=value+'% stimato';
+  if(message.textContent!==label)message.textContent=label;
+ }
+ function tick(){
+  const elapsed=Date.now()-started;
+  display(Math.min(90,Math.round(8+82*(1-Math.exp(-elapsed/2600)))),elapsed>=12000?'Caricamento più lungo del previsto…':'Caricamento in corso…');
+ }
+ function begin(){
+  if(hide!==null){clearTimeout(hide);hide=null;}
+  if(pending++===0){started=Date.now();failed=false;panel.hidden=false;tick();timer=setInterval(tick,200);}
+  let finished=false;
+  return ok=>{
+   if(finished)return;finished=true;
+   if(!ok)failed=true;
+   if(--pending!==0)return;
+   clearInterval(timer);timer=null;
+   if(failed){message.textContent='Richiesta non riuscita. Controlla il messaggio nella pagina.';percent.textContent='';bar.hidden=true;}
+   else{display(100,'Caricamento completato.');}
+   hide=setTimeout(()=>{panel.hidden=true;bar.hidden=false;hide=null;},failed?3500:350);
+  };
+ }
+ function chain(success,failure){
+  return new Proxy({}, {get(_target,name){
+   if(name==='withSuccessHandler')return fn=>chain(fn,failure);
+   if(name==='withFailureHandler')return fn=>chain(success,fn);
+   if(typeof name!=='string'||name==='then')return undefined;
+   return (...args)=>{
+    if(silent.has(name))return google.script.run.withSuccessHandler(success).withFailureHandler(failure)[name](...args);
+    bar.hidden=false;
+    const finish=begin();
+    try{
+     const runner=google.script.run.withSuccessHandler((...values)=>{
+      let ok=false;try{if(success)success(...values);ok=true;}finally{finish(ok);}
+     }).withFailureHandler((...values)=>{try{if(failure)failure(...values);}finally{finish(false);}});
+     return runner[name](...args);
+    }catch(e){finish(false);throw e;}
+   };
+  }});
+ }
+ return ()=>chain(null,null);
+})();
+</script>
 <script>
 'use strict';
 const $=s=>document.querySelector(s),eur=c=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(c/100);
@@ -220,7 +277,7 @@ function load(){
  const from=$('#dal').value,to=$('#al').value;
  if(!from||!to||from>to){$('#stato').textContent='Periodo non valido.';return;}
  $('#stato').textContent='Caricamento…';
- google.script.run.withSuccessHandler(function(r){
+ portalLoadingRunner_().withSuccessHandler(function(r){
   if(r.role!=='marianna'){ $('#stato').textContent='Ruolo non autorizzato.';return;}
 
   $('#totale').textContent=eur(r.expenseCents);
@@ -293,7 +350,7 @@ function save(){
  const id=requestId||('mexp-'+crypto.randomUUID());requestId=id;
  if(!confirm('Registrare una spesa DI PROVA di '+amount+' €?'))return;
  saving=true;$('#salva').disabled=true;$('#esito').textContent='Salvataggio…';
- google.script.run.withSuccessHandler(function(r){
+ portalLoadingRunner_().withSuccessHandler(function(r){
   saving=false;$('#salva').disabled=false;requestId=null;
   $('#descrizione').value='';$('#importo').value='';$('#note').value='';
   $('#esito').textContent=r.duplicate?'Spesa già registrata: nessun duplicato.':'Spesa di prova salvata.';
@@ -313,7 +370,7 @@ function loadTurni(){
  const from=$('#turniDal').value,to=$('#turniAl').value;
  if(!from||!to||from>to){$('#turniStato').textContent='Periodo non valido.';return;}
  $('#turniStato').textContent='Caricamento…';
- google.script.run.withSuccessHandler(function(rows){
+ portalLoadingRunner_().withSuccessHandler(function(rows){
   const el=$('#turniLista');el.replaceChildren();
   rows.forEach(function(r){
    const line=node('div','');line.className='movement';
@@ -327,7 +384,7 @@ function loadTurni(){
      b.addEventListener('click',function(){
       if(!confirm('Confermi il passaggio a «'+pair[0]+'» per il turno di '+r.person+'?'))return;
       b.disabled=true;$('#turniStato').textContent='Salvataggio…';
-      google.script.run.withSuccessHandler(function(){
+      portalLoadingRunner_().withSuccessHandler(function(){
        $('#turniStato').textContent='Turno aggiornato.';loadTurni();
       }).withFailureHandler(function(e){
        b.disabled=false;$('#turniStato').textContent='Errore: '+(e.message||e);
@@ -346,7 +403,7 @@ function calcolaPag(){
  const person=$('#pagPersona').value,from=$('#pagDal').value,to=$('#pagAl').value;
  pagPreview=null;pagRequestId=null;$('#confermaPag').disabled=true;
  $('#pagPreview').replaceChildren();$('#pagStato').textContent='Calcolo in corso…';
- google.script.run.withSuccessHandler(function(r){
+ portalLoadingRunner_().withSuccessHandler(function(r){
   pagPreview=r;
   const wrap=$('#pagPreview');
   wrap.append(node('p',r.person+' · '+r.items.length+' turni · '+r.totalHours+
@@ -369,7 +426,7 @@ function confermaPag(){
    ' con '+source+'? L’operazione è registrata nell’archivio di TEST.'))return;
  const id=pagRequestId||('mpay-'+crypto.randomUUID());pagRequestId=id;
  pagSaving=true;$('#confermaPag').disabled=true;$('#pagStato').textContent='Registrazione in corso…';
- google.script.run.withSuccessHandler(function(result){
+ portalLoadingRunner_().withSuccessHandler(function(result){
   pagSaving=false;pagRequestId=null;pagPreview=null;
   $('#pagStato').textContent=result.duplicate?'Pagamento già registrato.':
    'Pagamento di prova registrato: '+eur(result.totalCents)+'.';
