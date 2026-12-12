@@ -66,3 +66,60 @@ test('history projection limits staff to own corrections, hides report and actor
  assert.equal(context.storicoFlussoPrestazioniTest_(entries,admin)[0].actor,admin.id);
  assert.throws(()=>context.storicoFlussoPrestazioniTest_(entries,{id:'other',role:'staff'}));
 });
+
+vm.runInContext(fs.readFileSync('backend/ArchivioCorrezioniTest.gs','utf8'),context);
+vm.runInContext(fs.readFileSync('backend/ArchivioCorrezioniPrestazioniTest.gs','utf8'),context);
+// The real economic adapter defines the digest via Apps Script Utilities.
+// Use its same JSON/SHA256 contract in this isolated test environment.
+context.correzioneDigestTest_=data=>crypto.createHash('sha256').update(JSON.stringify(data)).digest('hex');
+const jrow=p=>[p.event.requestId,p.event.shiftId,p.event.person,p.event.at,p.event.action,p.event.fingerprint,JSON.stringify(p)];
+const fakeSheet=id=>({getSheetId:()=>id});
+test('immutable journal reconstructs report revisions and preserves all events',()=>{
+ const s=snap(),p=workflow(s,reportCmd(),sara);s.reports=[p.report];s.events=[p.event];
+ const examined=workflow(s,decision('ESAMINA'),admin);s.reports=[examined.report];s.events.push(examined.event);
+ const accepted=workflow(s,{...correction(),reportId:req(1),reportRevision:2},admin);
+ const list=[p,examined,accepted].map(jrow),reg=context.leggiRegistroPrestazioniTest_(list);
+ assert.equal(reg.events.length,3);assert.equal(reg.reports.length,1);assert.equal(reg.reports[0].revision,3);
+ assert.equal(reg.reports[0].status,'ACCOLTA');assert.equal(reg.reports[0].correctionId,req(2));assert.equal(reg.notifications.length,4);
+ assert.throws(()=>context.leggiRegistroPrestazioniTest_([list[0],list[0]]),/incoerente/);
+ assert.throws(()=>context.leggiRegistroPrestazioniTest_([list[2]]),/incoerente/);
+ assert.throws(()=>context.leggiRegistroPrestazioniTest_([[...list[0].slice(0,5),'wrong',list[0][6]]]),/incoerente/);
+});
+test('revision covers raw shift and append-only history, not unrelated shifts',()=>{
+ const s=snap(),p=workflow(s,reportCmd(),sara),hash=(row,events)=>context.revisioneArchivioPrestazioniTest_(row,events);
+ const v=hash(s.row,[]);assert.notEqual(v,hash(s.row,[p.event]));
+ assert.equal(v,hash(s.row,[{...p.event,shiftId:'other'}]));
+ const changed=s.row.slice();changed[14]='Rifiutato';assert.notEqual(v,hash(changed,[]));
+});
+test('atomic batch changes only editable cells, appends journal and audit, preserves original and formula-like notes as text',()=>{
+ const s=snap(),p=workflow(s,{...correction(),edit:{...edit(),notes:'=1+1'}},admin);
+ const batch=context.richiesteArchivioPrestazioniTest_(p,{sh:fakeSheet(10),index:5},fakeSheet(11),fakeSheet(12));
+ assert.equal(batch.at(-2).appendCells.sheetId,11);assert.equal(batch.at(-1).appendCells.sheetId,12);
+ const journal=JSON.parse(batch.at(-2).appendCells.rows[0].values[6].userEnteredValue.stringValue);
+ assert.equal(journal.event.before[14],'Approvato');assert.equal(journal.shift.after[14],'In attesa');
+ const changes=batch.slice(0,-2).map(x=>x.updateCells);assert.ok(changes.every(x=>x.start.sheetId===10&&x.start.rowIndex===5));
+ assert.equal(changes.find(x=>x.start.columnIndex===19).rows[0].values[0].userEnteredValue.stringValue,'=1+1');
+ assert.ok(changes.every(x=>![0,1,3,4,15,16,20,21].includes(x.start.columnIndex)));
+ assert.throws(()=>context.richiesteArchivioPrestazioniTest_({...p,shift:{...p.shift,editable:[0,...p.shift.editable]}},{sh:fakeSheet(10),index:5},fakeSheet(11),fakeSheet(12)),/Ambito/);
+ const cancel=workflow(s,{...correction(),operation:'ANNULLA',edit:{}},admin);
+ const cb=context.richiesteArchivioPrestazioniTest_(cancel,{sh:fakeSheet(10),index:5},fakeSheet(11),fakeSheet(12));
+ assert.ok(cb.every(x=>!x.deleteDimension));assert.equal(cancel.event.before[0],id);
+});
+test('report and paid adjustment batches never update shift or payment cells; writes still disabled',()=>{
+ const s=snap(),report=workflow(s,reportCmd(),sara),paidPlan=workflow({...s,row:paid(),calculationContext:pc()},{...correction(),operation:'RETTIFICA'},admin);
+ for(const p of [report,paidPlan]){
+  const batch=context.richiesteArchivioPrestazioniTest_(p,null,fakeSheet(11),fakeSheet(12));
+  assert.equal(batch.length,2);assert.ok(batch.every(x=>x.appendCells));
+ }
+ assert.throws(()=>context.salvaArchivioPrestazioniTest_(),/non abilitate/);
+});
+test('archive access rejects non-admin, wrong environment and wrong archive without any writes',()=>{
+ const props={ENVIRONMENT:'DEV',SHIFT_CORRECTIONS_DEV_ARCHIVE_ID:'fake-test'};
+ context.PropertiesService={getScriptProperties:()=>({getProperty:k=>props[k]})};
+ context.adminEmailConsentitaMulti_=(_p,who)=>who===admin.id;
+ context.archivioPonte_=()=>({getId:()=> 'fake-test',getName:()=> 'Archivio TEST Prestazioni'});
+ assert.ok(context.contestoArchivioPrestazioniTest_(admin.id));
+ assert.throws(()=>context.contestoArchivioPrestazioniTest_('staff@example.invalid'));
+ props.ENVIRONMENT='PROD';assert.throws(()=>context.contestoArchivioPrestazioniTest_(admin.id));
+ props.ENVIRONMENT='DEV';props.SHIFT_CORRECTIONS_DEV_ARCHIVE_ID='other';assert.throws(()=>context.contestoArchivioPrestazioniTest_(admin.id));
+});
