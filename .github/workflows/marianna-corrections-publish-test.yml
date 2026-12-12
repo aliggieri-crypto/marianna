@@ -1,0 +1,157 @@
+name: Marianna DEV - publish coordinated corrections TEST
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-corrections-publish-test.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 0761bcd209d434c0f29e6f32d10442c955c38eb6
+          persist-credentials: false
+      - run: node --test tests/*.test.cjs
+      - name: Verify all four staged versions before publishing, then verify or roll back
+        env:
+          CENTRAL_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ADMIN_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          PERSONAL_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ASSISTANTS_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          GOOGLE_DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+        run: |
+          python3 - <<'PY'
+          import os,json,hashlib,time,urllib.request,urllib.parse,urllib.error,pathlib,re,subprocess,tempfile
+          def call(url,token,method='GET',body=None):
+              req=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+              with urllib.request.urlopen(req,timeout=30) as res:return json.load(res)
+          def token(key,scope):
+              data=urllib.parse.urlencode({'client_id':os.environ['GOOGLE_CLIENT_ID'],'client_secret':os.environ['GOOGLE_CLIENT_SECRET'],'refresh_token':os.environ[key],'grant_type':'refresh_token'}).encode()
+              with urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token',data=data),timeout=30) as res:d=json.load(res)
+              scopes=set(d.get('scope','').split())
+              if scope not in scopes or not scopes.issubset({scope,scope+'.readonly'}):raise ValueError('Unexpected OAuth scope')
+              return d['access_token']
+          def digest(rows):
+              return hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+          # portal, secret selector, exact title, deployment hash, old version, backup, new version, old hash, new hash, editor hash, backup hash
+          specs=[
+            ('central','CENTRAL_ID','marianna - ponte archivio test','76605ad0ba895b5738bf6fcb0c06c8400015d3ffc2060e94310e4899ed538d93',52,54,55,'11792d6f11225c2a80b439e4d22bb2d75bc0f5b624892d2b6b0641bc5927900d','5f01c93663520bcbd61eca145f934a4d21c2c4a205a97f3a478dce224e85c7ae','3663f136f956d7a927bcc47bf9001a0dcdc8394800d4b1b57c937dc83565e7df','e220ce5887561f2ee3be22acccb88d3864a37310c1073f552777ceb4b2063694'),
+            ('admin','ADMIN_ID','marianna - approvazioni test','dc999d434ed622523171af8b787d8eec3f45179d1fbaf5bb1cf08c7caf8faf19',75,76,77,'0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554','ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554'),
+            ('personal','PERSONAL_ID','marianna - portale autenticato test','3579d4702be89056975c4aae532e92f8c5f4791477ad4f6285ea964acf51a04e',68,69,70,'082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e','3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e'),
+            ('assistants','ASSISTANTS_ID','marianna - gestione prestazioni test','e34d754cd34c471e53dc2afcac3fcddf706466bd3cac8489334bbae5d6123620',32,34,35,'09917a5d386534cf245d6b4d95d3071b5d39abe0d37e5bbe9245d0746fbfca53','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','a297203571d90307f3cb786ed2805fb0d81912229942962df34cd7a75a1cf185')
+          ]
+          states=[]
+          attempted=[]
+          def content(s,v=None):
+              doc=call(s['base']+'/content'+('' if v is None else '?'+urllib.parse.urlencode({'versionNumber':v})),project_token)
+              if doc.get('scriptId')!=s['id']:raise ValueError('Project mismatch')
+              return sorted((f['name'],f['type'],f['source']) for f in doc['files'])
+          def listing(s):
+              page=None;found=[]
+              for _ in range(100):
+                  doc=call(s['base']+'/deployments'+('' if not page else '?'+urllib.parse.urlencode({'pageToken':page})),deployment_token)
+                  for item in doc.get('deployments',[]):
+                      cfg=item.get('deploymentConfig',{})
+                      if cfg.get('scriptId')!=s['id']:raise ValueError('Deployment project mismatch')
+                      if type(cfg.get('versionNumber')) is int and cfg['versionNumber']>0 and any(e.get('entryPointType')=='WEB_APP' for e in item.get('entryPoints',[])):found.append(item)
+                  page=doc.get('nextPageToken')
+                  if not page:break
+              else:raise ValueError('Pagination limit')
+              if len(found)!=1 or hashlib.sha256(found[0]['deploymentId'].encode()).hexdigest()!=s['fingerprint']:raise ValueError('Unique target mismatch')
+              return found[0]
+          def cfg(s,v):
+              old=s['target']['deploymentConfig']
+              return dict({k:old[k] for k in ('scriptId','manifestFileName','description') if k in old},versionNumber=v)
+          def observed(s):
+              direct=call(s['url'],deployment_token);listed=listing(s)
+              if direct!=listed:raise ValueError('Deployment observations differ')
+              return direct
+          def matches(s,item,v):
+              return item.get('deploymentId')==s['target']['deploymentId'] and item.get('deploymentConfig')==cfg(s,v) and item.get('entryPoints')==s['target'].get('entryPoints')
+          def stable(s,v):
+              streak=0
+              for _ in range(7):
+                  item=observed(s)
+                  ok=matches(s,item,v)
+                  streak=streak+1 if ok else 0
+                  if streak>=2:
+                      if digest(content(s,v))!=s['hashes'][v] or digest(content(s))!=s['head']:raise ValueError('Source changed')
+                      return
+                  time.sleep(4)
+              raise ValueError('Deployment state not stable')
+          try:
+              project_token=token('GOOGLE_REFRESH_TOKEN','https://www.googleapis.com/auth/script.projects')
+              deployment_token=token('GOOGLE_DEPLOY_TOKEN','https://www.googleapis.com/auth/script.deployments')
+              ids=[os.environ[x[1]].strip() for x in specs]
+              if not all(ids) or len(set(ids))!=4:raise ValueError('Distinct TEST projects required')
+              for spec,script_id in zip(specs,ids):
+                  name,_,title,fingerprint,old,backup,new,oldhash,newhash,headhash,backuphash=spec
+                  s={'name':name,'id':script_id,'base':'https://script.googleapis.com/v1/projects/'+urllib.parse.quote(script_id,safe=''),'fingerprint':fingerprint,'old':old,'new':new,'head':headhash,'hashes':{old:oldhash,new:newhash}}
+                  p=call(s['base'],project_token)
+                  if p.get('scriptId')!=script_id or p.get('title','').strip().casefold().replace('–','-').replace('—','-')!=title:raise ValueError('TEST title mismatch')
+                  s['target']=listing(s)
+                  s['url']=s['base']+'/deployments/'+urllib.parse.quote(s['target']['deploymentId'],safe='')
+                  if not matches(s,s['target'],old):raise ValueError('Unexpected baseline version')
+                  if digest(content(s,backup))!=backuphash:raise ValueError('Backup mismatch')
+                  candidate=content(s,new)
+                  if digest(candidate)!=newhash:raise ValueError('Candidate mismatch')
+                  before=content(s,old)
+                  def manifest(rows):return next(v for n,t,v in rows if n=='appsscript' and t=='JSON')
+                  if manifest(candidate)!=manifest(before):raise ValueError('Published manifest changed')
+                  if any(n=='PreparazioneCorrezioniTest' for n,t,v in candidate):raise ValueError('Temporary helper present')
+                  if name=='assistants':
+                      source=next(v for n,t,v in candidate if n=='Codice' and t=='SERVER_JS')
+                      ids_found=re.findall(r"testSpreadsheetId\s*:\s*['\"]([^'\"]+)['\"]",source)
+                      if ids_found!=[p.get('parentId')]:raise ValueError('Bound TEST archive mismatch')
+                  with tempfile.TemporaryDirectory() as d:
+                      js=pathlib.Path(d,'combined.js')
+                      js.write_text('\n;\n'.join(v for n,t,v in candidate if t=='SERVER_JS'))
+                      if subprocess.run(['node','--check',str(js)],capture_output=True).returncode:raise ValueError('Combined syntax invalid')
+                      for n,t,v in candidate:
+                          if t=='HTML':
+                              for script in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',v,flags=re.I):
+                                  js.write_text(script)
+                                  if subprocess.run(['node','--check',str(js)],capture_output=True).returncode:raise ValueError('HTML syntax invalid')
+                  stable(s,old)
+                  states.append(s)
+                  print('Verified baseline, backup, candidate and editor:',name,old,backup,new,flush=True)
+              print('All four TEST preflights passed before any deployment write.',flush=True)
+              for s in states:
+                  stable(s,s['old'])
+                  attempted.append(s)
+                  call(s['url'],deployment_token,'PUT',{'deploymentConfig':cfg(s,s['new'])})
+                  stable(s,s['new'])
+                  print('Published TEST version verified:',s['name'],s['new'],flush=True)
+              for s in states:stable(s,s['new'])
+              print('All four coordinated TEST deployments verified. Existing deployment IDs and access configuration unchanged.',flush=True)
+              print('No source, Script Properties or spreadsheet changes. Runtime configuration and role/browser tests remain pending.')
+          except Exception as e:
+              print('Publication stopped:',type(e).__name__,getattr(e,'code',''),str(e) if isinstance(e,ValueError) else '',flush=True)
+              # Roll back observed, stable candidates only; never retry an uncertain PUT.
+              for s in reversed(attempted):
+                  try:
+                      actual=observed(s)
+                      if matches(s,actual,s['new']):
+                          stable(s,s['new'])
+                          call(s['url'],deployment_token,'PUT',{'deploymentConfig':cfg(s,s['old'])})
+                          stable(s,s['old'])
+                          print('Rollback verified:',s['name'],s['old'],flush=True)
+                      elif matches(s,actual,s['old']):
+                          stable(s,s['old'])
+                          print('Original deployment verified:',s['name'],s['old'],flush=True)
+                      else:raise ValueError('Unexpected deployment state')
+                  except Exception as rollback:
+                      print('Rollback requires inspection; no blind retry:',s['name'],type(rollback).__name__,getattr(rollback,'code',''),flush=True)
+              raise SystemExit(1)
+          PY
