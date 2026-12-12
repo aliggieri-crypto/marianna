@@ -176,3 +176,5 @@ jobs:
               print('OAuth authentication failed; no credentials or response body logged.')
               raise SystemExit(1)
           PY
+
+# Recheck after replacement of the assistants TEST project identifier.
