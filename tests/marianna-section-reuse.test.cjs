@@ -1,0 +1,37 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const html=fs.readFileSync('backend/PonteMarianna.html','utf8');
+function setup(){
+ let now=100000,day='2026-12-12',from='2025-12-01',to='2026-11-30';
+ const calls=[];
+ const runner=(success,failure)=>new Proxy({}, {get(_,name){if(name==='withSuccessHandler')return fn=>runner(fn,failure);if(name==='withFailureHandler')return fn=>runner(success,fn);return (...args)=>{if(name==='syncError')throw Error('sync');calls.push({name,args,success,failure});};}});
+ const ctx=vm.createContext({Date:{now:()=>now},monteToday:()=>day,$:q=>({value:q==='#start'?from:to}),portalLoadingRunner_:()=>runner()});
+ const a=html.indexOf('const mariannaReuseMs='),b=html.indexOf('/** Finestra interna',a);assert.ok(a>=0&&b>a);vm.runInContext(html.slice(a,b),ctx);
+ const run=code=>vm.runInContext(code,ctx);
+ return {run,calls,advance:n=>now+=n,day:()=>day='2026-12-13',period:()=>from='2025-11-01'};
+}
+test('consultation reuse expires and respects date and filter',()=>{
+ const s=setup();s.run("mariannaRemember_('home',mariannaReadKey_('home'),mariannaReadEpoch);mariannaRemember_('budget',mariannaReadKey_('budget'),mariannaReadEpoch)");
+ assert.equal(s.run("mariannaCanReuse_('home')"),true);assert.equal(s.run("mariannaCanReuse_('budget')"),true);
+ s.period();assert.equal(s.run("mariannaCanReuse_('budget')"),false);s.advance(60000);assert.equal(s.run("mariannaCanReuse_('home')"),false);
+ s.run("mariannaRemember_('home',mariannaReadKey_('home'),mariannaReadEpoch)");s.day();assert.equal(s.run("mariannaCanReuse_('home')"),false);
+});
+test('write start, concurrent writes, success, failure and sync error invalidate reads',()=>{
+ const s=setup(),remember="mariannaRemember_('home',mariannaReadKey_('home'),mariannaReadEpoch)";
+ s.run(remember);s.run("let prior=mariannaReadEpoch;let result='';mariannaWriteRunner_().withSuccessHandler(r=>result=r).withFailureHandler(()=>{}).save('a',2);");
+ assert.equal(s.run("mariannaCanReuse_('home')"),false);s.run(remember);assert.equal(s.run("mariannaCanReuse_('home')"),false);
+ s.run("mariannaWriteRunner_().withSuccessHandler(()=>{}).withFailureHandler(()=>{}).other()");
+ assert.deepEqual(s.calls[0].args,['a',2]);s.calls[0].success('ok');assert.equal(s.run('result'),'ok');assert.equal(s.run('mariannaWrites'),1);
+ s.calls[1].failure('bad');assert.equal(s.run('mariannaWrites'),0);
+ s.run("mariannaRemember_('home',mariannaReadKey_('home'),prior)");assert.equal(s.run("mariannaCanReuse_('home')"),false);
+ s.run(remember);assert.throws(()=>s.run("mariannaWriteRunner_().syncError()"));assert.equal(s.run('mariannaWrites'),0);assert.equal(s.run("mariannaCanReuse_('home')"),false);
+});
+test('review stays fresh and manual reload bypasses reuse; only complete budget is remembered',()=>{
+ assert.match(html,/if\(tab!=='home'\|\|!mariannaCanReuse_\('home'\)\)simpleLoad\(\)/);
+ assert.match(html,/tab!=='budget'\|\|!mariannaCanReuse_\('budget'\)/);
+ assert.match(html,/\$\('#simpleReload'\)\.addEventListener\('click',simpleLoad\)/);
+ assert.match(html,/\$\('#simpleBudgetReload'\)\.addEventListener\('click',\(\)=>refresh\(\)\)/);
+ assert.match(html,/d.totalCents===expected&&snapshot.complete&&snapshot.available/);
+ assert.match(html,/else\{simpleRenderReview\(r\);simpleLoadHours\(seq,r\);simpleLoadPayments\(seq,r\)/);
+});
