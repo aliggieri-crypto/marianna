@@ -916,6 +916,7 @@ function validaStoricoPagamenti(data,person,from,to,source){
   seen.add(e.id);
  });
  if(data.entries.reduce((a,e)=>a+e.cents,0)!==data.totalCents)throw Error('Totale storico non coerente.');
+ if(data.regolamenti){const r=data.regolamenti;if(!Array.isArray(r.entries)||r.entries.some(e=>!e.id||seen.has(e.id)||!['sara','sonia'].includes(e.person)||person!=='all'&&e.person!==person||e.date<from||e.date>to||!['Poste','Postepay','Contanti'].includes(e.source)||source!=='all'&&source!==e.source||!['Entrata','Uscita'].includes(e.direction)||!Number.isSafeInteger(e.cents)||e.cents<=0)||new Set(r.entries.map(e=>e.id)).size!==r.entries.length||r.entries.filter(e=>e.direction==='Uscita').reduce((n,e)=>n+e.cents,0)!==r.paidCents||r.entries.filter(e=>e.direction==='Entrata').reduce((n,e)=>n+e.cents,0)!==r.recoveredCents)throw Error('Regolamenti non coerenti.');}
  return data;
 }
 function totaliStoricoPagamenti(entries){
@@ -959,6 +960,7 @@ function disegnaStoricoMarianna(data){
  overview.append(create('h3','Storico dei pagamenti confermati'),create('strong','Totale saldato: '+eur(data.totalCents),'shift-cost-total'));
  righeStoricoPagamenti(data.entries).forEach(s=>overview.append(create('div',s)));
  target.append(overview);
+ if(data.regolamenti?.entries.length){const reg=document.createElement('section');reg.className='shift-cost';reg.append(create('h3','Regolamenti delle rettifiche (separati dai pagamenti originali)'),create('p','Corrisposti: '+eur(data.regolamenti.paidCents)+' · Recuperati: '+eur(data.regolamenti.recoveredCents)));for(const e of data.regolamenti.entries)reg.append(create('p',displayDate(e.date)+' · '+(e.person==='sara'?'Sara':'Sonia')+' · '+e.source+' · '+e.direction+' '+eur(e.cents)));target.append(reg);}
  (data.person==='all'?['sara','sonia']:[data.person]).forEach(id=>{
   const entries=data.entries.filter(e=>e.person===id),box=document.createElement('section');box.className='shift-cost';
   box.append(create('h3',id==='sara'?'Sara':'Sonia'),create('strong',eur(entries.reduce((a,e)=>a+e.cents,0))));
