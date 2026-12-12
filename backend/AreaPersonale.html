@@ -568,7 +568,7 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
  function request(kind='list',id='',all=false,done){
   if(!ready()){clear();return;}if(busy)return;busy=true;const v=++version;
   if(dialog.open)status.textContent=kind==='mark'?'Salvataggio…':'Aggiornamento…';
-  send(kind,id,all,r=>{if(v!==version||!ready())return;busy=false;try{render(r);if(done)done();}catch(e){status.textContent='Notifiche non disponibili.';}},()=>{if(v!==version)return;busy=false;if(!ready()){clear();return;}bell.hidden=false;status.textContent='Notifiche non disponibili. Riprova.';});
+  send(kind,id,all,r=>{if(v!==version||!ready())return;busy=false;try{render(r);if(done)done();}catch(e){status.textContent='Notifiche non disponibili.';}},e=>{if(v!==version)return;busy=false;if(secureFailure(e))return;if(!ready()){clear();return;}bell.hidden=false;status.textContent='Notifiche non disponibili. Riprova.';});
  }
  bell.addEventListener('click',()=>{if(!ready())return;if(!dialog.open)dialog.showModal();request();});
  el('notifClose').addEventListener('click',()=>dialog.close());el('notifRefresh').addEventListener('click',()=>request());el('notifAll').addEventListener('click',()=>request('mark','',true));
