@@ -377,6 +377,10 @@ function anteprimaPagamentoPonteTest_(p){
     if(date<period.from||date>period.to)return;
     const id=String(r[0]||'').trim(),status=String(r[14]||'In attesa');
     const paid=String(r[21]||'').trim();
+    if(status==='Annullato'){
+      if(String(r[20]||'').trim()||referenced.has(id)||!['','Non saldato'].includes(paid))excluded.push({id:id,date:date,reason:'Annullamento con saldo da verificare'});
+      return;
+    }
     if(status!=='Approvato'){
       excluded.push({id:id,date:date,reason:'Non approvato ('+status+')'});
       return;
@@ -690,7 +694,11 @@ function homeMariannaPonteTest_(p){
  rows.forEach(r=>{
   if(!r.some(v=>v!==''&&v!=null))return;
   const person=String(r[3]||'').trim().toLowerCase(),date=dataPonte_(r[2]),id=String(r[0]||'').trim(),status=String(r[14]||'In attesa').trim(),paid=String(r[21]||'').trim();
-  if(!['sara','sonia'].includes(person)||!validDate(date)||!id||ids.has(id)||!['In attesa','Da verificare','Approvato','Rifiutato'].includes(status)||!['','Non saldato','Saldato'].includes(paid)){anomalies++;return;}ids.add(id);
+  if(!['sara','sonia'].includes(person)||!validDate(date)||!id||ids.has(id)||!['In attesa','Da verificare','Approvato','Rifiutato','Annullato'].includes(status)||!['','Non saldato','Saldato'].includes(paid)){anomalies++;return;}ids.add(id);
+  if(status==='Annullato'){
+   if(paid==='Saldato'||String(r[20]||'').trim()||refs.has(id))anomalies++;
+   return;
+  }
   const linked=!!String(r[20]||'').trim()||refs.has(id);
   if(paid==='Saldato'||linked){const payId=String(r[20]||'').trim();if(paid!=='Saldato'||!payId||!refs.has(id)||!index.payments.has(payId)||status!=='Approvato')anomalies++;else if(date>=first&&date<=today&&String(r[8])==='Accompagnamento')counts[person].accomp++;return;}
   if(date>today){if(['In attesa','Da verificare'].includes(status))futurePending++;if(status==='Approvato')futureApproved++;return;}
