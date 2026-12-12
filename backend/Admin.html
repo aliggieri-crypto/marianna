@@ -1310,7 +1310,7 @@ function ecoShow(result){
  lines.append(node('h3','','Movimenti del periodo'));
  const combined=[
   ...result.expenses.map(p=>({date:p.date,label:'Spesa · '+p.category+' · '+p.description,cents:-p.cents,source:p.source,actor:p.actor})),
-  ...result.payments.map(p=>({date:p.date,label:'Compensi assistenti · '+p.person,cents:-p.cents,source:p.source,actor:p.actor})),
+  ...result.payments.map(p=>({date:p.date,label:(p.rettifica?'Rettifica prestazione · ':'Compensi assistenti · ')+p.person,cents:-p.cents,source:p.source,actor:p.actor})),
   ...result.income.map(p=>({date:p.date,label:'Entrata · '+p.kind,cents:p.cents,source:p.destination,actor:p.actor})),
   ...result.external.map(p=>({date:p.date,label:p.description,cents:p.cents,source:p.account,actor:p.actor}))
  ].sort((a,b)=>b.date.localeCompare(a.date));
@@ -2093,6 +2093,8 @@ function budgetAdminRender(data){
   if(m.pensionIncomeToReview&&m.pensionIncomeToReview.length)card.append(node('p','warning','Alcune entrate non corrispondono alle pensioni configurate: verificare gli accrediti.'));
   budgetAdminLine(card,'Spese registrate',eur(m.expenseCents));
   budgetAdminLine(card,'Compensi pagati',eur(m.paidCents));
+  if(m.adjustmentPaidCents)budgetAdminLine(card,'Di cui rettifiche corrisposte',eur(m.adjustmentPaidCents));
+  if(m.adjustmentRecoveredCents)budgetAdminLine(card,'Rettifiche recuperate (fuori dal budget pensioni)',eur(m.adjustmentRecoveredCents));
   budgetAdminLine(card,'Totale uscite',eur(m.outgoingCents));
   const due=isCurrent?data.outstandingAll:m.outstanding;
   budgetAdminLine(card,isCurrent?'Compensi da saldare (anche mesi precedenti)':'Compensi del mese tuttora da saldare',eur(due.totalCents));
