@@ -1,0 +1,21 @@
+name: Marianna DEV - safe PNG and profile title tests
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-safe-metadata-tests.yml']
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 8d11527a31e48cfedf1bfa14e43c22911bcd34be
+          persist-credentials: false
+      - run: node --test tests/*.test.cjs
+      - name: Verify actual PNG served over HTTPS
+        run: |
+          curl --fail --silent --show-error --location --max-time 30 --output /tmp/favicon.png --write-out '%{content_type}\n' https://raw.githubusercontent.com/aliggieri-crypto/marianna/b3d9466766917f97b25ddb91753b1b7f614b9f10/assets/favicon-dev.png
+          cmp assets/favicon-dev.png /tmp/favicon.png
+          file /tmp/favicon.png
