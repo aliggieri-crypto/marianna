@@ -1,0 +1,179 @@
+name: Marianna PROD - Guarded release template - disabled
+on:
+  push:
+    branches: [prod]
+    paths: ['.github/workflows/marianna-prod-release-template.yml']
+permissions: {}
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/prod'
+    runs-on: ubuntu-latest
+    environment: marianna-prod
+    timeout-minutes: 8
+    concurrency:
+      group: marianna-prod-release
+      cancel-in-progress: false
+    steps:
+      - name: Validate disabled release template
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          WRITE_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          APPROVAZIONI: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          PONTE: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          PORTALE: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ARCHIVIO: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+        run: |
+          python3 - <<'PY'
+          import os, json, hashlib, urllib.request, urllib.parse, urllib.error, time
+          # Fail closed: no actual release is authorized in this template.
+          # A future release must supply a reviewed, exact, single-project patch and baseline.
+          PLAN = None
+          def digest(value):
+              return hashlib.sha256(json.dumps(value,ensure_ascii=False,separators=(',',':'),sort_keys=True).encode()).hexdigest()
+          def patch(before, plan):
+              files = {(n,t):s for n,t,s in before}
+              if len(files)!=len(before) or not plan.get('edits'):
+                  raise ValueError('Invalid file set or empty patch')
+              for edit in plan['edits']:
+                  key = (edit['name'],edit['type'])
+                  if key not in files or key[1] not in ('SERVER_JS','HTML') or key[0]=='appsscript':
+                      raise ValueError('File not allowed')
+                  old,new = edit['old'],edit['new']
+                  if not old or old==new or files[key].count(old)!=1:
+                      raise ValueError('Patch context not unique')
+                  files[key]=files[key].replace(old,new,1)
+              return sorted((n,t,s) for (n,t),s in files.items())
+          def call(url, token=None, method='GET', body=None):
+              if method not in ('GET','POST','PUT'):
+                  raise ValueError('Method not allowed')
+              req=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'} if token else {'Content-Type':'application/x-www-form-urlencoded'},data=body if isinstance(body,bytes) else json.dumps(body).encode() if body is not None else None)
+              with urllib.request.urlopen(req,timeout=30) as res:
+                  return json.load(res)
+          def oauth(key,scope):
+              data=urllib.parse.urlencode({'client_id':os.environ['CLIENT_ID'],'client_secret':os.environ['CLIENT_SECRET'],'refresh_token':os.environ[key],'grant_type':'refresh_token'}).encode()
+              obj=call('https://oauth2.googleapis.com/token',method='POST',body=data)
+              scopes=set(obj.get('scope','').split())
+              if scope not in scopes or not scopes.issubset({scope,scope+'.readonly'}):
+                  raise ValueError('Scope mismatch')
+              return obj['access_token']
+          def run(plan):
+              titles={'APPROVAZIONI':'marianna - approvazioni prod','PONTE':'marianna - ponte archivio prod','PORTALE':'marianna - portale autenticato prod','ARCHIVIO':'marianna - archivio operativo prod'}
+              pins={'APPROVAZIONI':'27900a8111a260b0e5b50ca04cc573656245fc81c74a1950f6aecb086fb1adfd','PONTE':'66a82a8f507b3d7fcd480cb21097cff415e23c196a6c29496fb4e45875e7596a','PORTALE':'aca8ab7e6a382bd7e23acb8b206f20cc9d4a2f5d061b02861beea2762dd03e5b','ARCHIVIO':'be3a17ffe29557fbcbc73da63f26e09f54d28fae6cd8c149bf8863eb696d317d'}
+              key=plan['project']
+              if key not in titles or plan.get('authorization')!='EXPLICIT_CHAT_APPROVAL_REQUIRED' or not plan.get('reviewed_test_commit') or not plan.get('expected_source_digest') or not plan.get('expected_candidate_digest'):
+                  raise ValueError('Release plan incomplete')
+              # The marker is an operational convention, not a cryptographic proof of user approval.
+              sid=os.environ[key].strip()
+              if not sid:
+                  raise ValueError('Missing project')
+              read=oauth('READ_TOKEN','https://www.googleapis.com/auth/script.projects.readonly')
+              write=oauth('WRITE_TOKEN','https://www.googleapis.com/auth/script.projects')
+              deploy=oauth('DEPLOY_TOKEN','https://www.googleapis.com/auth/script.deployments')
+              base='https://script.googleapis.com/v1/projects/'+urllib.parse.quote(sid,safe='')
+              meta=call(base,read)
+              title=meta.get('title','').strip().casefold().replace('–','-').replace('—','-')
+              if meta.get('scriptId')!=sid or title!=titles[key]:
+                  raise ValueError('Wrong project')
+              if key=='ARCHIVIO' and hashlib.sha256(meta.get('parentId','').encode()).hexdigest()!='1dc69570be831e6ee1109801cde6f615a076896f2b641e5ad63c25d22dae77c4':
+                  raise ValueError('Wrong parent')
+              def content(version=None):
+                  doc=call(base+'/content'+('' if version is None else '?versionNumber='+str(version)),read)
+                  if doc.get('scriptId')!=sid:
+                      raise ValueError('Wrong source project')
+                  return sorted((f['name'],f['type'],f['source']) for f in doc['files'])
+              def listing():
+                  items=[]; page=None
+                  for _ in range(100):
+                      doc=call(base+'/deployments'+('' if not page else '?'+urllib.parse.urlencode({'pageToken':page})),deploy)
+                      items.extend(doc.get('deployments',[]));page=doc.get('nextPageToken')
+                      if not page: break
+                  else: raise ValueError('Pagination limit')
+                  if any(x.get('deploymentConfig',{}).get('scriptId')!=sid for x in items):
+                      raise ValueError('Wrong deployment project')
+                  return [x for x in items if type(x.get('deploymentConfig',{}).get('versionNumber')) is int and x['deploymentConfig']['versionNumber']>0 and any(e.get('entryPointType')=='WEB_APP' for e in x.get('entryPoints',[]))]
+              entries=listing()
+              if len(entries)!=1 or hashlib.sha256(entries[0]['deploymentId'].encode()).hexdigest()!=pins[key]:
+                  raise ValueError('Wrong deployment')
+              target=entries[0]; old=target['deploymentConfig']; version=old['versionNumber']
+              if version!=plan['expected_version']:
+                  raise ValueError('Version mismatch')
+              url=base+'/deployments/'+urllib.parse.quote(target['deploymentId'],safe='')
+              def config(v):
+                  return dict({k:old[k] for k in ('scriptId','manifestFileName','description') if k in old},versionNumber=v)
+              def matches(obj,v):
+                  return obj.get('deploymentId')==target['deploymentId'] and all(obj.get('deploymentConfig',{}).get(k)==val for k,val in config(v).items()) and obj.get('entryPoints')==target.get('entryPoints')
+              before=content()
+              if before!=content(version) or digest(before)!=plan['expected_source_digest']:
+                  raise ValueError('Source baseline mismatch')
+              candidate=patch(before,plan)
+              if candidate==before or digest(candidate)!=plan['expected_candidate_digest']:
+                  raise ValueError('Candidate mismatch')
+              def stable(v,src):
+                  streak=0
+                  for _ in range(12):
+                      lst=listing()
+                      if content()!=src or content(v)!=src:
+                          return False
+                      ok=len(lst)==1 and matches(lst[0],v) and matches(call(url,deploy),v)
+                      streak=streak+1 if ok else 0
+                      if streak>=3:return True
+                      time.sleep(5)
+                  return False
+              if not stable(version,before):
+                  raise ValueError('Unstable baseline')
+              def snapshot(src,label):
+                  obj=call(base+'/versions',write,'POST',{'description':'Marianna PROD '+label+' '+os.environ['GITHUB_RUN_ID']})
+                  v=obj.get('versionNumber')
+                  if obj.get('scriptId')!=sid or type(v) is not int or v<1 or content(v)!=src:
+                      raise ValueError('Backup or release verification failed')
+                  return v
+              def put(src):
+                  call(base+'/content',write,'PUT',{'files':[{'name':n,'type':t,'source':s} for n,t,s in src]})
+              saved=snapshot(before,'backup')
+              print('Verified preventive backup version:',saved)
+              release=None
+              try:
+                  if not stable(version,before):
+                      raise ValueError('Concurrent change')
+                  put(candidate)
+                  if content()!=candidate:raise ValueError('Source write mismatch')
+                  release=snapshot(candidate,'release')
+                  lst=listing()
+                  if len(lst)!=1 or not matches(lst[0],version) or not matches(call(url,deploy),version) or content()!=candidate:
+                      raise ValueError('Concurrent change before deployment')
+                  call(url,deploy,'PUT',{'deploymentConfig':config(release)})
+                  if not stable(release,candidate):raise ValueError('Release stability failure')
+                  print('Release verified:',release)
+              except Exception:
+                  # Never overwrite unknown concurrent edits or ambiguous deployment states.
+                  print('Release failed; checking guarded recovery.')
+                  lst=listing(); direct=call(url,deploy)
+                  if len(lst)!=1:raise ValueError('Recovery requires investigation')
+                  if release is not None and matches(lst[0],release) and matches(direct,release):
+                      call(url,deploy,'PUT',{'deploymentConfig':config(version)})
+                  elif not (matches(lst[0],version) and matches(direct,version)):
+                      raise ValueError('Ambiguous deployment; stop')
+                  state=content()
+                  if state==candidate and content(saved)==before:
+                      put(before)
+                  elif state!=before:
+                      raise ValueError('Unknown source; stop')
+                  if not stable(version,before):raise ValueError('Recovery not confirmed')
+                  print('Recovery verified.')
+                  raise
+          # Verify patch logic on synthetic data without accessing Google.
+          sample=[('Code','SERVER_JS','old'),('appsscript','JSON','{}')]
+          assert patch(sample,{'edits':[{'name':'Code','type':'SERVER_JS','old':'old','new':'new'}]})==[('Code','SERVER_JS','new'),('appsscript','JSON','{}')]
+          for edit in ({'name':'Code','type':'SERVER_JS','old':'missing','new':'new'},{'name':'appsscript','type':'JSON','old':'{}','new':'{ }'}):
+              try:patch(sample,{'edits':[edit]})
+              except ValueError:pass
+              else:raise AssertionError('Unsafe patch accepted')
+          if PLAN is None:
+              print('Disabled release template: patch safety self-tests passed; no Google requests.')
+          else:
+              # Intentionally disabled until a separately reviewed release-specific workflow is prepared.
+              raise SystemExit('Release template disabled')
+          PY
