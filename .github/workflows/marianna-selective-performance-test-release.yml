@@ -1,0 +1,296 @@
+name: Marianna DEV - selective performance TEST release
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-selective-performance-test-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - portal: personal
+            secret: GOOGLE_SCRIPT_ID_TEST_PORTALE
+            title: marianna - portale autenticato test
+            html: PonteMarianna
+            server: PonteIdentitaMariannaTest.gs
+            fingerprint: 3579d4702be89056975c4aae532e92f8c5f4791477ad4f6285ea964acf51a04e
+          - portal: assistants
+            secret: GOOGLE_SCRIPT_ID_TEST_ASSISTENTI
+            title: marianna - gestione prestazioni test
+            html: AreaPersonale
+            server: Prestazioni.gs
+            fingerprint: e34d754cd34c471e53dc2afcac3fcddf706466bd3cac8489334bbae5d6123620
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 8b6c67cb6404be892ec4c14b5be357dab8eb507c
+          fetch-depth: 0
+          persist-credentials: false
+      - run: node --check < backend/Prestazioni.gs
+      - run: |
+          node - <<'JS'
+          const fs=require('node:fs'),vm=require('node:vm');
+          const html=fs.readFileSync('backend/PonteMarianna.html','utf8');
+          const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
+          if(!scripts.length)throw Error('Missing inline scripts');
+          for(const [,script] of scripts)new vm.Script(script);
+          JS
+      - run: node --test tests/*.test.cjs
+      - name: Verify exact baseline, backup and publish selective TEST changes
+        env:
+          GOOGLE_SCRIPT_ID_TEST: ${{ secrets[matrix.secret] }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          GOOGLE_DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          EXPECTED_TITLE: ${{ matrix.title }}
+          EXPECTED_HTML: ${{ matrix.html }}
+          EXPECTED_SERVER: ${{ matrix.server }}
+          EXPECTED_FINGERPRINT: ${{ matrix.fingerprint }}
+          PORTAL: ${{ matrix.portal }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, json, time, urllib.request, urllib.parse, urllib.error
+          try:
+              keys = ('GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'GOOGLE_REFRESH_TOKEN')
+              if not all(os.environ.get(k) for k in keys):
+                  print('Required credential missing.')
+                  raise SystemExit(1)
+              data = urllib.parse.urlencode({
+                  'client_id': os.environ[keys[0]],
+                  'client_secret': os.environ[keys[1]],
+                  'refresh_token': os.environ[keys[2]],
+                  'grant_type': 'refresh_token',
+              }).encode()
+              req = urllib.request.Request('https://oauth2.googleapis.com/token', data=data)
+              with urllib.request.urlopen(req, timeout=20) as res:
+                  result = json.load(res)
+              if not result.get('access_token'):
+                  raise ValueError()
+              if 'https://www.googleapis.com/auth/script.projects' not in set(result.get('scope', '').split()) or not set(result.get('scope', '').split()).issubset({'https://www.googleapis.com/auth/script.projects', 'https://www.googleapis.com/auth/script.projects.readonly'}):
+                  print('Unexpected OAuth scope; test stopped.')
+                  raise SystemExit(1)
+              print('OAuth authentication OK; write scope confirmed; no write performed.')
+              script_id = os.environ.get('GOOGLE_SCRIPT_ID_TEST', '').strip()
+              if not script_id:
+                  print('Test project ID missing.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe=''),
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project = json.load(res)
+              if project.get('scriptId') != script_id or project.get('title', '').strip().casefold().replace('–', '-').replace('—', '-') != os.environ['EXPECTED_TITLE']:
+                  print('Test project identity mismatch; stopped.')
+                  raise SystemExit(1)
+              request = urllib.request.Request(
+                  'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/content',
+                  headers={'Authorization': 'Bearer ' + result['access_token']})
+              with urllib.request.urlopen(request, timeout=20) as res:
+                  project_content = json.load(res)
+              files = project_content.get('files', [])
+              if not files or not any(f.get('type') == 'HTML' and f.get('name') == os.environ['EXPECTED_HTML'] for f in files):
+                  print('Expected test content missing.')
+                  raise SystemExit(1)
+              print('TEST project identity and source read confirmed; no source logged.')
+              data = urllib.parse.urlencode({
+                  'client_id': os.environ[keys[0]],
+                  'client_secret': os.environ[keys[1]],
+                  'refresh_token': os.environ['GOOGLE_DEPLOY_TOKEN'],
+                  'grant_type': 'refresh_token',
+              }).encode()
+              with urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token', data=data), timeout=20) as res:
+                  deploy = json.load(res)
+              scopes = set(deploy.get('scope', '').split())
+              if 'https://www.googleapis.com/auth/script.deployments' not in scopes or not scopes.issubset({'https://www.googleapis.com/auth/script.deployments', 'https://www.googleapis.com/auth/script.deployments.readonly'}):
+                  print('Unexpected deployment scope; stopped.')
+                  raise SystemExit(1)
+              base = 'https://script.googleapis.com/v1/projects/' + urllib.parse.quote(script_id, safe='') + '/deployments'
+              count = 0
+              candidates = []
+              page = None
+              for _ in range(100):
+                  url = base if not page else base + '?' + urllib.parse.urlencode({'pageToken': page})
+                  req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + deploy['access_token']})
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      listing = json.load(res)
+                  for item in listing.get('deployments', []):
+                      if item.get('deploymentConfig', {}).get('scriptId') != script_id:
+                          raise ValueError('Deployment project mismatch')
+                      count += 1
+                      cfg = item.get('deploymentConfig', {})
+                      ver = cfg.get('versionNumber')
+                      web = any(e.get('entryPointType') == 'WEB_APP' for e in item.get('entryPoints', []))
+                      if type(ver) is int and ver > 0 and web:
+                          candidates.append(item)
+                      print('Deployment classification: versioned=', type(ver) is int and ver > 0, 'web app=', web, 'version=', ver if type(ver) is int else 'HEAD')
+                  page = listing.get('nextPageToken')
+                  if not page:
+                      break
+              else:
+                  raise ValueError('Pagination limit')
+              print('Deployment permission confirmed; TEST deployments found:', count)
+              if len(candidates) != 1:
+                  print('Ambiguous versioned web app target; stopped.')
+                  raise SystemExit(1)
+              ver = candidates[0]['deploymentConfig']['versionNumber']
+              import hashlib
+              fingerprint = hashlib.sha256(candidates[0]['deploymentId'].encode()).hexdigest()
+              # Print a one-way fingerprint, never the ID or URL.
+              print('Unique TEST web app fingerprint:', fingerprint)
+              def content(version=None):
+                  url = base.removesuffix('/deployments') + '/content'
+                  if version is not None:
+                      url += '?' + urllib.parse.urlencode({'versionNumber': version})
+                  req = urllib.request.Request(url, headers={'Authorization': 'Bearer ' + result['access_token']})
+                  with urllib.request.urlopen(req, timeout=20) as res:
+                      doc = json.load(res)
+                  if doc.get('scriptId') != script_id:
+                      raise ValueError('Project mismatch')
+                  return sorted((f['name'], f['type'], f['source']) for f in doc['files'])
+              if fingerprint!=os.environ['EXPECTED_FINGERPRINT']:
+                  raise ValueError('Unexpected deployment identity')
+              import pathlib, subprocess, re
+              portal=os.environ['PORTAL']
+              expected_versions={'personal':66,'assistants':30}
+              expected_digests={'personal':'bbea84d9f25a33b544ffe13c5a6f359874464795d385a6818ac69dada7c55195','assistants':'bc1b5dc3368f1853ddf1a3cafaebc7d599ffac189da3fe37c607f0065140b190'}
+              expected_source={'personal':'a1927d35497bdc62158ad60da8f4687f46faf7031c64a47e0dacfc681a16c3f4','assistants':'fc30c84e6d66f418cc8cdee98bd11c191a1d031e55547dc5892151e10f2773bb'}
+              if portal not in expected_versions or ver!=expected_versions[portal]:
+                  raise ValueError('Unexpected active version')
+              deployed=content(ver); current=content()
+              digest=lambda rows:hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+              norm=lambda source:source.rstrip('\n')
+              if current!=deployed or digest(deployed)!=expected_digests[portal]:
+                  raise ValueError('Baseline content changed')
+              def historic(commit,path):
+                  return norm(subprocess.check_output(['git','show',commit+':'+path]).decode('utf-8'))
+              if portal=='personal':
+                  path='backend/PonteMarianna.html'
+                  before=historic('6ea13597cc412e5c655b4740a22d3b8f5f5aa184',path)
+                  after=norm(pathlib.Path(path).read_text())
+                  matches_source=[(n,t,v) for n,t,v in deployed if n=='PonteMarianna' and t=='HTML' and norm(v)==before]
+                  server=norm(pathlib.Path('backend/PonteIdentitaMariannaTest.gs').read_text())
+                  if sum(t=='SERVER_JS' and norm(v)==server for n,t,v in deployed)!=1:
+                      raise ValueError('Personal server mismatch')
+              else:
+                  path='backend/Prestazioni.gs'
+                  after=norm(pathlib.Path(path).read_text())
+                  original=historic('e1b9ec25ccf91ef933b42c08cc56457eebef83a6',path).splitlines()
+                  lines=after.splitlines()
+                  if len(lines)!=760 or 'function letturaRiepilogoPersonale_' not in lines[747]:
+                      raise ValueError('Reviewed candidate shape changed')
+                  # Reverse exactly the eight reviewed read-reuse hunks.
+                  for a,b,replacement in [(746,760,[]),(406,406,[]),(404,404,[original[395]]),(395,395,[original[386]]),(331,331,[]),(329,329,[original[321]]),(327,327,[original[319]]),(81,83,original[74:76])]:
+                      lines[a-1:b]=replacement
+                  before='\n'.join(lines)
+                  matches_source=[(n,t,v) for n,t,v in deployed if t=='SERVER_JS' and 'function doGet(' in v and 'testSpreadsheetId' in v and norm(v)==before]
+                  guard=re.compile(r"testSpreadsheetId\s*:\s*['\"]([^'\"]+)['\"]")
+                  expected=guard.findall(after)
+                  if len(expected)!=1 or expected!=guard.findall(before) or expected[0]!=project.get('parentId'):
+                      raise ValueError('TEST archive guard mismatch')
+                  html=norm(pathlib.Path('backend/AreaPersonale.html').read_text())
+                  if sum(n=='AreaPersonale' and t=='HTML' and norm(v)==html for n,t,v in deployed)!=1:
+                      raise ValueError('Assistant HTML mismatch')
+              if len(matches_source)!=1 or hashlib.sha256(before.encode()).hexdigest()!=expected_source[portal]:
+                  print('Exact reviewed baseline reconstruction failed; no write performed.')
+                  raise ValueError('Source mismatch')
+              name,kind,live=matches_source[0]
+              if before==after:raise ValueError('Empty change')
+              candidate=sorted((n,t,after+v[len(norm(v)):]) if (n,t)==(name,kind) else (n,t,v) for n,t,v in deployed)
+              if len(candidate)!=len(deployed) or sum(x!=y for x,y in zip(candidate,deployed))!=1:
+                  raise ValueError('Change scope mismatch')
+              print('Verified exact live baseline and single-file change:',portal,flush=True)
+              target=candidates[0]
+              project_url=base.removesuffix('/deployments')
+              deployment_url=base+'/'+urllib.parse.quote(target['deploymentId'],safe='')
+              def request_json(url,token,method='GET',body=None):
+                  req=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+                  with urllib.request.urlopen(req,timeout=30) as res:return json.load(res)
+              def project_call(path,method='GET',body=None):
+                  return request_json(project_url+path,result['access_token'],method,body)
+              def deployment_call(method='GET',cfg=None):
+                  return request_json(deployment_url,deploy['access_token'],method,None if cfg is None else {'deploymentConfig':cfg})
+              old=target['deploymentConfig']
+              def config(v):
+                  return dict({k:old[k] for k in ('scriptId','manifestFileName','description') if k in old},versionNumber=v)
+              def matches(item,v):
+                  cfg=item.get('deploymentConfig',{})
+                  return item.get('deploymentId')==target['deploymentId'] and all(cfg.get(k)==val for k,val in config(v).items()) and item.get('entryPoints')==target.get('entryPoints')
+              def listed_target():
+                  page=None; found=[]
+                  for _ in range(100):
+                      suffix='' if not page else '?'+urllib.parse.urlencode({'pageToken':page})
+                      doc=request_json(base+suffix,deploy['access_token'])
+                      found.extend(x for x in doc.get('deployments',[]) if x.get('deploymentId')==target['deploymentId'])
+                      page=doc.get('nextPageToken')
+                      if not page:break
+                  else:raise ValueError('Pagination limit')
+                  if len(found)!=1:raise ValueError('Ambiguous deployment listing')
+                  return found[0]
+              def stable(v,expected_version,expected_head):
+                  streak=0
+                  for i in range(8):
+                      direct=deployment_call(); listed=listed_target()
+                      if content(v)!=expected_version or content()!=expected_head:return False
+                      ok=matches(direct,v) and matches(listed,v)
+                      streak=streak+1 if ok else 0
+                      if streak>=2:return True
+                      time.sleep(5)
+                  return False
+              def snapshot(label,expected):
+                  data=project_call('/versions','POST',{'description':'Marianna '+portal+' TEST '+label+' run '+os.environ['GITHUB_RUN_ID']})
+                  v=data.get('versionNumber')
+                  if data.get('scriptId')!=script_id or type(v) is not int or v<1 or content(v)!=expected:raise ValueError('Snapshot verification failed')
+                  return v
+              def put(rows):
+                  if len({(n,t) for n,t,v in rows})!=len(rows):raise ValueError('Duplicate file')
+                  project_call('/content','PUT',{'files':[{'name':n,'type':t,'source':v} for n,t,v in rows]})
+              if not stable(ver,deployed,current):raise ValueError('Unstable baseline')
+              saved=snapshot('verified backup',current)
+              print('Verified backup version:',saved,flush=True)
+              release=None
+              try:
+                  if not stable(ver,deployed,current):raise ValueError('Concurrent edit')
+                  put(candidate)
+                  if content()!=candidate:raise ValueError('Candidate source mismatch')
+                  release=snapshot('selective performance release',candidate)
+                  print('Verified candidate version:',release,flush=True)
+                  if not stable(ver,deployed,candidate):raise ValueError('Prepublication mismatch')
+                  deployment_call('PUT',config(release))
+                  if not stable(release,candidate,candidate):raise ValueError('Publication not verified')
+                  print('Selective TEST release verified:',portal,release,flush=True)
+                  print('Published source matches reviewed candidate; all other source files unchanged.')
+              except Exception as exc:
+                  print('Release failure:',type(exc).__name__,getattr(exc,'code',''),flush=True)
+                  # No blind retry. Roll back only if both observations agree.
+                  state=deployment_call(); listed=listed_target(); actual=content()
+                  if actual not in (candidate,current) or content(saved)!=current:
+                      print('Ambiguous editor state; no overwrite.')
+                      raise SystemExit(1)
+                  if release is not None and matches(state,release) and matches(listed,release):
+                      if not stable(release,candidate,actual):raise ValueError('Unstable release; stop')
+                      deployment_call('PUT',config(ver))
+                  elif not (matches(state,ver) and matches(listed,ver)):
+                      print('Ambiguous deployment state; no overwrite.')
+                      raise SystemExit(1)
+                  if not stable(ver,deployed,actual):raise ValueError('Rollback state not stable')
+                  if actual==candidate:put(current)
+                  if not stable(ver,deployed,current):raise ValueError('Rollback not verified')
+                  print('Original TEST deployment and editor recovered.')
+                  raise SystemExit(1)
+          except Exception as e:
+              print('TEST release stopped:',type(e).__name__,getattr(e,'code',''))
+              raise SystemExit(1)
+          PY
