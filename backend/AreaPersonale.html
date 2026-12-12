@@ -113,7 +113,7 @@ body[data-preview="phone"] .header-left strong{overflow-wrap:anywhere}
 <body><header class="app-header"><div class="header-left"><button type="button" id="menuToggle" aria-label="Apri o chiudi menu" aria-controls="sidebar" aria-expanded="false" hidden>☰</button><div><strong>Marianna · Area personale</strong><p id="headerName">Area personale delle assistenti</p></div></div><button type="button" class="notif-bell" id="notifBell" aria-label="Notifiche" hidden><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notifCount" class="notif-count" hidden></span></button>
 </header><dialog id="notifDialog" aria-labelledby="notifTitle"><div class="notif-head"><h2 id="notifTitle">Notifiche</h2><button type="button" id="notifClose" aria-label="Chiudi notifiche">×</button></div><div class="notif-actions"><button type="button" id="notifAll">Segna tutte come lette</button><button type="button" id="notifRefresh">Aggiorna</button></div><p id="notifStatus" role="status" aria-live="polite"></p><div id="notifEntries"></div></dialog>
 <button type="button" id="menuBackdrop" aria-label="Chiudi menu" tabindex="-1" hidden></button>
-<aside id="sidebar" class="sidebar" hidden aria-label="Menu personale"><div class="sidebar-head">Menu <button type="button" id="menuClose" aria-label="Chiudi menu">×</button></div><nav class="sidebar-nav" aria-label="Funzioni personali"><button type="button" data-section="summary" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Riepilogo</span></button><button type="button" data-section="register" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M12 13v5M9.5 15.5h5"/></svg><span>Registra prestazione</span></button><button type="button" data-section="shifts" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 15l3 3 5-5"/></svg><span>Le mie prestazioni</span></button><button type="button" data-section="payments" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M15 14h3"/></svg><span>I miei pagamenti</span></button><button type="button" data-section="monte" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span>Il mio monte ore</span></button><button type="button" data-section="report" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>Report PDF</span></button></nav><p class="sidebar-caption">Area personale riservata</p></aside><main id="main"><div class="content">
+<aside id="sidebar" class="sidebar" hidden aria-label="Menu personale"><div class="sidebar-head">Menu <button type="button" id="menuClose" aria-label="Chiudi menu">×</button></div><nav class="sidebar-nav" aria-label="Funzioni personali"><button type="button" data-section="summary" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Riepilogo</span></button><button type="button" data-section="register" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M12 13v5M9.5 15.5h5"/></svg><span>Registra prestazione</span></button><button type="button" data-section="shifts" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 15l3 3 5-5"/></svg><span>Le mie prestazioni</span></button><button type="button" data-section="correzioni" aria-pressed="false"><span>Segnalazioni e correzioni</span></button><button type="button" data-section="payments" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18M15 14h3"/></svg><span>I miei pagamenti</span></button><button type="button" data-section="monte" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span>Il mio monte ore</span></button><button type="button" data-section="report" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M12 11v7m-3-3 3 3 3-3"/></svg><span>Report PDF</span></button></nav><p class="sidebar-caption">Area personale riservata</p></aside><main id="main"><div class="content">
 <p class="test">Ambiente di prova · non inserire dati reali.</p>
 <section class="card" id="gate" aria-live="polite"><h1 id="gateTitle">Apertura area personale…</h1><p id="gateMessage">Verifica del collegamento riservato.</p></section>
 <div id="app" hidden>
@@ -140,6 +140,7 @@ body[data-preview="phone"] .header-left strong{overflow-wrap:anywhere}
 <div id="reportView" hidden><p>Scarica il riepilogo delle tue prestazioni nel periodo selezionato, con compensi, rimborsi e stato dei pagamenti.</p><button type="button" class="wide" id="pdf">Prepara il mio report PDF</button><p id="pdfStatus" class="status" role="status"></p><div id="staffPdfActions" hidden><button type="button" class="wide" id="staffPdfDownload">Scarica PDF</button><button type="button" class="wide" id="staffPdfEmail">Invia per email</button><button type="button" class="wide" id="staffPdfWa">Condividi su WhatsApp</button><button type="button" class="wide" id="staffPdfCopy">Copia riepilogo</button><p id="staffPdfRecipient"></p></div></div><div id="shiftsView" hidden><h2>Le mie prestazioni</h2>
 <label>Visualizza<select id="filter"><option value="all">Tutte</option><option value="pending">In attesa o da verificare</option><option value="approved">Approvate</option><option value="paid">Saldate</option><option value="due">Approvate da saldare</option><option value="rejected">Rifiutate</option></select></label><div id="rows"></div></div>
 <div id="paymentsView" hidden><p class="muted">Storico per data di pagamento, che può differire dalla data della prestazione.</p><label>Fonte del pagamento<select id="paymentSource"><option value="all">Tutte le fonti</option><option value="Postepay">Postepay</option><option value="Poste">Libretto postale</option><option value="Contanti">Contanti</option><option value="Non specificato">Non specificato</option></select></label><div class="money" style="margin-top:12px">Ricevuti nella selezione<strong id="paymentTotal"></strong></div><div id="paymentBreakdown" class="payment-summary"></div><div id="payments"></div></div></div></section>
+<section id="staffHistoryPanel" class="card" hidden aria-labelledby="staffHistoryTitle"><h2 id="staffHistoryTitle">Segnalazioni e correzioni</h2><p class="muted">Consulta anche le prestazioni annullate. Le ultime 200 correzioni e segnalazioni sono mostrate separatamente.</p><button type="button" id="staffHistoryRefresh" class="wide">Aggiorna storico</button><p id="staffHistoryStatus" role="status" aria-live="polite"></p><div id="staffHistoryRows"></div></section>
 <section id="montePanel" class="card" hidden aria-labelledby="monteTitle">
 <h2 id="monteTitle">Il mio monte ore</h2>
 <p class="monte-note">Controllo informativo. Gli accompagnamenti non concorrono al monte ore. Nessun blocco, penalizzazione o riporto automatico.</p>
@@ -239,7 +240,7 @@ const euro=v=>Number.isSafeInteger(v)?new Intl.NumberFormat('it-IT',{style:'curr
 const dateIt=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)?v.split('-').reverse().join('/'):String(v||'');
 const duration=m=>Number.isSafeInteger(m)?Math.floor(m/60)+' h '+(m%60)+' min':'Non disponibile';
 const errText=e=>String(e&&e.message?e.message:e||'Servizio non disponibile.');
-function setGate(title,message){if($('staffReportDialog').open)$('staffReportDialog').close();staffReportClear_();if(window.notifichePortalClear)window.notifichePortalClear();if($('conflictPage').open)$('conflictPage').close();$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
+function setGate(title,message){staffHistoryClear_();if($('staffReportDialog').open)$('staffReportDialog').close();staffReportClear_();if(window.notifichePortalClear)window.notifichePortalClear();if($('conflictPage').open)$('conflictPage').close();$('gateTitle').textContent=title;$('gateMessage').textContent=message;$('gate').hidden=false;$('app').hidden=true;document.body.classList.remove('authorized','menu-open');$('sidebar').hidden=true;$('menuToggle').hidden=true;$('menuBackdrop').hidden=true;$('main').inert=false;$('headerName').textContent='Area personale delle assistenti';}
 function secureFailure(e){const msg=errText(e);if(/collegamento non valido|accesso revocato|accesso non autorizzato/i.test(msg)){token='';summaryRead=null;staffPdfReset();sequence++;monteInvalidate();summary=null;$('rows').replaceChildren();$('payments').replaceChildren();$('summaryData').hidden=true;setGate('Collegamento non valido','Chiedi all’amministratore un nuovo collegamento personale.');return true;}return false;}
 function today(){const parts=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(k=>parts.find(p=>p.type===k).value).join('-');}
 function init(location){
@@ -252,8 +253,8 @@ function init(location){
   person=r.person;$('greeting').textContent='Ciao '+person+'!';$('headerName').textContent=person+' · Area riservata';$('gate').hidden=true;$('app').hidden=false;$('sidebar').hidden=false;$('menuToggle').hidden=false;document.body.classList.add('authorized');applyPreview();showPanel('register',false);if(window.notifichePortalRefresh)window.notifichePortalRefresh();
  }).withFailureHandler(e=>{if(!secureFailure(e))setGate('Accesso non disponibile','Riapri il collegamento e riprova.');}).verificaLinkPersonaleTest(token);
 }
-const sectionNames={summary:'Il mio riepilogo',register:'Registra prestazione',shifts:'Le mie prestazioni',payments:'I miei pagamenti',report:'Report PDF',monte:'Il mio monte ore'};
-const sectionDescriptions={summary:'Consulta i compensi, le prestazioni e gli importi in attesa.',register:'Registra una nuova prestazione, senza PIN o login.',shifts:'Consulta le prestazioni e il loro stato di approvazione.',payments:'Consulta i pagamenti che hai ricevuto.',report:'Scarica il report delle tue prestazioni.',monte:'Consulta il tuo monte ore e lo storico delle variazioni.'};
+const sectionNames={correzioni:'Segnalazioni e correzioni',summary:'Il mio riepilogo',register:'Registra prestazione',shifts:'Le mie prestazioni',payments:'I miei pagamenti',report:'Report PDF',monte:'Il mio monte ore'};
+const sectionDescriptions={correzioni:'Consulta le tue segnalazioni e lo storico delle correzioni.',summary:'Consulta i compensi, le prestazioni e gli importi in attesa.',register:'Registra una nuova prestazione, senza PIN o login.',shifts:'Consulta le prestazioni e il loro stato di approvazione.',payments:'Consulta i pagamenti che hai ricevuto.',report:'Scarica il report delle tue prestazioni.',monte:'Consulta il tuo monte ore e lo storico delle variazioni.'};
 function syncMenu(){
  const compact=document.body.classList.contains('compact'),authorized=document.body.classList.contains('authorized');
  const open=authorized&&(compact?document.body.classList.contains('menu-open'):!document.body.classList.contains('menu-closed'));
@@ -281,12 +282,12 @@ function applyPreview(){
 function showPanel(which,focus=true){
  if(!Object.prototype.hasOwnProperty.call(sectionNames,which))return;
  section=which;
- const isRegister=which==='register';$('registerPanel').hidden=!isRegister;$('summaryPanel').hidden=isRegister||which==='monte';$('montePanel').hidden=which!=='monte';
+ const isRegister=which==='register';$('registerPanel').hidden=!isRegister;$('summaryPanel').hidden=isRegister||which==='monte'||which==='correzioni';$('montePanel').hidden=which!=='monte';$('staffHistoryPanel').hidden=which!=='correzioni';
  $('summaryOverview').hidden=which!=='summary';$('shiftsView').hidden=which!=='shifts';$('paymentsView').hidden=which!=='payments';$('reportView').hidden=which!=='report';
  $('summaryTitle').textContent=sectionNames[which];$('sectionDescription').textContent=sectionDescriptions[which];
  document.querySelectorAll('[data-section]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.section===which)));
  if(document.body.classList.contains('compact'))closeMenu(false);
- if(which==='monte'){if(!reuseSectionRead_(monteRead,$('monteFrom').value,$('monteTo').value))monteLoad();}else if(!isRegister&&!reuseSectionRead_(summaryRead,$('from').value,$('to').value))refresh();
+ if(which==='correzioni'){if(!staffHistoryReady_)staffHistoryLoad_();}else if(which==='monte'){if(!reuseSectionRead_(monteRead,$('monteFrom').value,$('monteTo').value))monteLoad();}else if(!isRegister&&!reuseSectionRead_(summaryRead,$('from').value,$('to').value))refresh();
  if(focus){$('greeting').focus();window.scrollTo(0,0);}
 }
 $('menuToggle').addEventListener('click',()=>{$('menuToggle').getAttribute('aria-expanded')==='true'?closeMenu():openMenu();});
@@ -339,6 +340,39 @@ $('workForm').addEventListener('submit',async e=>{
  }).withFailureHandler(e=>{release();if(!secureFailure(e))$('workStatus').textContent='Invio non confermato. Controlla il riepilogo prima di riprovare.';}).registraPersonaleTest(token,p);
 });
 function elem(tag,value,cls){const node=document.createElement(tag);node.textContent=value;if(cls)node.className=cls;return node;}
+
+
+let staffHistorySeq_=0,staffHistoryReady_=false;
+function staffHistoryClear_(){staffHistorySeq_++;staffHistoryReady_=false;$('staffHistoryRows').replaceChildren();$('staffHistoryStatus').textContent='';$('staffHistoryRefresh').disabled=false;}
+function staffHistoryRender_(r){
+ const out=$('staffHistoryRows');out.replaceChildren();
+ const states={IN_ATTESA:'In attesa',IN_ESAME:'In esame',ACCOLTA:'Accolta',RESPINTA:'Respinta'};
+ const categories={DATA_ORARIO:'Data o orario',ATTIVITA:'Attività',RIMBORSI:'Rimborsi',NOTE:'Note',ALTRO:'Altro'};
+ const stamp=v=>{const d=new Date(v);return Number.isFinite(d.getTime())?d.toLocaleString('it-IT',{timeZone:'Europe/Rome'}):'';};
+ out.append(elem('h3','Le mie segnalazioni'));
+ if(!r.reports.length)out.append(elem('p','Nessuna segnalazione registrata.','muted'));
+ r.reports.forEach(x=>{
+  const card=elem('article','','entry');card.append(elem('h3',categories[x.category]||'Segnalazione'),elem('p',states[x.status]||'Stato non disponibile'),elem('p',stamp(x.createdAt),'muted'),elem('p',x.description));
+  if(x.decisionReason)card.append(elem('p','Motivazione: '+x.decisionReason));out.append(card);
+ });
+ out.append(elem('h3','Correzioni delle mie prestazioni'));
+ if(!r.corrections.length)out.append(elem('p','Nessuna correzione registrata.','muted'));
+ const fmt=v=>v?[dateIt(v.date),v.start+'–'+v.end,v.activity,v.mezzo,v.status].filter(Boolean).join(' · '):'Non disponibile';
+ r.corrections.forEach(x=>{
+  const card=elem('article','','entry');card.append(elem('h3',x.operation==='ANNULLA'?'Prestazione annullata':x.operation==='RETTIFICA'?'Prestazione rettificata':'Prestazione modificata'),elem('p',stamp(x.at),'muted'),elem('p','Prima: '+fmt(x.before)),elem('p','Dopo: '+fmt(x.after)));out.append(card);
+ });
+}
+async function staffHistoryLoad_(){
+ if(!token)return;const seq=++staffHistorySeq_,active=token,who=person.toLowerCase();staffHistoryReady_=false;$('staffHistoryRefresh').disabled=true;$('staffHistoryStatus').textContent='Caricamento…';
+ try{
+  const r=await staffReportRead_('storicoCorrezioniPersonaleTest',active);
+  if(seq!==staffHistorySeq_||active!==token)return;
+  if(!r||r.test!==true||r.person!==who||!Array.isArray(r.reports)||!Array.isArray(r.corrections)||r.corrections.some(x=>x.person!==who))throw Error('Risposta non valida.');
+  staffHistoryRender_(r);staffHistoryReady_=true;$('staffHistoryStatus').textContent=r.extra?'Sono disponibili altre registrazioni meno recenti.':'Storico aggiornato.';
+ }catch(e){if(seq===staffHistorySeq_&&!secureFailure(e))$('staffHistoryStatus').textContent='Storico non disponibile. Riprova.';}
+ finally{if(seq===staffHistorySeq_)$('staffHistoryRefresh').disabled=false;}
+}
+$('staffHistoryRefresh').addEventListener('click',staffHistoryLoad_);
 
 let staffReportSeq_=0,staffReportData_=null,staffReportLaunch_=null;
 function staffReportRead_(method,...args){return new Promise((resolve,reject)=>portalLoadingRunner_().withSuccessHandler(resolve).withFailureHandler(reject)[method](...args));}
