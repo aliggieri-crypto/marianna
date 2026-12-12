@@ -91,6 +91,65 @@ function notifLookupBatchTest_(book){
  if(out.size!==names.length)throw Error('Schede notifiche mancanti.');
  return out;
 }
+
+/** Shared read-only journal adapter. No preview or uncommitted Audit record creates a notification. */
+function notifRegistroPrestazioniTest_(book){
+ const sh=book.getSheetByName('Registro correzioni prestazioni');
+ if(!sh)return [];
+ const headers=['ID richiesta','ID prestazione','ID persona','Data e ora ISO','Azione','Impronta richiesta','Evento JSON'];
+ if(sh.getLastColumn()!==7||sh.getRange(1,1,1,7).getDisplayValues()[0].some((v,i)=>v!==headers[i]))throw Error('Registro correzioni non conforme.');
+ const n=sh.getLastRow();if(n>30001)throw Error('Registro correzioni troppo grande.');
+ const rows=n>1?sh.getRange(2,1,n-1,7).getValues():[],seen=new Set();
+ return rows.map(r=>{
+  const p=JSON.parse(r[6]),e=p&&p.event;
+  if(!e||p.duplicate!==false||e.requestId!==r[0]||e.shiftId!==r[1]||e.person!==r[2]||e.at!==r[3]||e.action!==r[4]||e.fingerprint!==r[5]||seen.has(e.requestId)||!['sara','sonia'].includes(e.person)||!Array.isArray(p.notifications)||!notifTimeTest_(e.at))throw Error('Registro correzioni incoerente.');
+  seen.add(e.requestId);return p;
+ });
+}
+function notifCorrezioniPrestazioniTest_(plans,start){
+ const events=[];
+ for(const p of plans){
+  const e=p.event,time=notifTimeTest_(e.at);
+  if(time<start||time>Date.now()+60000)continue;
+  const person=e.person,actor=String(e.actor||'').trim().toLowerCase(),actorRole=notifActorRoleTest_(actor,e.role);
+  if(!actor||!actorRole)throw Error('Autore correzione non valido.');
+  const name=person==='sara'?'Sara':'Sonia';
+  const base={time,actor,actorRole,actorName:e.role==='amministratore'?'Amministratore':name,target:person,category:'prestazioni',section:'prestazioni'};
+  function emit(type,audience,title,description,section){
+   const key=notifHashTest_(JSON.stringify(['shift-journal',e.requestId,type]));
+   events.push(Object.assign({},base,{key,op:type,audience,title,description,section,staffDetail:audience==='staff'?description:'',mariannaDetail:audience==='marianna'?description:''}));
+  }
+  if(e.action==='SEGNALA'){
+   if(e.role!=='staff'||actor!==person||!p.report||p.report.status!=='IN_ATTESA')throw Error('Segnalazione incoerente.');
+   emit('SHIFT_REPORT_NEW','admin','Nuova segnalazione',name+' ha segnalato un errore in una prestazione.','segnalazioni');
+  }else if(e.action==='RESPINGI'){
+   if(e.role!=='amministratore'||!p.report||p.report.status!=='RESPINTA')throw Error('Decisione incoerente.');
+   emit('SHIFT_REPORT_REJECTED','staff','Segnalazione respinta','L’amministratore ha esaminato la tua segnalazione e l’ha respinta. Consulta lo storico.','shifts');
+   emit('SHIFT_REPORT_REJECTED_ADMIN','admin','Segnalazione respinta','Segnalazione di '+name+' respinta.','segnalazioni');
+  }else if(e.action==='CORREGGI'){
+   if(e.role!=='amministratore'||!['MODIFICA','ANNULLA','RETTIFICA'].includes(e.operation))throw Error('Correzione incoerente.');
+   const verb=e.operation==='ANNULLA'?'annullata':e.operation==='RETTIFICA'?'rettificata':'modificata';
+   const title='Prestazione '+verb;
+   emit('SHIFT_CORRECTION_ADMIN','admin',title,'Prestazione di '+name+' '+verb+'.','prestazioni');
+   emit('SHIFT_CORRECTION_MARIANNA','marianna',title,'La prestazione di '+name+' è stata '+verb+'. Non devi approvarla di nuovo. Consulta il registro.','audit');
+   emit('SHIFT_CORRECTION_STAFF','staff',p.report?'Segnalazione accolta':title,'Una tua prestazione è stata '+verb+'. Consulta lo storico.','shifts');
+  }
+ }
+ return events;
+}
+/** Minimal history projection. No actor email, raw row, fingerprint, or other staff data. */
+function storicoCorrezioniVisibileTest_(plans,role,identity){
+ if(!['marianna','staff'].includes(role)||role==='staff'&&!['sara','sonia'].includes(identity))throw Error('Accesso non autorizzato.');
+ const safe=r=>Array.isArray(r)&&r.length===22?{date:r[2],start:r[5],end:r[6],activity:r[8],mezzo:r[9],status:r[14]}:null;
+ const corrections=[],reports=new Map();
+ for(const p of plans){
+  const e=p.event;if(role==='staff'&&e.person!==identity)continue;
+  if(e.action==='CORREGGI')corrections.push({id:e.shiftId,at:e.at,person:e.person,operation:e.operation,before:safe(e.before),after:safe(e.after||e.corrected)});
+  if(role==='staff'&&p.report)reports.set(p.report.id,{id:p.report.id,shiftId:p.report.shiftId,createdAt:p.report.createdAt,status:p.report.status,category:p.report.category,description:p.report.description,decisionReason:p.report.decisionReason||''});
+ }
+ return {corrections:corrections.reverse(),reports:Array.from(reports.values()).reverse()};
+}
+
 function notifEventsTest_(book,lookups){
  const lookup=(name,cols,required=true)=>lookups&&lookups.has(name)?lookups.get(name):notifRowsTest_(book,name,cols,required);
  const start=notifStartTest_(book),events=[],seen=new Set(),registered=new Set();
@@ -118,6 +177,7 @@ function notifEventsTest_(book,lookups){
  VERIFICA_MOVIMENTO_TEST:['gestione','Verifica movimento modificata','movimenti']
  };
  function add(at,op,who,role,id,detail,targetOverride){
+  if(op==='FLUSSO_PRESTAZIONI_TEST')return; // represented only by the committed journal
   const time=notifTimeTest_(at),actor=String(who||'').trim().toLowerCase(),actorRole=notifActorRoleTest_(actor,role),def=defs[op]|| (actorRole==='amministratore'?['gestione','Operazione amministrativa','audit']:null);
   if(!def||!actorRole||!actor||!id||time<start||time>Date.now()+60000)return;
   const shift=shifts.get(String(id)),pay=payments.get(String(id)),tr=transfers.get(String(id)),ext=external.get(String(id)),exp=expenses.get(String(id));
@@ -148,9 +208,11 @@ function notifEventsTest_(book,lookups){
  shifts.forEach((r,id)=>{if(String(r[16])==='Area personale TEST'&&['sara','sonia'].includes(String(r[3]).toLowerCase())&&!registered.has(id))add(r[1],'REGISTRA_PRESTAZIONE_TEST',r[4],'assistente',id,String(r[4])+' · '+dataPonte_(r[2])+' · '+String(r[8]));});
  notifRowsTest_(book,'Monte ore assistenti',5).forEach(r=>{if(r[0]&&r[3])add(r[3],'IMPOSTA_MONTE_ORE_TEST',r[4],'amministratore',String(r[0])+' '+dataPonte_(r[1]),String(r[0])+' · '+Number(r[2])+' minuti settimanali',String(r[0]).toLowerCase());});
  notifRowsTest_(book,'Verifiche movimenti',5,false).forEach(r=>{if(r[0]&&r[3])add(r[3],'VERIFICA_MOVIMENTO_TEST',r[4],'amministratore',String(r[0]),String(r[2])==='SI'?'Movimento verificato':'Verifica annullata');});
+ events.push(...notifCorrezioniPrestazioniTest_(notifRegistroPrestazioniTest_(book),start));
  return events.sort((a,b)=>b.time-a.time||a.key.localeCompare(b.key));
 }
 function notifVisibleTest_(e,role,identity){
+ if(e.audience)return e.audience===role&&(role==='admin'?e.actor!==identity:role==='staff'?e.target===identity:role==='marianna');
  if(role==='admin')return e.actor!==identity;
  if(role==='marianna')return e.actorRole!=='marianna'&&!!e.mariannaDetail;
  if(role==='staff')return e.target===identity&&!!e.staffDetail&&e.actorRole!==identity;
@@ -159,7 +221,7 @@ function notifVisibleTest_(e,role,identity){
 function notifRecipientTest_(role,id){return role+':'+String(id).trim().toLowerCase();}
 function notifViewTest_(e,role,read){
  return {id:e.key,at:new Date(e.time).toISOString(),title:e.title,detail:role==='admin'?e.actorName+' · '+e.description:role==='marianna'?e.mariannaDetail:e.staffDetail,read,
- section:role==='admin'?e.section:role==='marianna'?['prestazioni','approvazioni','pagamenti'].includes(e.category)&&['prestazioni','pagamenti'].includes(e.section)?'review':e.section==='spese'?'budget':'home':e.section==='pagamenti'?'payments':e.section==='monte'?'monte':'shifts'};
+ section:e.audience?e.section:role==='admin'?e.section:role==='marianna'?['prestazioni','approvazioni','pagamenti'].includes(e.category)&&['prestazioni','pagamenti'].includes(e.section)?'review':e.section==='spese'?'budget':'home':e.section==='pagamenti'?'payments':e.section==='monte'?'monte':'shifts'};
 }
 function notifListCoreTest_(book,role,identity,probe){
  let lookups=null;
