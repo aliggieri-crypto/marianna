@@ -18,7 +18,7 @@ function rettificaMinutiTest_(row){
 function rettificaTariffaStoricaTest_(row){
  const work=rettificaImportoTest_(row[12]),minutes=rettificaMinutiTest_(row);
  if(row[8]==='Accompagnamento')return null; // No hourly rate can be inferred from a forfait.
- if(work<=0)throw Error('Tariffa storica non disponibile.');
+ if(work<=0||work>100000000)throw Error('Tariffa storica non disponibile.');
  // A rounded historical payment may match several integer-cent rates.
  const approximate=work*60/minutes;
  const candidates=[];
@@ -105,4 +105,16 @@ function riepilogoRettificheSaldateTest_(plans,from,to){
  const pending=records.filter(a=>a.status==='PENDENTE'),settled=records.filter(a=>a.status==='REGOLATA'&&a.settlement.date>=from&&a.settlement.date<=to);
  return {pendingPayCents:rettificaSommaTest_(pending.filter(a=>a.deltaCents>0).map(a=>a.deltaCents)),pendingRecoverCents:rettificaSommaTest_(pending.filter(a=>a.deltaCents<0).map(a=>-a.deltaCents)),
   paidAdjustmentCents:rettificaSommaTest_(settled.filter(a=>a.settlement.direction==='Uscita').map(a=>a.settlement.cents)),recoveredAdjustmentCents:rettificaSommaTest_(settled.filter(a=>a.settlement.direction==='Entrata').map(a=>a.settlement.cents)),settlements:settled.map(a=>a.settlement)};
+}
+
+/** Do not silently offset a pending claim with a later correction.
+ * Previously settled corrections remain part of the corrected economic basis.
+ */
+function contestoRettifichePrecedentiTest_(plans,shiftId,paymentId,paidCents){
+ const records=statoRettificheSaldateTest_(plans).records.filter(a=>a.shiftId===shiftId);
+ if(records.some(a=>a.paymentId!==paymentId))throw Error('Rettifiche precedenti non riconciliate.');
+ if(records.some(a=>a.status==='PENDENTE'))throw Error('Regola prima la rettifica precedente.');
+ const previousAdjustmentCents=rettificaSommaTest_(records.map(a=>a.deltaCents));
+ if(!Number.isSafeInteger(paidCents+previousAdjustmentCents)||paidCents+previousAdjustmentCents<0)throw Error('Totale rettificato non valido.');
+ return {previousAdjustmentCents,previousIds:records.map(a=>a.id)};
 }
