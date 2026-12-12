@@ -371,6 +371,7 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
     <button type="button" data-tab="budget" aria-pressed="false"><span aria-hidden="true">◉</span> Budget mensile</button>
     <button type="button" data-tab="prestazioni" aria-pressed="false"><span aria-hidden="true">◷</span> Prestazioni</button>
     <button type="button" data-tab="segnalazioni" aria-pressed="false">Segnalazioni <span id="shiftReportsCount"></span></button>
+    <button type="button" data-tab="rettifiche" aria-pressed="false">Rettifiche <span id="shiftAdjustCount"></span></button>
     <button type="button" data-tab="pagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
     <button type="button" data-tab="spese" aria-pressed="false"><span aria-hidden="true">≡</span> Spese ed entrate</button>
     <button type="button" data-tab="liquidita" aria-pressed="false"><span aria-hidden="true">⇄</span> Disponibilità economiche</button>
@@ -393,6 +394,13 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
 <button type="button" id="shiftReportsRefresh" class="primary">Aggiorna segnalazioni</button>
 <p id="shiftReportsStatus" role="status" aria-live="polite"></p>
 <div id="shiftReportsList" class="list"></div>
+</section>
+<section data-view="rettifiche" aria-labelledby="shiftAdjustTitle" hidden>
+<h2 id="shiftAdjustTitle">Rettifiche delle prestazioni saldate</h2>
+<p class="meta">Le differenze pendenti non sono movimenti di denaro. Registra soltanto un pagamento o un recupero già avvenuto, non inserito altrove nell'archivio. Nessun trasferimento automatico.</p>
+<button type="button" id="shiftAdjustRefresh" class="primary">Aggiorna rettifiche</button>
+<p id="shiftAdjustStatus" role="status" aria-live="polite"></p>
+<div id="shiftAdjustList" class="list"></div>
 </section>
 <section data-view="prestazioni" aria-label="Prestazioni registrate">
 <div class="toolbar">
@@ -2210,7 +2218,66 @@ async function shiftReportsLoad_(){
 }
 $('#shiftReportsRefresh').addEventListener('click',shiftReportsLoad_);
 
-const appViews=['quadro','budget','prestazioni','segnalazioni','pagamenti','spese','liquidita','movimenti','pensioni','monte','pressione','audit'];
+
+let shiftAdjustSeq_=0,shiftAdjustBusy_=false;
+function shiftAdjustmentCommand_(a,date,account,reference,requestId,confirmed){
+ if(!a||a.status!=='PENDENTE'||!a.id||typeof a.revision!=='string'||!Number.isSafeInteger(a.deltaCents)||!a.deltaCents||!['Poste','Postepay','Contanti'].includes(account)||!/^\d{4}-\d{2}-\d{2}$/.test(date)||typeof reference!=='string'||!reference.trim()||reference.trim().length>160||confirmed!==true)throw Error('Compila i dati del movimento effettivo.');
+ return {adjustmentId:a.id,revision:a.revision,date,account,reference:reference.trim(),requestId,confirmed:true};
+}
+function shiftAdjustRender_(r){
+ const list=$('#shiftAdjustList');list.replaceChildren();$('#shiftAdjustCount').textContent=r.pendingCount?'('+r.pendingCount+')':'';
+ const totals=node('div','summary');totals.append(node('p','','Da corrispondere: '+eur(r.pendingPayCents)),node('p','','Da recuperare: '+eur(r.pendingRecoverCents)),node('p','meta','Importi non ancora contabilizzati.'));list.append(totals);
+ if(!r.entries.length)list.append(node('p','meta','Nessuna rettifica registrata.'));
+ for(const a of r.entries){
+  const card=node('article','card');card.append(node('h3','',(a.person==='sara'?'Sara':'Sonia')+' · '+a.serviceDate),node('p','',a.status==='REGOLATA'?'Regolata':a.status==='PENDENTE'?'Pendente':'Nessuna differenza economica'),node('p','',a.deltaCents>0?'Da corrispondere: '+eur(a.deltaCents):a.deltaCents<0?'Da recuperare: '+eur(-a.deltaCents):'Differenza: '+eur(0)),node('p','','Motivazione: '+a.reason));
+  if(a.settlement)card.append(node('p','','Regolamento: '+a.settlement.date+' · '+a.settlement.account+' · '+eur(a.settlement.cents)),node('p','meta','Riferimento: '+a.settlement.reference));
+  if(a.status==='PENDENTE'){
+   const form=document.createElement('form'),date=document.createElement('input'),account=document.createElement('select'),ref=document.createElement('input'),confirmed=document.createElement('input'),status=node('p','meta',''),button=node('button','primary','Verifica regolamento');
+   date.type='date';date.required=true;date.value=''; // date must be entered explicitly
+   for(const v of ['','Poste','Postepay','Contanti']){const o=node('option','',v||'Seleziona disponibilità');o.value=v;account.append(o);}
+   account.required=true;ref.required=true;ref.maxLength=160;confirmed.type='checkbox';confirmed.required=true;button.type='submit';status.setAttribute('role','status');
+   for(const [label,control] of [['Data effettiva',date],['Disponibilità',account],['Riferimento univoco ricevuta o operazione',ref],['Confermo che il movimento è già avvenuto e non è registrato altrove',confirmed]]){const l=node('label','',label);l.append(control);form.append(l);}
+   form.append(button,status);card.append(form);
+   form.onsubmit=async e=>{
+    e.preventDefault();if(shiftAdjustBusy_)return;
+    const seq=shiftAdjustSeq_,controls=[date,account,ref,confirmed,button];let saving=false;
+    try{
+     if(!window.crypto||typeof crypto.randomUUID!=='function')throw Error('Identificativo sicuro non disponibile.');
+     const cmd=shiftAdjustmentCommand_(a,date.value,account.value,ref.value,crypto.randomUUID(),confirmed.checked);
+     shiftAdjustBusy_=true;controls.forEach(x=>x.disabled=true);status.textContent='Verifica del regolamento…';
+     const p=await adminFreshRead_('anteprimaRegolamentoRettificaTest',JSON.stringify(cmd)),x=p&&p.settlement;
+     if(seq!==shiftAdjustSeq_||!card.isConnected)return;
+     if(!p||p.test!==true||p.requestId!==cmd.requestId||typeof p.canSave!=='boolean'||!x||x.adjustmentId!==a.id||x.person!==a.person||x.cents!==Math.abs(a.deltaCents)||x.direction!==(a.deltaCents>0?'Uscita':'Entrata')||x.date!==cmd.date||x.account!==cmd.account||!/^[0-9a-f]{64}$/.test(p.previewDigest||''))throw Error('Anteprima non valida.');
+     status.textContent='Anteprima: '+x.direction+' '+eur(x.cents)+' · '+x.account+' · '+x.date;
+     if(!p.canSave){status.textContent+=' — salvataggio non abilitato.';return;}
+     if(!await confermaInterna_('Registra '+x.direction.toLowerCase()+' di '+eur(x.cents)+' già avvenuta in '+x.account+' il '+x.date+'?','Conferma regolamento'))return;
+     if(seq!==shiftAdjustSeq_||!card.isConnected)return;
+     saving=true;adminInvalidateSession_();status.textContent='Registrazione in corso…';
+     const saved=await adminFreshRead_('salvaRegolamentoRettificaTest',JSON.stringify(cmd),p.previewDigest,true);
+     if(!saved||saved.test!==true||saved.requestId!==cmd.requestId||saved.verified!==true||typeof saved.duplicate!=='boolean')throw Error('Esito non verificato.');
+     adminInvalidateSession_();status.textContent='Regolamento registrato e verificato.';form.hidden=true;
+     if(seq===shiftAdjustSeq_)shiftAdjustLoad_();
+    }catch(e){if(saving){adminInvalidateSession_();form.hidden=true;card.append(node('p','warning','Esito non confermato. Aggiorna le rettifiche prima di riprovare.'));}else status.textContent='Anteprima non disponibile. Controlla i dati e aggiorna.';}
+    finally{shiftAdjustBusy_=false;controls.forEach(x=>x.disabled=false);}
+   };
+  }
+  list.append(card);
+ }
+}
+async function shiftAdjustLoad_(){
+ const seq=++shiftAdjustSeq_,read=adminReadStart_('rettifiche',adminReadKey_([]));$('#shiftAdjustRefresh').disabled=true;$('#shiftAdjustStatus').textContent='Caricamento…';
+ try{
+  const r=await adminFreshRead_('elencoRettificheTest');
+  if(seq!==shiftAdjustSeq_)return;
+  if(!r||r.test!==true||!Array.isArray(r.entries)||typeof r.canSave!=='boolean'||![r.pendingCount,r.closedCount,r.pendingPayCents,r.pendingRecoverCents].every(v=>Number.isSafeInteger(v)&&v>=0)||r.entries.some(a=>!a||!['sara','sonia'].includes(a.person)||!['PENDENTE','REGOLATA','NESSUNA_DIFFERENZA'].includes(a.status)||!Number.isSafeInteger(a.deltaCents)))throw Error('Risposta non valida.');
+  if(!adminReadFinish_('rettifiche',read,true))return;
+  shiftAdjustRender_(r);$('#shiftAdjustStatus').textContent=r.pendingCount+' rettifiche pendenti · '+r.closedCount+' concluse (ultime 200).';
+ }catch(e){if(seq===shiftAdjustSeq_){adminReadFinish_('rettifiche',read,false);$('#shiftAdjustStatus').textContent='Rettifiche non disponibili. Nessuna modifica effettuata.';}}
+ finally{if(seq===shiftAdjustSeq_)$('#shiftAdjustRefresh').disabled=false;}
+}
+$('#shiftAdjustRefresh').addEventListener('click',()=>{if(!shiftAdjustBusy_)shiftAdjustLoad_();});
+
+const appViews=['quadro','budget','prestazioni','segnalazioni','rettifiche','pagamenti','spese','liquidita','movimenti','pensioni','monte','pressione','audit'];
 function navigateApp(tab){
  if(appViews.indexOf(tab)===-1)tab='quadro';
  document.querySelectorAll('[data-view]').forEach(function(section){
@@ -2223,6 +2290,7 @@ function navigateApp(tab){
  if(tab==='budget')adminEconomicNavigate_('budget',budgetAdminLoad);
  if(tab==='prestazioni'){if(!busy&&!adminCanReuse_('prestazioni',adminReadKey_([])))load();manualShiftLoad();}
  if(tab==='segnalazioni'&&!adminCanReuse_('segnalazioni',adminReadKey_([])))shiftReportsLoad_();
+ if(tab==='rettifiche'&&!adminCanReuse_('rettifiche',adminReadKey_([])))shiftAdjustLoad_();
  if(tab==='pagamenti'&&!saldoPeopleLoaded)preparaPersone();
  if(tab==='liquidita')adminEconomicNavigate_('liquidita',liqLoad);
  if(tab==='movimenti'&&!adminCanReuse_('movimenti',adminReadKey_([$('#movAccount').value,$('#movFrom').value,$('#movTo').value])))movLoad();
