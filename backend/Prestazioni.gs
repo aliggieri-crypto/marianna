@@ -78,12 +78,13 @@ function periodoPersonale_(from,to){
 }
 function riepilogoPersonaleTest(token,from,to){
  const person=identitaLinkPersonale_(token).toLowerCase(),period=periodoPersonale_(from,to);
- const book=archivioPonte_(),read=letturaRiepilogoPersonale_(book);
- const report=datiReportPrestazioniPonteTest_({person:person,from:period.from,to:period.to,filter:'all'},read);
- const history=storicoPagamentiPonteTest_({person:person,from:period.from,to:period.to,source:'all'},read);
+ const book=archivioPonte_(),read=letturaRiepilogoPersonale_(book),plans=notifRegistroPrestazioniTest_(book);
+ const report=datiReportPrestazioniPonteTest_({person:person,from:period.from,to:period.to,filter:'all'},read,plans);
+ const history=storicoPagamentiPonteTest_({person:person,from:period.from,to:period.to,source:'all'},read,plans);
  if(report.person!==person||history.person!==person||identitaLinkPersonale_(token).toLowerCase()!==person)throw Error('Accesso non autorizzato.');
  return {test:true,person:person,from:from,to:to,rows:report.rows,totals:report.totals,
- payments:history.entries.map(dettaglioPagamentoPersonale_),paymentTotal:history.totalCents};
+ payments:history.entries.map(dettaglioPagamentoPersonale_),paymentTotal:history.totalCents,
+ ...(report.rettifiche?{rettifiche:report.rettifiche}:{}),...(history.regolamenti?{regolamenti:history.regolamenti}: {})};
 }
 
 function dettaglioPagamentoPersonale_(p){
@@ -328,7 +329,7 @@ function denaroPonte_(v){
   return Math.round(n*100);
 }
 
-function storicoPagamentiPonteTest_(p,sharedRead){
+function storicoPagamentiPonteTest_(p,sharedRead,journalPlans){
  if(!p||Object.keys(p).sort().join(',')!=='from,person,source,to'||!['all','sara','sonia'].includes(p.person)||!['all','Poste','Postepay','Contanti','unknown'].includes(p.source))throw Error('Filtri non validi.');
  const period=controlloDatePonte_(p),book=sharedRead?null:archivioPonte_();
  function read(name,headers){
@@ -374,7 +375,8 @@ function storicoPagamentiPonteTest_(p,sharedRead){
  });
  entries.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
  if(entries.length>500)throw Error('Troppi pagamenti: riduci il periodo.');
- return {test:true,person:p.person,source:p.source,from:period.from,to:period.to,entries,totalCents:entries.reduce((a,x)=>a+x.cents,0)};
+ const regolamenti=storicoRegolamentiVisibiliTest_(journalPlans||notifRegistroPrestazioniTest_(book||archivioPonte_()),p.person,period.from,period.to,p.source);
+ return {test:true,person:p.person,source:p.source,from:period.from,to:period.to,entries,totalCents:entries.reduce((a,x)=>a+x.cents,0),...(regolamenti.entries.length?{regolamenti}:{})};
 }
 function calcolaCompensoPrestazionePonteTest_(row,minutes,rate){
   if(!Number.isSafeInteger(minutes)||minutes<=0)throw new Error('Durata non valida.');
@@ -396,7 +398,7 @@ function calcolaCompensoPrestazionePonteTest_(row,minutes,rate){
 
 /** Configurazione riservata al solo amministratore, applicata ai nuovi accompagnamenti. */
 function archivioPonte_(){return archivioPersonaleTest_();}
-function datiReportPrestazioniPonteTest_(p,sharedRead){
+function datiReportPrestazioniPonteTest_(p,sharedRead,journalPlans){
   const period=controlloDatePonte_(p);
   const person=String(p.person||'').trim().toLowerCase();
   const filter=String(p.filter||'all');
@@ -500,7 +502,7 @@ function datiReportPrestazioniPonteTest_(p,sharedRead){
     else if(r.state==='Approvato'&&r.payment==='Non saldato'&&r.total!==null)totals.approvedDue+=r.total;
     else if(r.state==='Approvato')totals.unquantified++;
   });
-  const rettifiche=dettagliRettificheReportTest_(notifRegistroPrestazioniTest_(book||archivioPonte_()),person,period.from,period.to,filter);
+  const rettifiche=dettagliRettificheReportTest_(journalPlans||notifRegistroPrestazioniTest_(book||archivioPonte_()),person,period.from,period.to,filter);
   return {person:person,name:name,from:period.from,to:period.to,filter:filter,rows:result,totals:totals,...(rettifiche.length?{rettifiche}:{})};
 }
 
