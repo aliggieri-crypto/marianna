@@ -370,6 +370,7 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
     <button type="button" data-tab="quadro" aria-pressed="true"><span aria-hidden="true">▦</span> Riepilogo</button>
     <button type="button" data-tab="budget" aria-pressed="false"><span aria-hidden="true">◉</span> Budget mensile</button>
     <button type="button" data-tab="prestazioni" aria-pressed="false"><span aria-hidden="true">◷</span> Prestazioni</button>
+    <button type="button" data-tab="segnalazioni" aria-pressed="false">Segnalazioni <span id="shiftReportsCount"></span></button>
     <button type="button" data-tab="pagamenti" aria-pressed="false"><span aria-hidden="true">€</span> Pagamenti</button>
     <button type="button" data-tab="spese" aria-pressed="false"><span aria-hidden="true">≡</span> Spese ed entrate</button>
     <button type="button" data-tab="liquidita" aria-pressed="false"><span aria-hidden="true">⇄</span> Disponibilità economiche</button>
@@ -386,6 +387,13 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
 <div class="notice"><strong>Ambiente di prova.</strong> Tutte le operazioni modificano soltanto il foglio Google di test. I saldi del libretto sono rilevazioni manuali, non trasferimenti bancari.</div>
 
 
+<section data-view="segnalazioni" aria-labelledby="shiftReportsTitle" hidden>
+<h2 id="shiftReportsTitle">Segnalazioni delle collaboratrici</h2>
+<p class="meta">Modalità di prova: consultazione e anteprima delle decisioni, senza salvataggio.</p>
+<button type="button" id="shiftReportsRefresh" class="primary">Aggiorna segnalazioni</button>
+<p id="shiftReportsStatus" role="status" aria-live="polite"></p>
+<div id="shiftReportsList" class="list"></div>
+</section>
 <section data-view="prestazioni" aria-label="Prestazioni registrate">
 <div class="toolbar">
 <label>Mostra <select id="filter"><option value="all">Tutte</option><option value="In attesa">In attesa</option><option value="Da verificare">Da verificare</option><option value="Approvato">Approvate</option><option value="Rifiutato">Rifiutate</option><option value="Annullato">Annullate</option></select></label>
@@ -2104,7 +2112,64 @@ function budgetAdminRender(data){
 function budgetAdminLoad(){caricaVistaEconomicaAdmin_('budget','leggiBudgetAdminTest',budgetAdminRender,trace=>[trace]);}
 $('#budgetAdminAggiorna').addEventListener('click',budgetAdminLoad);
 initBudgetAdminPeriod();
-const appViews=['quadro','budget','prestazioni','pagamenti','spese','liquidita','movimenti','pensioni','monte','pressione','audit'];
+
+let shiftReportsSeq_=0;
+const shiftReportStatusNames_={IN_ATTESA:'In attesa',IN_ESAME:'In esame',ACCOLTA:'Accolta',RESPINTA:'Respinta'};
+const shiftReportCategoryNames_={DATA_ORARIO:'Data o orario',ATTIVITA:'Attività',RIMBORSI:'Rimborsi',NOTE:'Note',ALTRO:'Altro'};
+function shiftReportDecisionCommand_(report,shift,action,reason,requestId){
+ if(!report||!shift||shift.test!==true||shift.id!==report.shiftId||typeof shift.revision!=='string'||!Number.isSafeInteger(report.revision)||!['ESAMINA','RESPINGI'].includes(action)||typeof reason!=='string'||!reason.trim()||reason.trim().length>500)throw Error('Decisione non valida.');
+ return {action,requestId,shiftId:report.shiftId,revision:shift.revision,reportId:report.id,reportRevision:report.revision,reason:reason.trim()};
+}
+function shiftReportsRender_(r){
+ const list=$('#shiftReportsList');list.replaceChildren();$('#shiftReportsCount').textContent=r.openCount?'('+r.openCount+')':'';
+ if(!r.entries.length)list.append(node('p','meta','Nessuna segnalazione registrata.'));
+ r.entries.forEach(report=>{
+  const card=node('article','card');
+  card.append(node('h3','',report.person==='sara'?'Sara':'Sonia'),node('p','',shiftReportStatusNames_[report.status]||'Stato non riconosciuto'),node('p','meta',corrHistoryDate(report.createdAt)),node('p','',shiftReportCategoryNames_[report.category]||'Altro'),node('p','',report.description));
+  if(report.decisionReason)card.append(node('p','','Motivazione: '+report.decisionReason));
+  const open=['IN_ATTESA','IN_ESAME'].includes(report.status);
+  if(open){
+   const reason=document.createElement('textarea');reason.rows=3;reason.maxLength=500;reason.setAttribute('aria-label','Motivazione della decisione');
+   const label=node('label','','Motivazione obbligatoria');label.append(reason);card.append(label);
+   const actions=node('div','actions'),status=node('p','meta','');status.setAttribute('role','status');
+   const buttons=[];
+   for(const [action,title] of [['ESAMINA','Prendi in esame'],['RESPINGI','Respingi']]){
+    if(action==='ESAMINA'&&report.status!=='IN_ATTESA')continue;
+    const b=node('button','',title+' – anteprima');b.type='button';buttons.push(b);
+    b.onclick=async()=>{
+     if(!reason.value.trim()){status.textContent='Inserisci la motivazione.';return;}
+     const seq=shiftReportsSeq_,text=reason.value;buttons.forEach(x=>x.disabled=true);reason.disabled=true;status.textContent='Verifica della prestazione…';
+     try{
+      const shift=await adminFreshRead_('leggiCorrezionePrestazioneTest',report.shiftId);
+      if(seq!==shiftReportsSeq_||!card.isConnected)return;
+      const cmd=shiftReportDecisionCommand_(report,shift,action,text,crypto.randomUUID());
+      const p=await adminFreshRead_('anteprimaDecisioneSegnalazioneTest',JSON.stringify(cmd));
+      if(seq!==shiftReportsSeq_||!card.isConnected)return;
+      if(!p||p.test!==true||p.requestId!==cmd.requestId||p.reportId!==report.id||p.canSave!==false)throw Error('Risposta non valida.');
+      status.textContent='Anteprima: '+shiftReportStatusNames_[p.status]+'. Nessuna decisione salvata.';
+     }catch(e){if(seq===shiftReportsSeq_&&card.isConnected)status.textContent='Anteprima non disponibile. Aggiorna la sezione.';}
+     finally{buttons.forEach(x=>x.disabled=false);reason.disabled=false;}
+    };actions.append(b);
+   }
+   card.append(actions,status,node('p','meta','L’accoglimento sarà disponibile insieme alla correzione effettiva della prestazione.'));
+  }
+  list.append(card);
+ });
+}
+async function shiftReportsLoad_(){
+ const seq=++shiftReportsSeq_,read=adminReadStart_('segnalazioni',adminReadKey_([]));$('#shiftReportsRefresh').disabled=true;$('#shiftReportsStatus').textContent='Caricamento…';
+ try{
+  const r=await adminFreshRead_('elencoSegnalazioniPrestazioniTest');
+  if(seq!==shiftReportsSeq_)return;
+  if(!r||r.test!==true||!Array.isArray(r.entries)||!Number.isSafeInteger(r.openCount)||r.openCount<0||r.canSave!==false||r.entries.some(x=>!x||!['sara','sonia'].includes(x.person)||!Object.hasOwn(shiftReportStatusNames_,x.status)))throw Error('Risposta non valida.');
+  if(!adminReadFinish_('segnalazioni',read,true))return;
+  shiftReportsRender_(r);$('#shiftReportsStatus').textContent=r.openCount+' segnalazioni aperte.';
+ }catch(e){if(seq===shiftReportsSeq_){adminReadFinish_('segnalazioni',read,false);$('#shiftReportsStatus').textContent='Segnalazioni non disponibili. Nessuna modifica effettuata.';}}
+ finally{if(seq===shiftReportsSeq_)$('#shiftReportsRefresh').disabled=false;}
+}
+$('#shiftReportsRefresh').addEventListener('click',shiftReportsLoad_);
+
+const appViews=['quadro','budget','prestazioni','segnalazioni','pagamenti','spese','liquidita','movimenti','pensioni','monte','pressione','audit'];
 function navigateApp(tab){
  if(appViews.indexOf(tab)===-1)tab='quadro';
  document.querySelectorAll('[data-view]').forEach(function(section){
@@ -2116,6 +2181,7 @@ function navigateApp(tab){
  if(tab==='quadro')adminEconomicNavigate_('quadro',quadroLoad);
  if(tab==='budget')adminEconomicNavigate_('budget',budgetAdminLoad);
  if(tab==='prestazioni'){if(!busy&&!adminCanReuse_('prestazioni',adminReadKey_([])))load();manualShiftLoad();}
+ if(tab==='segnalazioni'&&!adminCanReuse_('segnalazioni',adminReadKey_([])))shiftReportsLoad_();
  if(tab==='pagamenti'&&!saldoPeopleLoaded)preparaPersone();
  if(tab==='liquidita')adminEconomicNavigate_('liquidita',liqLoad);
  if(tab==='movimenti'&&!adminCanReuse_('movimenti',adminReadKey_([$('#movAccount').value,$('#movFrom').value,$('#movTo').value])))movLoad();
