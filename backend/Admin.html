@@ -390,7 +390,7 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
 
 <section data-view="segnalazioni" aria-labelledby="shiftReportsTitle" hidden>
 <h2 id="shiftReportsTitle">Segnalazioni delle collaboratrici</h2>
-<p class="meta">Modalità di prova: consultazione e anteprima delle decisioni, senza salvataggio.</p>
+<p class="meta">Ambiente TEST: consulta le segnalazioni e verifica le decisioni in anteprima prima di confermare.</p>
 <button type="button" id="shiftReportsRefresh" class="primary">Aggiorna segnalazioni</button>
 <p id="shiftReportsStatus" role="status" aria-live="polite"></p>
 <div id="shiftReportsList" class="list"></div>
@@ -463,6 +463,9 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
 </div>
 
 <div id="items" class="list"></div>
+
+</section>
+
 <dialog id="shiftCorrDialog" aria-labelledby="shiftCorrTitle" style="box-sizing:border-box;width:min(720px,94vw);max-height:88vh;overflow:auto;padding:20px;border:1px solid #d9c9c4;border-radius:16px">
  <h2 id="shiftCorrTitle">Correzione prestazione</h2>
  <p id="shiftCorrStatus" role="status" aria-live="polite"></p>
@@ -477,7 +480,6 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
  <p class="meta" id="shiftCorrMode">Il salvataggio è disponibile solo dopo l'abilitazione del servizio TEST.</p>
  <div class="actions"><button type="button" id="shiftCorrClose">Chiudi</button></div>
 </dialog>
-</section>
 
 <section class="settlement" data-view="pagamenti" aria-labelledby="titolo-saldi">
 <h2 id="titolo-saldi">Calcolo compensi e pagamenti</h2>
@@ -994,6 +996,8 @@ function shiftCorrFields_(values){
 }
 async function shiftCorrOpen_(button,p,operation,report=null){
  const dialog=$('#shiftCorrDialog');if(dialog.open||busy||shiftCorrSaving_)return;
+ // A shared modal must never be contained in a hidden navigation section.
+ if(dialog.closest('[data-view]'))throw Error('Posizione finestra correzioni non valida.');
  const seq=++shiftCorrSeq_;shiftCorrLaunch_=button;shiftCorrOperation_=operation;shiftCorrData_=null;shiftCorrReport_=report;
  $('#shiftCorrTitle').textContent=operation==='MODIFICA'?'Modifica prestazione':operation==='ANNULLA'?'Annulla prestazione':operation==='RETTIFICA'?'Rettifica prestazione saldata':'Storico correzioni';
  $('#shiftCorrStatus').textContent='Lettura della prestazione…';$('#shiftCorrOriginal').replaceChildren();$('#shiftCorrFields').replaceChildren();$('#shiftCorrHistory').replaceChildren();$('#shiftCorrResult').replaceChildren();$('#shiftCorrForm').hidden=true;$('#shiftCorrReason').value='';$('#shiftCorrPreview').disabled=false;
