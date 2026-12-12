@@ -23,9 +23,11 @@ function doPost(e){
   try{
     const req=JSON.parse(String(e&&e.postData&&e.postData.contents||''));
     // Separate service identity and key: staff never use the administrative bridge.
-    if(req&&req.action==='staffRegistraPrestazioneTest'){
+    if(req&&['staffRegistraPrestazioneTest','staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'].includes(req.action)){
       const verified=verificaFirmaStaffCentraleTest_(req);
-      const data=registraPrestazioneManualePonteTest_(verified.payload,verified.person,'assistente');
+      const data=req.action==='staffRegistraPrestazioneTest'?registraPrestazioneManualePonteTest_(verified.payload,verified.person,'assistente'):
+        req.action==='staffAnteprimaSegnalazioneTest'?anteprimaSegnalazioneCentraleTest_(verified.person,verified.payload):
+        salvaSegnalazioneCentraleTest_(verified.person,verified.payload);
       return rispostaPonte_({ok:true,test:true,data});
     }
     const p=verificaFirmaPonte_(req);
@@ -775,7 +777,7 @@ function homeMariannaPonteTest_(p){
 function verificaFirmaStaffCentraleTest_(req){
  const props=PropertiesService.getScriptProperties(),key=String(props.getProperty('STAFF_CENTRAL_SECRET_TEST')||'');
  if(props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true'||key.length<64||key===String(props.getProperty('BRIDGE_SECRET')||''))throw Error('Servizio personale non disponibile.');
- if(!req||Object.keys(req).sort().join(',')!=='action,data,nonce,person,signature,timestamp,version'||req.version!==1||req.action!=='staffRegistraPrestazioneTest'||
+ if(!req||Object.keys(req).sort().join(',')!=='action,data,nonce,person,signature,timestamp,version'||req.version!==1||!['staffRegistraPrestazioneTest','staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'].includes(req.action)||
     !['sara','sonia'].includes(req.person)||!Number.isSafeInteger(req.timestamp)||Math.abs(Date.now()-req.timestamp)>120000||
     typeof req.nonce!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(req.nonce)||
     !req.data||typeof req.data!=='object'||Array.isArray(req.data)||req.data.person!==req.person||
