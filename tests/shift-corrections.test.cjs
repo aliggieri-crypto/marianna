@@ -586,3 +586,48 @@ test('paid archive preview requires reconciled historical payment and blocks rep
  assert.throws(()=>context.preparaContestoRettificaArchivioTest_(s,cmd),/Rettifica precedente/);
  s.snapshot.events=[{requestId:cmd.requestId}];assert.doesNotThrow(()=>context.preparaContestoRettificaArchivioTest_(s,cmd));
 });
+
+test('adjustment queue keeps pending positive and negative sums separate and lists regulated obligations',()=>{
+ const p=paidPlan('13:00',100),n=paidPlan('11:00',101),q=paidPlan('14:00',102),s=settle([q],settlementCommand(q,103));
+ const r=context.proiezioneRettificheAdminTest_([p,n,q,s]);
+ assert.equal(r.pendingPayCents,1000);assert.equal(r.pendingRecoverCents,1000);assert.equal(r.pendingCount,2);assert.equal(r.closedCount,1);assert.equal(r.canSave,false);
+ assert.equal(r.entries[2].status,'REGOLATA');assert.equal(r.entries[2].settlement.cents,2000);
+ assert.equal(r.entries[0].revision,context.correzioneDigestTest_(n.adjustment));
+});
+test('settlement UI requires explicit attestation and cannot provide its own amount',()=>{
+ const html=fs.readFileSync('backend/Admin.html','utf8'),start=html.indexOf('function shiftAdjustmentCommand_('),end=html.indexOf('function shiftAdjustRender_(',start),c=vm.createContext({});
+ vm.runInContext(html.slice(start,end),c);
+ const a={id:req(100),status:'PENDENTE',revision:'r',deltaCents:-1000};
+ const cmd=c.shiftAdjustmentCommand_(a,'2026-12-12','Contanti',' Ricevuta ',req(104),true);
+ assert.equal(cmd.reference,'Ricevuta');assert.equal(cmd.cents,undefined);assert.equal(cmd.confirmed,true);
+ assert.throws(()=>c.shiftAdjustmentCommand_(a,'2026-12-12','Contanti','Ricevuta',req(104),false));
+ assert.throws(()=>c.shiftAdjustmentCommand_({...a,status:'REGOLATA'},'2026-12-12','Contanti','Ricevuta',req(104),true));
+});
+test('settlement archive confirms exact preview and original payment, commits only journal and audit, and fences ambiguous response',()=>{
+ const source=fs.readFileSync('backend/ArchivioCorrezioniPrestazioniTest.gs','utf8');
+ const props={ENVIRONMENT:'DEV',STAFF_CENTRAL_WRITES_TEST:'true',SHIFT_CORRECTIONS_ENABLED_TEST:'true',SHIFT_CORRECTIONS_CENTRAL_VERIFIED_TEST:'true'};
+ const original=paidPlan('13:00',105),cmd=settlementCommand(original,106),json=JSON.stringify(cmd);let plans=[original],audit=[],locked=false,batches=0,fail=false,changed=false,external=[];
+ const journal=fakeSheet(11),as={getSheetId:()=>12,getLastRow:()=>audit.length+1,getRange:()=>({getValues:()=>audit})},book={getId:()=> 'fake'};
+ const c=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v,deleteProperty:k=>delete props[k]})},
+ LockService:{getScriptLock:()=>({tryLock:()=>{assert.equal(locked,false);locked=true;return true},releaseLock:()=>{locked=false}})},
+ Utilities:{formatDate:()=> '2026-12-12'},SpreadsheetApp:{flush(){}},Sheets:{Spreadsheets:{batchUpdate:(payload,bookId)=>{assert.equal(locked,true);assert.equal(props.SHIFT_CORRECTIONS_UNCERTAIN_TEST,cmd.requestId);assert.equal(bookId,'fake');assert.equal(payload.requests.length,2);batches++;if(fail)throw Error('transport');for(const x of payload.requests){const cells=x.appendCells.rows[0].values.map(v=>v.userEnteredValue.stringValue??v.userEnteredValue.numberValue);if(x.appendCells.sheetId===11)plans.push(JSON.parse(cells[6]));else audit.push(cells);}}}},
+ pianoRegolamentoRettificaTest_: (p,command,actor,now,today)=>context.pianoRegolamentoRettificaTest_(p,command,actor,now,today),
+ correzioneDigestTest_:v=>context.correzioneDigestTest_(v),correzioneAppendTest_:context.correzioneAppendTest_,correzioneCellTest_:context.correzioneCellTest_,leggiMovimentiEsterniTest_:()=>external});
+ vm.runInContext(source,c);
+ c.contestoArchivioPrestazioniTest_=who=>{assert.equal(who,admin.id);return book;};
+ c.leggiPianiRettificheArchivioTest_=()=>({journal,plans});
+ c.snapshotArchivioPrestazioniTest_=()=>({snapshot:{row:changed?row():original.event.before},originalPayment:()=>({confirmedPaymentId:'payment-test'}),audit:as});
+ const preview=c.anteprimaRegolamentoArchivioTest_(admin.id,json);assert.equal(preview.settlement.cents,1000);assert.equal(batches,0);
+ assert.throws(()=>c.salvaRegolamentoArchivioTest_(admin.id,json,preview.previewDigest,false),/Conferma/);
+ changed=true;assert.throws(()=>c.salvaRegolamentoArchivioTest_(admin.id,json,preview.previewDigest,true),/originale cambiato/);changed=false;
+ external=[{id:cmd.requestId}];assert.throws(()=>c.salvaRegolamentoArchivioTest_(admin.id,json,preview.previewDigest,true),/già presente/);external=[];
+ assert.throws(()=>c.salvaRegolamentoArchivioTest_(admin.id,json,'a'.repeat(64),true),/Anteprima cambiata/);
+ assert.equal(batches,0);
+ assert.equal(c.salvaRegolamentoArchivioTest_(admin.id,json,preview.previewDigest,true).verified,true);
+ assert.equal(batches,1);assert.equal(plans.length,2);assert.equal(audit.length,1);assert.equal(props.SHIFT_CORRECTIONS_UNCERTAIN_TEST,undefined);
+ assert.equal(c.salvaRegolamentoArchivioTest_(admin.id,json,preview.previewDigest,true).duplicate,true);assert.equal(batches,1);
+ plans=[original];audit=[];fail=true;
+ assert.throws(()=>c.salvaRegolamentoArchivioTest_(admin.id,json,preview.previewDigest,true),/Archivio bloccato/);
+ assert.equal(batches,2);assert.equal(locked,false);assert.equal(props.SHIFT_CORRECTIONS_UNCERTAIN_TEST,cmd.requestId);
+ assert.throws(()=>c.salvaRegolamentoArchivioTest_(admin.id,json,preview.previewDigest,true),/non abilitate/);assert.equal(batches,2);
+});
