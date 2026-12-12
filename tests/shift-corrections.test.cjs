@@ -402,3 +402,29 @@ test('monthly budget includes additional paid adjustments once and discloses rec
  assert.equal(after.paidCents,before.paidCents+1000);assert.equal(after.outgoingCents,before.outgoingCents+1000);assert.equal(after.expenseCents,before.expenseCents);
  assert.equal(after.pensionReceivedCents,before.pensionReceivedCents);assert.equal(after.adjustmentPaidCents,1000);assert.equal(after.adjustmentRecoveredCents,1000);
 });
+
+test('archive schema uses all eight actual person columns and confirmed payment headers',()=>{
+ const s=context.schemaFlussoPrestazioniTest_();
+ assert.equal(s.people.length,8);assert.equal(s.people[6],'Codice personale (hash)');assert.equal(s.people[7],'Data aggiornamento');
+ assert.equal(s.payments.length,11);assert.equal(s.payments[9],'Note');assert.equal(s.payments[10],'Fonte pagamento');
+ assert.equal(s.journal.length,7);
+});
+test('private atomic adapter verifies exactly one committed journal and audit, even after ambiguous transport error',()=>{
+ const p=workflow(snap(),correction(),admin),location={sh:fakeSheet(10),index:5},journal=fakeSheet(11),audit=fakeSheet(12);
+ for(const ambiguous of [false,true]){
+  let count=0,halts=0,state=null;
+  const adapter={apply(requests){count++;assert.equal(requests.at(-2).appendCells.sheetId,11);assert.equal(requests.at(-1).appendCells.sheetId,12);state={envelopes:[p],row:p.shift.after,auditCount:1};if(ambiguous)throw Error('timeout');},read:()=>state,halt:()=>halts++};
+  const result=context.eseguiPianoArchivioPrestazioniTest_(p,location,journal,audit,adapter);
+  assert.equal(result.verified,true);assert.equal(result.recovered,ambiguous);assert.equal(count,1);assert.equal(halts,0);
+ }
+});
+test('missing or partial atomic readback blocks further operations and never retries a write',()=>{
+ const p=workflow(snap(),correction(),admin);
+ for(const state of [null,{envelopes:[],auditCount:0},{envelopes:[p],auditCount:1,row:p.event.before},{envelopes:[p,p],auditCount:2,row:p.shift.after}]){
+  let count=0,halted=0;
+  const adapter={apply(){count++;throw Error('timeout');},read:()=>state,halt:id=>{assert.equal(id,p.event.requestId);halted++;}};
+  assert.throws(()=>context.eseguiPianoArchivioPrestazioniTest_(p,{sh:fakeSheet(10),index:5},fakeSheet(11),fakeSheet(12),adapter),/Archivio bloccato/);
+  assert.equal(count,1);assert.equal(halted,1);
+ }
+ assert.throws(()=>context.salvaArchivioPrestazioniTest_(),/non abilitate/);
+});
