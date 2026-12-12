@@ -466,7 +466,7 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
  </form>
  <div id="shiftCorrResult" aria-live="polite"></div>
  <div id="shiftCorrHistory"></div>
- <p class="meta">Modalità di prova: il salvataggio delle correzioni non è ancora abilitato.</p>
+ <p class="meta" id="shiftCorrMode">Il salvataggio è disponibile solo dopo l'abilitazione del servizio TEST.</p>
  <div class="actions"><button type="button" id="shiftCorrClose">Chiudi</button></div>
 </dialog>
 </section>
@@ -942,7 +942,7 @@ async function changeState(p,next){
 }
 $('#reload').addEventListener('click',load);$('#filter').addEventListener('change',render);
 
-let shiftCorrSeq_=0,shiftCorrData_=null,shiftCorrOperation_='',shiftCorrLaunch_=null;
+let shiftCorrSeq_=0,shiftCorrData_=null,shiftCorrOperation_='',shiftCorrLaunch_=null,shiftCorrSaving_=false;
 function shiftCorrSummary_(r){
  if(!Array.isArray(r)||r.length!==22)return 'Dati non disponibili';
  return [r[4],r[2],r[5]+'–'+r[6],r[8],r[9],r[14],r[21]].filter(Boolean).join(' · ');
@@ -984,7 +984,7 @@ function shiftCorrFields_(values){
  activity.addEventListener('change',sync);sync();
 }
 async function shiftCorrOpen_(button,p,operation){
- const dialog=$('#shiftCorrDialog');if(dialog.open||busy)return;
+ const dialog=$('#shiftCorrDialog');if(dialog.open||busy||shiftCorrSaving_)return;
  const seq=++shiftCorrSeq_;shiftCorrLaunch_=button;shiftCorrOperation_=operation;shiftCorrData_=null;
  $('#shiftCorrTitle').textContent=operation==='MODIFICA'?'Modifica prestazione':operation==='ANNULLA'?'Annulla prestazione':'Storico correzioni';
  $('#shiftCorrStatus').textContent='Lettura della prestazione…';$('#shiftCorrOriginal').replaceChildren();$('#shiftCorrFields').replaceChildren();$('#shiftCorrHistory').replaceChildren();$('#shiftCorrResult').replaceChildren();$('#shiftCorrForm').hidden=true;$('#shiftCorrReason').value='';$('#shiftCorrPreview').disabled=false;
@@ -1002,7 +1002,7 @@ async function shiftCorrOpen_(button,p,operation){
 }
 $('#shiftCorrForm').addEventListener('input',()=>{$('#shiftCorrResult').replaceChildren();});
 $('#shiftCorrForm').addEventListener('submit',async e=>{
- e.preventDefault();const data=shiftCorrData_,operation=shiftCorrOperation_,seq=++shiftCorrSeq_,dialog=$('#shiftCorrDialog');
+ e.preventDefault();if(shiftCorrSaving_)return;const data=shiftCorrData_,operation=shiftCorrOperation_,seq=++shiftCorrSeq_,dialog=$('#shiftCorrDialog');
  $('#shiftCorrResult').replaceChildren();
  try{
   const edit={};if(operation==='MODIFICA'){
@@ -1015,14 +1015,35 @@ $('#shiftCorrForm').addEventListener('submit',async e=>{
   fields.forEach(x=>x.disabled=true);$('#shiftCorrStatus').textContent='Calcolo sul server…';
   let p;try{p=await adminFreshRead_('anteprimaCorrezionePrestazioneTest',JSON.stringify(cmd));}finally{if(seq===shiftCorrSeq_)fields.forEach((x,i)=>x.disabled=disabled[i]);}
   if(seq!==shiftCorrSeq_||!dialog.open)return;
-  if(!p||p.test!==true||p.id!==cmd.shiftId||p.revision!==cmd.revision||p.requestId!==cmd.requestId||p.operation!==cmd.operation||!Array.isArray(p.before)||!Array.isArray(p.after)||p.canSave!==false)throw Error('Anteprima non valida.');
+  if(!p||p.test!==true||p.id!==cmd.shiftId||p.revision!==cmd.revision||p.requestId!==cmd.requestId||p.operation!==cmd.operation||!Array.isArray(p.before)||!Array.isArray(p.after)||typeof p.canSave!=='boolean'||p.canSave&&!/^[0-9a-f]{64}$/.test(p.previewDigest||''))throw Error('Anteprima non valida.');
   const out=$('#shiftCorrResult');out.append(node('h3','','Anteprima calcolata dal server'),node('p','','Prima: '+shiftCorrSummary_(p.before)),node('p','','Dopo: '+shiftCorrSummary_(p.after)));
   if(p.calculation&&Number.isSafeInteger(p.calculation.totalCents))out.append(node('p','','Nuovo compenso previsto: '+eur(p.calculation.totalCents)));
   if(p.requiresNewAdminDecision)out.append(node('p','','Sarà necessaria una nuova decisione degli amministratori.'));
   $('#shiftCorrStatus').textContent='Anteprima disponibile. Nessuna modifica salvata.';
+  if(p.canSave){const b=node('button','primary','Conferma e salva');b.type='button';b.onclick=()=>shiftCorrCommit_(b,cmd,p,seq);out.append(b);}
  }catch(e){if(seq===shiftCorrSeq_&&dialog.open)$('#shiftCorrStatus').textContent='Anteprima non disponibile: '+String(e.message||e)+'. Nessuna modifica salvata.';}
 });
-$('#shiftCorrClose').addEventListener('click',()=>$('#shiftCorrDialog').close());
+
+async function shiftCorrCommit_(button,cmd,preview,seq){
+ if(shiftCorrSaving_||seq!==shiftCorrSeq_||!button.isConnected||!preview.canSave)return;
+ if(!await confermaInterna_('Confermi la modifica mostrata nell’anteprima?','Conferma correzione'))return;
+ if(shiftCorrSaving_||seq!==shiftCorrSeq_||!button.isConnected||!$('#shiftCorrDialog').open)return;
+ shiftCorrSaving_=true;button.disabled=true;$('#shiftCorrClose').disabled=true;
+ const fields=Array.from($('#shiftCorrForm').querySelectorAll('input,select,textarea,button')),disabled=fields.map(x=>x.disabled);
+ fields.forEach(x=>x.disabled=true);
+ $('#shiftCorrStatus').textContent='Registrazione in corso…';adminInvalidateSession_();
+ try{
+  const result=await adminFreshRead_('salvaCorrezionePrestazioneTest',JSON.stringify(cmd),preview.previewDigest,true);
+  if(!result||result.test!==true||result.requestId!==cmd.requestId||result.verified!==true||typeof result.duplicate!=='boolean')throw Error('Esito non verificato.');
+  adminInvalidateSession_();$('#shiftCorrForm').hidden=true;$('#shiftCorrResult').replaceChildren();
+  $('#shiftCorrStatus').textContent='Correzione registrata e verificata. Chiudi per aggiornare le prestazioni.';
+  shiftCorrData_=null;
+ }catch(e){adminInvalidateSession_();$('#shiftCorrStatus').textContent='Esito non confermato. Chiudi e aggiorna le prestazioni prima di riprovare.';$('#shiftCorrForm').hidden=true;$('#shiftCorrResult').replaceChildren();shiftCorrData_=null;}
+ finally{shiftCorrSaving_=false;$('#shiftCorrClose').disabled=false;fields.forEach((x,i)=>x.disabled=disabled[i]);}
+}
+
+$('#shiftCorrClose').addEventListener('click',()=>{if(!shiftCorrSaving_)$('#shiftCorrDialog').close();});
+$('#shiftCorrDialog').addEventListener('cancel',e=>{if(shiftCorrSaving_)e.preventDefault();});
 $('#shiftCorrDialog').addEventListener('close',()=>{shiftCorrSeq_++;shiftCorrData_=null;if(shiftCorrLaunch_?.isConnected)shiftCorrLaunch_.focus();else $('#reload').focus();shiftCorrLaunch_=null;});
 
 
