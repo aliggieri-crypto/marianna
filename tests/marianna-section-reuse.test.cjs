@@ -7,14 +7,14 @@ function setup(){
  const calls=[];
  const runner=(success,failure)=>new Proxy({}, {get(_,name){if(name==='withSuccessHandler')return fn=>runner(fn,failure);if(name==='withFailureHandler')return fn=>runner(success,fn);return (...args)=>{if(name==='syncError')throw Error('sync');calls.push({name,args,success,failure});};}});
  const ctx=vm.createContext({Date:{now:()=>now},monteToday:()=>day,$:q=>({value:q==='#start'?from:to}),portalLoadingRunner_:()=>runner()});
- const a=html.indexOf('const mariannaReuseMs='),b=html.indexOf('/** Finestra interna',a);assert.ok(a>=0&&b>a);vm.runInContext(html.slice(a,b),ctx);
+ const a=html.indexOf('let mariannaReadEpoch='),b=html.indexOf('/** Finestra interna',a);assert.ok(a>=0&&b>a);vm.runInContext(html.slice(a,b),ctx);
  const run=code=>vm.runInContext(code,ctx);
  return {run,calls,advance:n=>now+=n,day:()=>day='2026-12-13',period:()=>from='2025-11-01'};
 }
-test('consultation reuse expires and respects date and filter',()=>{
+test('session reuse survives elapsed time and respects date and filter',()=>{
  const s=setup();s.run("mariannaRemember_('home',mariannaReadKey_('home'),mariannaReadEpoch);mariannaRemember_('budget',mariannaReadKey_('budget'),mariannaReadEpoch)");
  assert.equal(s.run("mariannaCanReuse_('home')"),true);assert.equal(s.run("mariannaCanReuse_('budget')"),true);
- s.period();assert.equal(s.run("mariannaCanReuse_('budget')"),false);s.advance(60000);assert.equal(s.run("mariannaCanReuse_('home')"),false);
+ for(const minutes of [1,5,15,30]){s.advance(minutes*60000);assert.equal(s.run("mariannaCanReuse_('home')"),true);assert.equal(s.run("mariannaCanReuse_('budget')"),true);}s.period();assert.equal(s.run("mariannaCanReuse_('budget')"),false);
  s.run("mariannaRemember_('home',mariannaReadKey_('home'),mariannaReadEpoch)");s.day();assert.equal(s.run("mariannaCanReuse_('home')"),false);
 });
 test('write start, concurrent writes, success, failure and sync error invalidate reads',()=>{
@@ -27,13 +27,13 @@ test('write start, concurrent writes, success, failure and sync error invalidate
  s.run("mariannaRemember_('home',mariannaReadKey_('home'),prior)");assert.equal(s.run("mariannaCanReuse_('home')"),false);
  s.run(remember);assert.throws(()=>s.run("mariannaWriteRunner_().syncError()"));assert.equal(s.run('mariannaWrites'),0);assert.equal(s.run("mariannaCanReuse_('home')"),false);
 });
-test('review stays fresh and manual reload bypasses reuse; only complete budget is remembered',()=>{
- assert.match(html,/if\(tab!=='home'\|\|!mariannaCanReuse_\('home'\)\)simpleLoad\(\)/);
+test('review reuse and manual refresh preserve transaction checks',()=>{
+ assert.match(html,/if\(!mariannaCanReuse_\('home'\)\)simpleLoad\(\)/);
  assert.match(html,/tab!=='budget'\|\|!mariannaCanReuse_\('budget'\)/);
  assert.match(html,/\$\('#simpleReload'\)\.addEventListener\('click',simpleLoad\)/);
  assert.match(html,/\$\('#simpleBudgetReload'\)\.addEventListener\('click',\(\)=>refresh\(\)\)/);
- assert.match(html,/d.totalCents===expected&&snapshot.complete&&snapshot.available/);
- assert.match(html,/else\{simpleRenderReview\(r\);reviewRendered=true;[^\n]*simpleLoadHours\(seq,r\);simpleLoadPayments\(seq,r\)/);
+ assert.match(html,/mariannaReviewPart_\(seq,'hours'\)/);assert.match(html,/mariannaReviewPart_\(seq,'payments'\)/);assert.match(html,/mariannaFreshRead_\('homeMariannaTest'\)/);assert.match(html,/mariannaFreshRead_\('anteprimaPagamentoMariannaPonteTest'/);
+ assert.match(html,/else\{reviewSnapshot=r;simpleRenderReview\(r\);reviewRendered=true;[^\n]*simpleLoadHours\(seq,r\);simpleLoadPayments\(seq,r\)/);
 });
 
 test('previous rendered views and form selections survive navigation',()=>{
@@ -44,3 +44,5 @@ test('previous rendered views and form selections survive navigation',()=>{
  assert.match(html,/if\(!expenseCategoriesAt\)select.replaceChildren/);
  assert.match(html,/out.inert=true/);
 });
+
+test('transaction preflight refuses changed or missing records',()=>{const s=setup();assert.equal(s.run("sameReviewItem_({id:'a',status:'Approvato'},{id:'a',status:'In attesa'})"),false);assert.equal(s.run("samePaymentItems_(null,{},[])"),false);assert.equal(s.run("samePaymentItems_({test:true,person:'sara',from:'a',to:'b',canConfirm:true,items:[{id:'a',cents:200}],excluded:[]},{person:'sara',from:'a',to:'b',items:[{id:'a',cents:100}]},[{id:'a',cents:100}])"),false);});
