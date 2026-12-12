@@ -1,4 +1,4 @@
-name: Marianna DEV - three TEST portals read-only audit
+name: Marianna DEV - TEST source discrepancy analysis
 on:
   push:
     branches: [dev-ottimizzazione]
@@ -19,12 +19,6 @@ jobs:
       max-parallel: 1
       matrix:
         include:
-          - portal: admin
-            secret: GOOGLE_SCRIPT_ID_TEST
-            title: marianna - approvazioni test
-            html: Admin
-            server: AdminTest.gs
-            fingerprint: dc999d434ed622523171af8b787d8eec3f45179d1fbaf5bb1cf08c7caf8faf19
           - portal: personal
             secret: GOOGLE_SCRIPT_ID_TEST_PORTALE
             title: marianna - portale autenticato test
@@ -40,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 3b7ad35f4e690d27ae9712fc360ecb3684d048eb
+          ref: 94bab9f151185c9f8db44c1ec545fbe11807e3ba
           fetch-depth: 0
           persist-credentials: false
       - run: node --test tests/*.test.cjs
@@ -190,6 +184,62 @@ jobs:
                   ok=bool(expected and len(actual)==1 and actual[0]==expected.group(1)==project.get('parentId'))
                   print('TEST archive guard matches reviewed code and project parent:',ok)
                   if not ok:raise ValueError('TEST archive guard mismatch')
+              # Compare only source code, never log live code or configuration values.
+              import subprocess, difflib
+              portal=os.environ['PORTAL']
+              target_path='backend/'+(html_name+'.html' if portal=='personal' else server_name)
+              expected_version={'personal':66,'assistants':30}[portal]
+              if ver!=expected_version or current!=deployed:
+                  raise ValueError('Active baseline changed; stop')
+              wanted=norm(pathlib.Path(target_path).read_text())
+              def git(*args):
+                  return subprocess.check_output(['git',*args]).decode('utf-8')
+              history=git('log','--format=%H','HEAD','--',target_path).splitlines()
+              if not history or len(history)>300:raise ValueError('Unexpected source history length')
+              blobs={}
+              for commit in history:
+                  try:
+                      code=norm(git('show',commit+':'+target_path))
+                  except subprocess.CalledProcessError:
+                      continue
+                  blobs.setdefault(hashlib.sha256(code.encode()).hexdigest(),(commit,code))
+              print('Distinct reviewed historical source snapshots:',len(blobs))
+              if portal=='personal':
+                  live=norm(html[0])
+              else:
+                  # Identify the main server by the known entry point and TEST archive guard.
+                  candidates=[norm(code) for name,code in servers if 'function doGet(' in code and 'testSpreadsheetId' in code]
+                  if len(candidates)!=1:raise ValueError('Ambiguous main server')
+                  live=candidates[0]
+              live_hash=hashlib.sha256(live.encode()).hexdigest()
+              print('Published source SHA256:',live_hash)
+              print('Reviewed HEAD source SHA256:',hashlib.sha256(wanted.encode()).hexdigest())
+              match=blobs.get(live_hash)
+              print('Exact historical GitHub match:',bool(match))
+              if match:
+                  commit,old=match
+                  print('Exact historical source commit:',commit)
+                  print('Exact historical source path:',target_path)
+                  # All subsequent changes can be reviewed using the repository alone.
+              else:
+                  old=wanted
+                  print('No exact historical match; do not overwrite live source.')
+              def summarize(before,after):
+                  x,y=before.splitlines(),after.splitlines()
+                  sm=difflib.SequenceMatcher(None,x,y,autojunk=True)
+                  changes=[(tag,i,j,k,l) for tag,i,j,k,l in sm.get_opcodes() if tag!='equal']
+                  print('Diff hunk count:',len(changes))
+                  print('Lines removed or replaced:',sum(j-i for tag,i,j,k,l in changes))
+                  print('Lines added or replaced:',sum(l-k for tag,i,j,k,l in changes))
+                  # Only identifiers already in reviewed GitHub source are printed.
+                  reviewed=set(re.findall(r'function\s+([A-Za-z_$][\w$]*)\s*\(',wanted))
+                  def names(lines):
+                      return set(re.findall(r'function\s+([A-Za-z_$][\w$]*)\s*\(','\n'.join(lines)))
+                  for tag,i,j,k,l in changes[:30]:
+                      known=sorted((names(x[i:j])|names(y[k:l]))&reviewed)
+                      print('Diff ranges:',tag,i+1,j,k+1,l,'reviewed functions:',','.join(known) or '-')
+              summarize(live,wanted)
+              print('Exact historical match is evidence for review, not deployment approval.')
               if current!=deployed:raise ValueError('Editor and published source differ')
               print('Read-only audit complete; no source or deployment writes.')
           except Exception as e:
