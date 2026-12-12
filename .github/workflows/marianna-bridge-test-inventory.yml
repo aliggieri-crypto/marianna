@@ -121,25 +121,25 @@ jobs:
                   return sorted((f['name'], f['type'], f['source']) for f in doc['files'])
               deployed = content(ver)
               current = content()
-              if deployed != current:
-                  raise ValueError('Unpublished source changes')
+              print('Bridge TEST HEAD equals deployed:',deployed==current)
               matches = [(n,t,s) for n,t,s in current if t=='SERVER_JS' and 'function auditNomeTest_(identity)' in s and 'function auditElencoTest_(p,role)' in s]
+              print('Bridge TEST matching audit files:',len(matches))
               if len(matches)!=1:
                   raise ValueError('Ambiguous audit source')
               n,t,s=matches[0]
               old = "String(PropertiesService.getScriptProperties().getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase()"
-              if s.count(old)!=2 or 'auditIdentitaLocaleTest_' in s:
-                  raise ValueError('Unexpected source baseline')
-              if "function auditNomeTest_(identity){" not in s or "function auditOraTest_" not in s:
-                  raise ValueError('Unexpected patch anchors')
+              print('Bridge TEST old expression count:',s.count(old))
+              print('Bridge TEST cache already present:', 'auditIdentitaLocaleTest_' in s)
+              print('Bridge TEST patch anchors present:', "function auditNomeTest_(identity){" in s and "function auditOraTest_" in s)
               direct = urllib.request.Request(base+'/'+urllib.parse.quote(candidates[0]['deploymentId'],safe=''),headers={'Authorization':'Bearer '+deploy['access_token']})
               with urllib.request.urlopen(direct,timeout=20) as res:
                   item=json.load(res)
-              if item.get('deploymentConfig')!=candidates[0].get('deploymentConfig'):
-                  raise ValueError('Deployment readings disagree')
+              print('Bridge TEST deployment readings agree:',item.get('deploymentConfig')==candidates[0].get('deploymentConfig'))
               print('Bridge TEST active version:',ver)
               print('Bridge TEST source fingerprint:',hashlib.sha256(json.dumps(current,ensure_ascii=False,separators=(',',':')).encode()).hexdigest())
               print('Bridge TEST audit file fingerprint:',hashlib.sha256(s.encode()).hexdigest())
+              if deployed != current or s.count(old)!=2 or 'auditIdentitaLocaleTest_' in s or "function auditNomeTest_(identity){" not in s or "function auditOraTest_" not in s or item.get('deploymentConfig')!=candidates[0].get('deploymentConfig'):
+                  raise ValueError('Baseline mismatch')
               print('Bridge TEST identity and patch compatibility verified; no Google mutations.')
           except urllib.error.HTTPError as e:
               try:
