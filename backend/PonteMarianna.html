@@ -699,22 +699,22 @@ $('#expenseForm').addEventListener('submit',async function(ev){
    ' Verifica lo storico prima di riprovare.';
  }).registraSpesaMariannaPonteTest(expenseRequest.id,date,categoryId,description,cents,notes,source);
 });
-function renderBudgetPersonale(data,readKey,readEpoch){
+function renderBudgetPersonale(data,readKey,readEpoch,homeRead,expenseRead){
  const live=$('#budgetResult'),output=document.createElement('div');const seq=requestSequence;
  if(!data||data.test!==true||!Array.isArray(data.months)||!/^\d{4}-\d{2}-\d{2}$/.test(data.asOf)){$('#status').textContent='Riepilogo non disponibile. Riprova.';if(!budgetRendered)live.textContent='Riepilogo non disponibile. Riprova.';return;}
  const current=simpleNode('section',undefined,'simple-card simple-money');
  current.append(simpleNode('h3',new Date(data.asOf+'T12:00:00Z').toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'Europe/Rome'})));
  const values=simpleNode('div',undefined,'simple-totals'),amount=simpleNode('strong','Caricamento…','simple-number'),note=simpleNode('p',''),remain=simpleNode('div',undefined,'simple-remain');remain.append(simpleNode('span','Quanto puoi ancora spendere'),amount,note);current.append(values,remain);output.append(current);const detail=simpleNode('section',undefined,'simple-card simple-expense-detail');detail.append(simpleNode('h3','Le spese di questo mese'),simpleNode('p','Caricamento…'));output.append(detail);
- portalLoadingRunner_().withSuccessHandler(r=>{
+ homeRead.then(r=>{
   if(seq!==requestSequence||tab!=='budget')return;
   if(!r||r.test!==true||!r.month||typeof r.today!=='string'||r.today.slice(0,7)!==data.asOf.slice(0,7)){amount.textContent='Non disponibile';detail.replaceChildren(simpleNode('h3','Le spese di questo mese'),simpleNode('p','Non riesco a leggere le spese. Premi Aggiorna.'));if(!budgetRendered)live.replaceChildren(output);return;}
-  const m=r.month,a=r.available;simpleBudgetExpenses(seq,r,detail,readKey,readEpoch,output);
+  const m=r.month,a=r.available;simpleBudgetExpenses(seq,r,detail,readKey,readEpoch,output,expenseRead);
   values.append(monteLine('Pensione del mese',Number.isSafeInteger(m.budgetBaseCents)?eur(m.budgetBaseCents):'Non disponibile'),monteLine('Hai già speso',eur(m.outgoingCents)),monteLine('Devi ancora pagare Sara e Sonia',r.complete?eur(r.due):'Da controllare'));
   if(!a||!Number.isSafeInteger(a.remaining)||!Number.isSafeInteger(a.over)){amount.textContent='Non disponibile';note.textContent='Chiedi aiuto prima di spendere.';return;}
   amount.textContent=eur(a.remaining);
   current.classList.add(a.over>0||a.remaining===0?'over':a.remaining<=m.budgetBaseCents*.2?'caution':'good');
   note.textContent=a.over>0?'Hai superato i soldi previsti di '+eur(a.over)+'. Parla con Alessandro o Valentina.':a.remaining===0?'Hai finito i soldi previsti. Parla con Alessandro o Valentina.':a.remaining<=m.budgetBaseCents*.2?'Fai attenzione alle spese!':'';
- }).withFailureHandler(()=>{if(seq===requestSequence&&tab==='budget'){amount.textContent='Non disponibile';note.textContent='Riprova.';detail.replaceChildren(simpleNode('h3','Le spese di questo mese'),simpleNode('p','Non riesco a leggere le spese. Premi Aggiorna.'));if(!budgetRendered)live.replaceChildren(output);}}).homeMariannaTest();
+ }).catch(()=>{if(seq===requestSequence&&tab==='budget'){amount.textContent='Non disponibile';note.textContent='Riprova.';detail.replaceChildren(simpleNode('h3','Le spese di questo mese'),simpleNode('p','Non riesco a leggere le spese. Premi Aggiorna.'));if(!budgetRendered)live.replaceChildren(output);}});
  const past=data.months.filter(m=>m.budgetBasis==='planned'&&Number.isSafeInteger(m.budgetBaseCents)&&m.budgetBaseCents>0&&Number.isSafeInteger(m.budgetRemainingCents)&&Number.isSafeInteger(m.budgetOverCents)).sort((a,b)=>a.month.localeCompare(b.month));
  const history=simpleNode('section',undefined,'simple-card');history.append(simpleNode('h3','Quanto ti è rimasto nei mesi passati'),simpleNode('p','Soldi previsti rimasti a fine mese, in base alle spese segnate. Non sono il saldo del conto.','simple-small'));
  if(!past.length)history.append(simpleNode('p','Non ci sono ancora mesi da mostrare.'));
@@ -728,11 +728,11 @@ function renderBudgetPersonale(data,readKey,readEpoch){
  }
  output.append(history,simpleButton('Segna una spesa',()=>changeTab('newexpense'),'simple-primary simple-full'));
 }
-function simpleBudgetExpenses(seq,snapshot,detail,readKey,readEpoch,output){
+function simpleBudgetExpenses(seq,snapshot,detail,readKey,readEpoch,output,expenseRead){
  const from=snapshot.today.slice(0,7)+'-01',to=snapshot.today,expected=snapshot.month.outgoingCents;
  const header=()=>detail.replaceChildren(simpleNode('h3','Le spese di questo mese'));
  const failed=()=>{if(seq!==requestSequence||tab!=='budget')return;$('#status').textContent='Aggiornamento non riuscito. Premi Aggiorna.';if(!budgetRendered){header();detail.append(simpleNode('p','Non riesco a leggere le spese. Premi Aggiorna.'));$('#budgetResult').replaceChildren(output);}};
- portalLoadingRunner_().withSuccessHandler(d=>{
+ expenseRead.then(d=>{
   if(seq!==requestSequence||tab!=='budget')return;
   try{
    if(!d||d.from!==from||d.to!==to||!Array.isArray(d.entries)||![d.expenseCents,d.paidCents,d.totalCents,d.count,d.extra].every(n=>Number.isSafeInteger(n)&&n>=0)||d.expenseCents+d.paidCents!==d.totalCents||d.entries.length+d.extra!==d.count||!d.entries.every(x=>x&&['expense','payment'].includes(x.kind)&&typeof x.date==='string'&&x.date>=from&&x.date<=to&&Number.isSafeInteger(x.cents)&&x.cents>=0))throw Error('Dati incompleti');
@@ -758,7 +758,7 @@ function simpleBudgetExpenses(seq,snapshot,detail,readKey,readEpoch,output){
     $('#budgetResult').replaceChildren(output);budgetRendered=true;
     if(snapshot.today===monteToday())mariannaRemember_('budget',readKey,readEpoch);
    }catch(e){failed();}
- }).withFailureHandler(failed).leggiDatiMariannaPonteTest('spese',from,to);
+ }).catch(failed);
 }
 
 let externalIncomeBusy=false,externalIncomeRequest=null;
@@ -1004,16 +1004,19 @@ function refresh(embedded){
  if(requestedTab==='budget'){
   mariannaReadViews.delete('budget');const readEpoch=mariannaReadEpoch,readKey=mariannaReadKey_('budget');
   if(!budgetRendered)$('#budgetResult').textContent='Caricamento del budget…';
+  const today=monteToday(),homeRead=mariannaFreshRead_('homeMariannaTest'),expenseRead=mariannaFreshRead_('leggiDatiMariannaPonteTest','spese',today.slice(0,7)+'-01',today);
+  // Attach handlers immediately, even if the historical budget returns later.
+  homeRead.catch(()=>{});expenseRead.catch(()=>{});
   portalLoadingRunner_().withSuccessHandler(function(data){
    if(currentRequest!==requestSequence||tab!=='budget')return;
    $('#refresh').disabled=false;
    $('#status').textContent='Budget aggiornato dai dati di prova.';
-   renderBudgetPersonale(data,readKey,readEpoch);
+   renderBudgetPersonale(data,readKey,readEpoch,homeRead,expenseRead);
   }).withFailureHandler(function(e){
    if(currentRequest!==requestSequence||tab!=='budget')return;
    $('#refresh').disabled=false;
    $('#status').textContent='Errore: '+(e.message||e);
-   $('#budgetResult').textContent='Budget non disponibile. Riprova.';
+   if(!budgetRendered)$('#budgetResult').textContent='Budget non disponibile. Riprova.';
   }).leggiDatiMariannaPonteTest('budget',from,to);
   return;
  }
