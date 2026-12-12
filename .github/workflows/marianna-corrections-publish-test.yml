@@ -34,8 +34,16 @@ jobs:
           python3 - <<'PY'
           import os,json,hashlib,time,urllib.request,urllib.parse,urllib.error,pathlib,re,subprocess,tempfile
           def call(url,token,method='GET',body=None):
-              req=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
-              with urllib.request.urlopen(req,timeout=30) as res:return json.load(res)
+              # Retry transient READ failures only. A deployment PUT is never retried.
+              delays=(0,4,8,16) if method=='GET' else (0,)
+              for i,delay in enumerate(delays):
+                  if delay:time.sleep(delay)
+                  try:
+                      req=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+                      with urllib.request.urlopen(req,timeout=30) as res:return json.load(res)
+                  except (urllib.error.URLError,TimeoutError) as e:
+                      if method!='GET' or i==len(delays)-1 or isinstance(e,urllib.error.HTTPError) and e.code not in (429,500,502,503,504):raise
+                      print('Transient API read failure; bounded backoff:',getattr(e,'code',type(e).__name__),flush=True)
           def token(key,scope):
               data=urllib.parse.urlencode({'client_id':os.environ['GOOGLE_CLIENT_ID'],'client_secret':os.environ['GOOGLE_CLIENT_SECRET'],'refresh_token':os.environ[key],'grant_type':'refresh_token'}).encode()
               with urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token',data=data),timeout=30) as res:d=json.load(res)
@@ -128,8 +136,10 @@ jobs:
                   print('Verified baseline, backup, candidate and editor:',name,old,backup,new,flush=True)
               print('All four TEST preflights passed before any deployment write.',flush=True)
               for s in states:
+                  print('Rechecking active TEST before update:',s['name'],flush=True)
                   stable(s,s['old'])
                   attempted.append(s)
+                  print('Single deployment update requested:',s['name'],flush=True)
                   call(s['url'],deployment_token,'PUT',{'deploymentConfig':cfg(s,s['new'])})
                   stable(s,s['new'])
                   print('Published TEST version verified:',s['name'],s['new'],flush=True)
@@ -138,6 +148,7 @@ jobs:
               print('No source, Script Properties or spreadsheet changes. Runtime configuration and role/browser tests remain pending.')
           except Exception as e:
               print('Publication stopped:',type(e).__name__,getattr(e,'code',''),str(e) if isinstance(e,ValueError) else '',flush=True)
+              if not attempted:print('No deployment update was attempted.',flush=True)
               # Roll back observed, stable candidates only; never retry an uncertain PUT.
               for s in reversed(attempted):
                   try:
