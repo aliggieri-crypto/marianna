@@ -600,11 +600,25 @@ function adminEmailConsentitaMulti_(props,email){
 
 
 /** Tracciabilità TEST: soltanto dati già registrati, niente identificazioni presunte. */
+// Execution-local lazy cache; never CacheService, never persisted across requests.
+let auditIdentitaLocaleTest_;
+function auditIdentitaConfigTest_(){
+ if(auditIdentitaLocaleTest_)return auditIdentitaLocaleTest_;
+ const props=PropertiesService.getScriptProperties();
+ let names={};
+ try{names=JSON.parse(props.getProperty('AUDIT_NAMES_TEST')||'{}');}catch(e){}
+ auditIdentitaLocaleTest_={names,props,portalEmail:undefined};
+ return auditIdentitaLocaleTest_;
+}
+function auditPortalEmailTest_(){
+ const c=auditIdentitaConfigTest_();
+ if(c.portalEmail===undefined)c.portalEmail=String(c.props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase();
+ return c.portalEmail;
+}
 function auditNomeTest_(identity){
  const s=String(identity||'').trim();if(!s)return 'Non disponibile';
  if(['sara','sonia'].includes(s.toLowerCase()))return s[0].toUpperCase()+s.slice(1).toLowerCase();
- const props=PropertiesService.getScriptProperties();
- try{const names=JSON.parse(props.getProperty('AUDIT_NAMES_TEST')||'{}'),k=s.toLowerCase();if(Object.prototype.hasOwnProperty.call(names,k)&&typeof names[k]==='string'&&names[k].trim()&&names[k].length<=100)return names[k].trim();}catch(e){}
+ try{const names=auditIdentitaConfigTest_().names,k=s.toLowerCase();if(Object.prototype.hasOwnProperty.call(names,k)&&typeof names[k]==='string'&&names[k].trim()&&names[k].length<=100)return names[k].trim();}catch(e){}
  return s;
 }
 function auditOraTest_(v){return v instanceof Date?Utilities.formatDate(v,'Europe/Rome','dd/MM/yyyy HH:mm:ss'):String(v||'').trim();}
@@ -621,7 +635,7 @@ function auditPrestazioneTest_(row,index){
  const own=String(row[16])==='Area personale TEST'&&['sara','sonia'].includes(String(row[3]).toLowerCase());
  let registration=r?auditRecordTest_(r[2],r[0]):auditRecordTest_(own?row[4]:'',row[1]);
  // La vecchia versione multi-admin poteva attribuire registrazioni admin a Marianna.
- if(r&&String(r[3])==='amministratore'&&String(r[2]).trim().toLowerCase()===String(PropertiesService.getScriptProperties().getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase())registration=auditRecordTest_('',r[0]);
+ if(r&&String(r[3])==='amministratore'&&String(r[2]).trim().toLowerCase()===auditPortalEmailTest_())registration=auditRecordTest_('',r[0]);
  return {registration,decision:row[17]||st?auditRecordTest_(row[17]||(st&&st[2]),st&&String(st[2]).trim()===String(row[17]).trim()?st[0]:row[18]):null,payment:String(row[21])==='Saldato'?auditRecordTest_(p&&p[7]||pa&&pa[2],pa&&pa[0]||p&&p[8]||p&&p[1]):null};
 }
 function auditElencoTest_(p,role){
@@ -632,7 +646,7 @@ function auditElencoTest_(p,role){
  function add(at,operation,who,actorRole,id,detail){
   const stamp=auditOraTest_(at),m=/^(\d{2})\/(\d{2})\/(\d{4})/.exec(stamp),day=m?m[3]+'-'+m[2]+'-'+m[1]:stamp.slice(0,10);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||day<period.from||day>period.to||role==='marianna'&&!allowed.has(operation))return;
-  if(operation==='REGISTRA_PRESTAZIONE_TEST'&&actorRole==='amministratore'&&String(who).trim().toLowerCase()===String(PropertiesService.getScriptProperties().getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase())who='';
+  if(operation==='REGISTRA_PRESTAZIONE_TEST'&&actorRole==='amministratore'&&String(who).trim().toLowerCase()===auditPortalEmailTest_())who='';
   entries.push({at:stamp,day,operation,name:auditNomeTest_(who),role:String(actorRole||''),id:String(id||''),detail:String(detail||'')});
  }
  rows.forEach(r=>{seen.add(String(r[1])+'|'+String(r[4]));add(r[0],String(r[1]),r[2],String(r[3]),r[4],r[5]);});
