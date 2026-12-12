@@ -532,3 +532,57 @@ test('confirmed correction writer holds lock, persists fence before batch, verif
  assert.equal(batches,2);assert.equal(props.SHIFT_CORRECTIONS_UNCERTAIN_TEST,cmd.requestId);assert.equal(locked,false);
  assert.throws(()=>c.salvaArchivioPrestazioniTest_(admin.id,JSON.stringify(cmd),digest,true),/non abilitate/);assert.equal(batches,2);
 });
+
+
+test('central staff report preview binds actual revision, rejects other owner and cannot save while disabled',()=>{
+ const source=fs.readFileSync('backend/ArchivioCorrezioniPrestazioniTest.gs','utf8');let held=false,state=snap();
+ const c=vm.createContext({LockService:{getScriptLock:()=>({tryLock:()=>{held=true;return true},releaseLock:()=>{held=false}})},pianoFlussoPrestazioniTest_:(s,cmd,actor)=>workflow(s,cmd,actor)});
+ vm.runInContext(source,c);
+ c.contestoArchivioPrestazioniTest_=(person,role)=>{assert.equal(role,'staff');return {};};
+ c.snapshotArchivioPrestazioniTest_=()=>{assert.equal(held,true);return {snapshot:state};};
+ const data={person:'sara',shiftId:id,requestId:req(91),category:'DATA_ORARIO',description:'Orario errato'};
+ const result=c.anteprimaSegnalazioneCentraleTest_('sara',data);
+ assert.equal(result.command.revision,state.revision);assert.equal(result.canSave,false);assert.equal(held,false);
+ assert.throws(()=>c.anteprimaSegnalazioneCentraleTest_('sonia',{...data,person:'sonia'}),/non autorizzato/);
+ const p=workflow(state,result.command,sara);state={...state,events:[p.event],reports:[p.report]};
+ assert.throws(()=>c.anteprimaSegnalazioneCentraleTest_('sara',{...data,requestId:req(92)}),/già una segnalazione/);
+ assert.equal(held,false);
+ assert.throws(()=>c.salvaSegnalazioneCentraleTest_('sara',{person:'sara',command:JSON.stringify(result.command),digest:'a'.repeat(64),confirmed:true}),/non abilitate/);
+});
+test('signed staff report save invokes only staff transaction; role and command cannot be changed',()=>{
+ const source=fs.readFileSync('backend/ArchivioCorrezioniPrestazioniTest.gs','utf8');const c=vm.createContext({});
+ vm.runInContext(source,c);
+ let calls=0;c.salvaFlussoPrestazioniCentraleTest_=(identity,role,json,digest,confirmed)=>{calls++;assert.equal(identity,'sara');assert.equal(role,'staff');assert.equal(JSON.parse(json).action,'SEGNALA');return {verified:true};};
+ const data={person:'sara',command:JSON.stringify(reportCmd()),digest:'a'.repeat(64),confirmed:true};
+ assert.equal(c.salvaSegnalazioneCentraleTest_('sara',data).verified,true);
+ assert.throws(()=>c.salvaSegnalazioneCentraleTest_('sonia',data));assert.equal(calls,1);
+ const props={ENVIRONMENT:'DEV',STAFF_CENTRAL_WRITES_TEST:'true',SHIFT_CORRECTIONS_ENABLED_TEST:'true',SHIFT_CORRECTIONS_CENTRAL_VERIFIED_TEST:'true'};
+ c.PropertiesService={getScriptProperties:()=>({getProperty:k=>props[k]})};c.contestoArchivioPrestazioniTest_=()=>({});
+ vm.runInContext(source.slice(source.indexOf('function salvaFlussoPrestazioniCentraleTest_('),source.indexOf('/** Admin-only preview input.')),c);
+ assert.throws(()=>c.salvaFlussoPrestazioniCentraleTest_('sara','staff',JSON.stringify(correction()),data.digest,true),/Operazione non disponibile/);
+ assert.throws(()=>c.salvaFlussoPrestazioniCentraleTest_(admin.id,'amministratore',data.command,data.digest,true),/Operazione non disponibile/);
+});
+test('admin acceptance command binds report revision, and linked paid correction retains original payment',()=>{
+ const html=fs.readFileSync('backend/Admin.html','utf8'),start=html.indexOf('function shiftCorrCommand_('),end=html.indexOf('function shiftCorrHistory_(',start),c=vm.createContext({});
+ vm.runInContext(html.slice(start,end),c);
+ const state=snap(),p=workflow(state,reportCmd(),sara);state.reports=[p.report];state.events=[p.event];
+ const data={test:true,id,revision:state.revision,canPreview:true};
+ const cmd=c.shiftCorrCommand_(data,'MODIFICA',edit(),'Correggi',req(94),p.report);
+ assert.equal(cmd.reportId,p.report.id);assert.equal(cmd.reportRevision,1);assert.equal(workflow(state,cmd,admin).report.status,'ACCOLTA');
+ assert.throws(()=>c.shiftCorrCommand_(data,'MODIFICA',edit(),'Correggi',req(94),{...p.report,shiftId:req(98)}));
+ const paidState={...state,row:paid(),calculationContext:pc()};
+ const paidCmd=c.shiftCorrCommand_({...data,canPreview:false,canAdjust:true},'RETTIFICA',edit(),'Correggi',req(95),p.report);
+ const paidPlan=workflow(paidState,paidCmd,admin);
+ assert.equal(paidPlan.report.status,'ACCOLTA');assert.equal(paidPlan.shift,null);assert.equal(paidPlan.adjustment.deltaCents,1000);
+ assert.equal(paidState.row[21],'Saldato');
+});
+test('paid archive preview requires reconciled historical payment and blocks repeated corrections except replay',()=>{
+ const s={snapshot:{...snap(),row:paid(),calculationContext:ctx()},paidContext:()=>({...pc(),previousIds:[]})};
+ const cmd={...correction(),operation:'RETTIFICA'};
+ context.preparaContestoRettificaArchivioTest_(s,cmd);
+ assert.equal(s.snapshot.calculationContext.historicalRateCents,1000);
+ assert.equal(workflow(s.snapshot,cmd,admin).adjustment.deltaCents,1000);
+ s.paidContext=()=>({...pc(),previousIds:[req(96)]});
+ assert.throws(()=>context.preparaContestoRettificaArchivioTest_(s,cmd),/Rettifica precedente/);
+ s.snapshot.events=[{requestId:cmd.requestId}];assert.doesNotThrow(()=>context.preparaContestoRettificaArchivioTest_(s,cmd));
+});
