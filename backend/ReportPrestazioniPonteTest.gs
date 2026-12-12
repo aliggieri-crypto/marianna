@@ -106,7 +106,8 @@ function datiReportPrestazioniPonteTest_(p){
     else if(r.state==='Approvato'&&r.payment==='Non saldato'&&r.total!==null)totals.approvedDue+=r.total;
     else if(r.state==='Approvato')totals.unquantified++;
   });
-  return {person:person,name:name,from:period.from,to:period.to,filter:filter,rows:result,totals:totals};
+  const rettifiche=dettagliRettificheReportTest_(notifRegistroPrestazioniTest_(book),person,period.from,period.to,filter);
+  return {person:person,name:name,from:period.from,to:period.to,filter:filter,rows:result,totals:totals,...(rettifiche.length?{rettifiche}:{})};
 }
 
 function riepilogoEconomicoReportPonteTest_(report){
@@ -156,6 +157,7 @@ function htmlReportPrestazioniPonteTest_(report){
  ((p.missingDuration+d.missingDuration)?'<p>Durate non disponibili per '+(p.missingDuration+d.missingDuration)+' prestazioni incluse nei totali economici.</p>':'')+
  '<h2>Dettaglio prestazioni</h2><table><thead><tr><th style="width:9%">Data</th><th style="width:12%">Orari</th><th style="width:17%">Attività</th><th style="width:11%">Durata</th><th style="width:11%">Verifica</th><th style="width:11%">Pagamento</th><th style="width:9%">Compenso ore</th><th style="width:8%">Forfait</th><th style="width:6%">Rimborsi</th><th style="width:6%">Totale</th></tr></thead><tbody>'+
  (rows||'<tr><td colspan="10">Nessuna prestazione nel periodo selezionato.</td></tr>')+'</tbody></table>'+
+ ((report.rettifiche||[]).length?'<h2>Rettifiche delle prestazioni saldate</h2><p>Il dettaglio seguente è separato dai totali storici sopra riportati. Il monte ore utilizza i dati corretti.</p>'+report.rettifiche.map(a=>'<p>'+esc(date(a.originalDate)+' '+a.originalStart+'–'+a.originalEnd+' · '+a.originalActivity)+' → '+esc(date(a.date)+' '+a.start+'–'+a.end+' · '+a.activity)+' | Storico '+esc(euro(a.historicalCents))+' | Corretto '+esc(euro(a.correctedCents))+' | Differenza regolata '+esc((a.settledDeltaCents/100).toFixed(2)+' €')+' | Pendente '+esc((a.pendingDeltaCents/100).toFixed(2)+' €')+'</p>').join(''):'')+
  monteOreReportHtml_(report)+
  '<p class="note">Inf. = durata informativa, non retribuita a ore. n.d. = dato non disponibile o dettaglio non riconciliato. Le prestazioni in attesa, rifiutate o con anomalie non rientrano nei totali economici; gli importi delle prestazioni non saldate sono indicativi. Il documento non è una ricevuta di pagamento.</p></body></html>';
 }
@@ -190,6 +192,7 @@ function testoReportPrestazioniPonteTest_(report){
  lines.push('Totale: '+euro(sum.paid+sum.due),'Già saldato: '+euro(sum.paid),'Da saldare (stima): '+euro(sum.due));
  if(sum.unquantified)lines.push('Prestazioni approvate da verificare: '+sum.unquantified);
  if(sum.pending)lines.push('Prestazioni in attesa o da verificare escluse dal totale: '+sum.pending);
+ if((report.rettifiche||[]).length){lines.push('','Rettifiche (separate dai totali storici; monte ore sui dati corretti)');for(const a of report.rettifiche)lines.push(date(a.originalDate)+' '+a.originalStart+'–'+a.originalEnd+' · '+a.originalActivity+' → '+date(a.date)+' '+a.start+'–'+a.end+' · '+a.activity+' | Storico '+euro(a.historicalCents)+' | Corretto '+euro(a.correctedCents)+' | Regolato '+(a.settledDeltaCents/100).toFixed(2)+' € | Pendente '+(a.pendingDeltaCents/100).toFixed(2)+' €');}
  lines.push('','Grazie!','Report di prova, non è una ricevuta di pagamento.');
  return {subject:'Riepilogo prestazioni TEST – '+report.name+' – '+date(report.from)+' - '+date(report.to),body:lines.join('\n')};
 }
@@ -289,7 +292,8 @@ function leggiMonteOrePonteTest_(p){
  const time=v=>v instanceof Date?Utilities.formatDate(v,'Europe/Rome','HH:mm'):String(v||'').trim();
  const mins=v=>{const m=/^([01]\d|2[0-3]):([0-5]\d)(?::00)?$/.exec(v);return m?+m[1]*60+ +m[2]:null;};
  const people=p.person==='all'?['sara','sonia']:[p.person];
- const raw=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,15).getValues():[];
+ const original=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,22).getValues():[];
+ const raw=righeEffettiveRettificheTest_(original,notifRegistroPrestazioniTest_(book));
  const rows=raw.filter(r=>people.includes(String(r[3]).trim().toLowerCase())).map(r=>{
   const a=mins(time(r[5])),b=mins(time(r[6]));return {id:String(r[0]||''),person:String(r[3]).trim().toLowerCase(),date:dataPonte_(r[2]),activity:String(r[8]).trim(),state:String(r[14]||'In attesa').trim(),minutes:a!==null&&b!==null&&b>a?b-a:null};
  });
