@@ -388,7 +388,7 @@ body[data-preview="phone"] #corrDialog .corr-original-grid{grid-template-columns
 
 <section data-view="prestazioni" aria-label="Prestazioni registrate">
 <div class="toolbar">
-<label>Mostra <select id="filter"><option value="all">Tutte</option><option value="In attesa">In attesa</option><option value="Da verificare">Da verificare</option><option value="Approvato">Approvate</option><option value="Rifiutato">Rifiutate</option></select></label>
+<label>Mostra <select id="filter"><option value="all">Tutte</option><option value="In attesa">In attesa</option><option value="Da verificare">Da verificare</option><option value="Approvato">Approvate</option><option value="Rifiutato">Rifiutate</option><option value="Annullato">Annullate</option></select></label>
 <button id="reload" type="button" class="primary">Aggiorna elenco</button>
 </div>
 <h2>Prestazioni registrate</h2>
@@ -835,6 +835,7 @@ function node(tag,cls,value){
 function setStatus(message,error=false){$('#status').textContent=message;$('#status').classList.toggle('error',error)}
 
 function descrizioneCompensoScheda(p){
+ if(p.status==='Annullato')return {valid:false,lines:['Prestazione annullata: esclusa dai compensi e dai conteggi.'],total:null};
  const d=p.compensation;
  const accomp=p.activity==='Accompagnamento';
  const validMoney=v=>Number.isSafeInteger(v)&&v>=0;
@@ -880,7 +881,7 @@ function render(){
  const buttons=node('div','actions');
  [['Approvato','Approva','approve'],['Da verificare','Da verificare','verify'],['Rifiutato','Rifiuta','reject']].forEach(([value,label,cls])=>{
   const b=node('button',cls,label);b.type='button';
-  b.disabled=busy||p.status===value||p.paid==='Saldato'||(value==='Approvato'&&!breakdown.valid);
+  b.disabled=busy||p.status==='Annullato'||p.status===value||p.paid==='Saldato'||(value==='Approvato'&&!breakdown.valid);
   b.onclick=()=>changeState(p,value);buttons.append(b);
  });
  card.append(buttons);list.append(card);
