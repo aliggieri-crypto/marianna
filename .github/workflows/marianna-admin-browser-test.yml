@@ -43,7 +43,12 @@ jobs:
                 const cmd=JSON.parse(args[0]),after=row.slice();after[6]=cmd.edit.end;
                 return {test:true,id:shiftId,revision:cmd.revision,requestId:cmd.requestId,operation:cmd.operation,before:row,after,canSave:true,previewDigest:'a'.repeat(64),requiresNewAdminDecision:false};
               }
-              if(name==='salvaCorrezionePrestazioneTest')throw Error('Real and simulated saves disabled in UI test');
+              if(name==='elencoRettificheTest')return {test:true,entries:[{id:'00000000-0000-4000-8000-000000000003',person:'sara',serviceDate:'2026-01-02',revision:'test-adjust-revision',status:'PENDENTE',deltaCents:500,reason:'Rettifica dimostrativa'}],pendingCount:1,closedCount:0,pendingPayCents:500,pendingRecoverCents:0,canSave:true};
+              if(name==='anteprimaRegolamentoRettificaTest'){
+                const cmd=JSON.parse(args[0]);
+                return {test:true,requestId:cmd.requestId,canSave:true,previewDigest:'b'.repeat(64),settlement:{adjustmentId:cmd.adjustmentId,person:'sara',cents:500,direction:'Uscita',date:cmd.date,account:cmd.account}};
+              }
+              if(['salvaCorrezionePrestazioneTest','salvaRegolamentoRettificaTest'].includes(name))throw Error('Real and simulated saves disabled in UI test');
               if(name==='getPrestazioniTest')return {test:true,rows:[]};
               if(name==='notificheAdminTest')return {test:true,entries:[],unread:0,total:0};
               if(name==='identitaAdminTest')return {test:true,user:'admin@example.invalid',name:'Amministratore di prova',photo:''};
@@ -99,6 +104,28 @@ jobs:
                   page.locator('#shiftReportsRefresh').click()
                   expect(card).to_be_visible(timeout=12000)
                   assert 'salvaCorrezionePrestazioneTest' not in page.evaluate('uiMockCalls')
+                  if width<=980:page.locator('#menuToggle').click()
+                  page.locator('[data-tab="rettifiche"]').click()
+                  adjustment=page.locator('.shift-adjust-card').first
+                  expect(adjustment).to_be_visible(timeout=12000)
+                  form=adjustment.locator('.shift-adjust-form')
+                  expect(form).to_be_visible()
+                  assert adjustment.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2"),label+' settlement overflow'
+                  assert form.locator('input[maxlength="160"]').evaluate("(e)=>e.getBoundingClientRect().width>=e.closest('form').clientWidth*.85"),label+' reference too narrow'
+                  assert form.locator('input[type="checkbox"]').evaluate("(e)=>e.getBoundingClientRect().width>=18"),label+' checkbox too small'
+                  form.locator('input[type="date"]').fill('2026-01-02')
+                  form.locator('select').select_option('Contanti')
+                  form.locator('input[maxlength="160"]').fill('COLLAUDO GRAFICO')
+                  form.locator('input[type="checkbox"]').check()
+                  page.screenshot(path='ui-screenshots/'+label+'-settlement.png',full_page=True)
+                  form.get_by_role('button',name='Verifica regolamento').click()
+                  confirm=page.locator('#portalConfirmDialog')
+                  expect(confirm).to_be_visible(timeout=12000)
+                  expect(confirm).to_contain_text('5,00')
+                  confirm.get_by_role('button',name='Annulla',exact=True).click()
+                  expect(confirm).not_to_be_visible()
+                  expect(form.get_by_role('button',name='Verifica regolamento')).to_be_enabled()
+                  assert 'salvaRegolamentoRettificaTest' not in page.evaluate('uiMockCalls')
                   assert not errors,errors
                   print('Browser UI verified:',label,flush=True)
                   context.close()
