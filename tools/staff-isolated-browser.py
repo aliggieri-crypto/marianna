@@ -18,7 +18,7 @@ def main():
             try:
                 for i,who in enumerate(("Sara","Sonia")):
                     for label,viewport in [("desktop",{"width":1366,"height":900}),("phone",{"width":390,"height":844})]:
-                        ctx=browser.new_context(viewport=viewport)
+                        ctx=browser.new_context(viewport=viewport, locale="it-IT", timezone_id="Europe/Rome")
                         try:
                             ctx.route("**/*",lambda route:route.continue_() if route.request.url.startswith(base+"/") else route.abort())
                             p=ctx.new_page()
@@ -34,12 +34,14 @@ def main():
                             expect(p.locator("#summaryStatus")).to_have_text("Riepilogo aggiornato.")
                             expect(p.locator("#count")).to_have_text("1")
                             expect(p.locator("#due")).to_have_text("10,00 €" if i==0 else "24,00 €")
+                            expect(p.locator("#portalLoadingFeedback")).to_be_hidden(timeout=15000)
                             p.screenshot(path=str(out/f"role-{i}-{label}-summary.png"))
                             nav("shifts")
                             expect(p.locator("#rows")).to_contain_text("09:00" if i==0 else "14:00")
                             expect(p.locator("#rows")).not_to_contain_text("14:00" if i==0 else "09:00")
                             p.locator("#rows").get_by_role("button",name="Segnala errore").click()
                             expect(p.locator("#staffReportForm")).to_be_visible()
+                            expect(p.locator("#portalLoadingFeedback")).to_be_hidden(timeout=15000)
                             p.screenshot(path=str(out/f"role-{i}-{label}-own-shift.png"))
                             print(f"role-{i} {label}: identity, summary, own shift and report preparation PASS",flush=True)
                         finally:
