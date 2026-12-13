@@ -45,3 +45,7 @@ jobs:
         run: |
           python3 -m py_compile tools/promotion-stage-transport.py tools/promotion-stage-transport-test.py
           python3 tools/promotion-stage-transport-test.py
+      - name: Verify the integrated staging-only command with synthetic projects
+        run: |
+          python3 -m py_compile tools/promotion-stage-command.py tools/promotion-stage-command-test.py
+          python3 tools/promotion-stage-command-test.py
