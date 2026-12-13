@@ -30,6 +30,11 @@ inventory=adapter_module.inventory
 require=engine.require
 CANDIDATE="34fbb99c2ac6844ba1bbf257ec9eb835938e417c"
 PREFIX="MARIANNA_STAGE_CLEARANCE_V1 "
+RECON_PREFIX="MARIANNA_STAGE_RECONCILIATION_V1 "
+RECON_FIELDS={"candidate","previous_run","previous_digest","previous_request","new_request","metadata_run","result"}
+# Only the independently reconciled first attempt is supported by this procedure.
+RECON_RUN="49132281657-1"
+RECON_METADATA_RUN="49132554700"
 EVIDENCE=("config","schema","backup","maintenance","automation","new_writes_disabled")
 PHASES={"version":{"backup_attempt","version_attempt"},
         "editor":{"editor_attempt","stage_restore_attempt"}}
@@ -46,9 +51,11 @@ class Clearance:
 
     def read(self):
         _,_,text=self.store.observe()
-        lines=[line[len(PREFIX):] for line in text.splitlines() if line.startswith(PREFIX)]
-        require(len(lines)==1,"missing_or_ambiguous_clearance")
-        record=json.loads(lines[0])
+        records=[json.loads(line[len(PREFIX):]) for line in text.splitlines() if line.startswith(PREFIX)]
+        require(all(type(r) is dict and set(r)==REQUIRED for r in records),"invalid_clearance")
+        matches=[r for r in records if r["request"]==self.request_key]
+        require(len(matches)==1,"missing_or_ambiguous_clearance")
+        record=matches[0]
         require(type(record) is dict and set(record)==REQUIRED,"invalid_clearance")
         require(record["candidate"]==CANDIDATE and record["operation"]=="STAGE_ONLY" and
                 record["request"]==self.request_key,"clearance_scope_mismatch")
@@ -64,13 +71,36 @@ class Clearance:
             require(type(item) is dict and set(item)=={"verified","reference"} and item["verified"] is True and
                     type(item["reference"]) is str and re.fullmatch(r"[A-Za-z0-9_-]{8,128}",item["reference"]),
                     "evidence_not_verified")
-        # No new staging run after any recorded real staging attempt. A separate
-        # reviewed reconciliation procedure is required; probes never count.
-        for line in text.splitlines():
-            if line.startswith(journal_module.PREFIX):
-                entry=json.loads(line[len(journal_module.PREFIX):])
-                if entry.get("mode")=="STAGE":
-                    require(entry.get("run")==self.store.run_key,"previous_stage_requires_reconciliation")
+        # Prior attempts are immutable. Only the exact first, independently
+        # reconciled backup-only stop can authorize one fresh attempt.
+        prior=[json.loads(line[len(journal_module.PREFIX):]) for line in text.splitlines()
+               if line.startswith(journal_module.PREFIX)]
+        prior=[r for r in prior if r.get("mode")=="STAGE" and r.get("run")!=self.store.run_key]
+        reconciliations=[json.loads(line[len(RECON_PREFIX):]) for line in text.splitlines() if line.startswith(RECON_PREFIX)]
+        if prior:
+            require(len(reconciliations)==1 and len(records)==2,"previous_stage_requires_reconciliation")
+            recon=reconciliations[0]
+            require(type(recon) is dict and set(recon)==RECON_FIELDS,"invalid_reconciliation")
+            require(recon["candidate"]==CANDIDATE and recon["previous_run"]==RECON_RUN and
+                    recon["metadata_run"]==RECON_METADATA_RUN and recon["result"]=="NO_NATIVE_VERSION_OR_EDITOR_MUTATION"
+                    and recon["new_request"]==self.request_key,"reconciliation_scope_mismatch")
+            old=[r for r in records if r["request"]==recon["previous_request"]]
+            require(len(old)==1 and old[0]!=record and old[0]["candidate"]==CANDIDATE and
+                    old[0]["operation"]=="STAGE_ONLY" and old[0]["issued"]<record["issued"],
+                    "previous_clearance_mismatch")
+            require(len(prior)==2 and all(r.get("run")==RECON_RUN for r in prior),
+                    "previous_stage_requires_reconciliation")
+            oldstore=journal_module.Journal(self.store.doc_id,RECON_RUN,CANDIDATE,self.store.request,mode="STAGE")
+            require(oldstore.chain(text)==(2,recon["previous_digest"]),"previous_checkpoint_chain_mismatch")
+            for n,entry in enumerate(prior):
+                for role,row in entry["journal"].items():
+                    phase="backup_attempt" if n==1 and role=="central" else "baseline"
+                    require(row["phase"]==phase and row["backup"] is None and row["release"] is None,
+                            "previous_stage_not_backup_only")
+                    require(all(row[k]==prior[0]["journal"][role][k] for k in ("project","deployment","metadata")),
+                            "previous_target_changed")
+        else:
+            require(len(records)==1 and not reconciliations,"unexpected_reconciliation")
         require(self.store.chain(text)==(self.store.seq,self.store.previous),"checkpoint_changed")
         return record
 
