@@ -63,7 +63,7 @@ jobs:
           # Current HTML-only releases; pin the previously verified source and server baseline.
           html_releases={
               'admin': (81,79,'Admin','710aa1f485d689ae25e462f2792f5548d1da8cb9','e351a89fc809e38d7a62838660c767d3e4a23cac'),
-              'personal': (72,70,'PonteMarianna','5df1591383a69e3efffb72c63819866ec57f4ed5','b56da9bc3fe7574942afc60c3d74c623e7741c05')
+              'personal': (74,72,'PonteMarianna','c57e075a88fbbabc0959d37619b0c8232f4872d1','5df1591383a69e3efffb72c63819866ec57f4ed5')
           }
           def blob(v):
               b=v.encode('utf-8')
@@ -73,17 +73,20 @@ jobs:
               if doc.get('scriptId')!=s['id']:raise ValueError('Project mismatch')
               return sorted((f['name'],f['type'],f['source']) for f in doc['files'])
           def listing(s):
-              page=None;found=[]
+              page=None;found=[];api_count=0
               for _ in range(100):
                   doc=call(s['base']+'/deployments'+('' if not page else '?'+urllib.parse.urlencode({'pageToken':page})),deployment_token)
                   for item in doc.get('deployments',[]):
                       cfg=item.get('deploymentConfig',{})
                       if cfg.get('scriptId')!=s['id']:raise ValueError('Deployment project mismatch')
-                      if type(cfg.get('versionNumber')) is int and cfg['versionNumber']>0 and any(e.get('entryPointType')=='WEB_APP' for e in item.get('entryPoints',[])):found.append(item)
+                      if type(cfg.get('versionNumber')) is int and cfg['versionNumber']>0:
+                          if any(e.get('entryPointType')=='EXECUTION_API' for e in item.get('entryPoints',[])):api_count+=1
+                          if any(e.get('entryPointType')=='WEB_APP' for e in item.get('entryPoints',[])):found.append(item)
                   page=doc.get('nextPageToken')
                   if not page:break
               else:raise ValueError('Pagination limit')
               if len(found)!=1 or hashlib.sha256(found[0]['deploymentId'].encode()).hexdigest()!=s['fingerprint']:raise ValueError('Unique target mismatch')
+              s['api_count']=api_count
               return found[0]
           def cfg(s,v):
               old=s['target']['deploymentConfig']
@@ -135,6 +138,12 @@ jobs:
                       if target['deploymentConfig']['versionNumber']!=version or digest(content(s,version))!=newhash:raise ValueError('Published version mismatch')
                   stable(s,version)
                   print('Verified TEST deployment and source:',name,version,flush=True)
+                  print('Versioned execution API deployments:',name,s['api_count'],flush=True)
+                  for e in target.get('entryPoints',[]):
+                      if e.get('entryPointType')=='WEB_APP':
+                          config=e.get('webApp',{}).get('entryPointConfig',{})
+                          access=config.get('access');execute=config.get('executeAs')
+                          print('Web access configuration:',name,access if access in ('MYSELF','DOMAIN','ANYONE','ANYONE_ANONYMOUS') else 'UNKNOWN',execute if execute in ('USER_ACCESSING','USER_DEPLOYING') else 'UNKNOWN',flush=True)
                   url='https://script.google.com/macros/s/'+urllib.parse.quote(target['deploymentId'],safe='')+'/exec'
                   def request(body=None):
                       start=time.monotonic()

@@ -1,4 +1,15 @@
-# Collaudo autenticato locale — solo TEST
+# Collaudo autenticato — solo TEST
+
+**Decisione vigente: percorso locale sospeso. Non configurare il Mac.** Le istruzioni locali sottostanti sono conservate esclusivamente come riserva, non come prossimo passo.
+
+## Percorso remoto prioritario
+- GitHub Actions hosted: collaudo Chromium con fixture sintetiche, screenshot, verifica delle versioni pubblicate e delle modalità di accesso. Google Sheets: riconciliazione diretta in sola lettura. Nessuna dipendenza dal dispositivo.
+- L'accesso OAuth ai progetti/deployment non costituisce accesso come utente alla web app. Google richiede un deployment API executable, un progetto Cloud standard condiviso e scope applicativi per scripts.run; i service account non sono supportati da tale API. Una prova RPC non equivale a una sessione browser. Fonti ufficiali: https://developers.google.com/apps-script/api/how-tos/execute e https://developers.google.com/apps-script/guides/web.
+- Prima di progettare un login remoto, inventariare gli endpoint già disponibili e i vincoli di accesso senza cambiare configurazioni. Valutare un ambiente isolato con identità dedicate e dati sintetici, runner effimero e soli risultati non sensibili; approvare separatamente eventuali account e autorizzazioni. Non esportare sessioni personali, non indebolire MFA o autenticazione, non usare credenziali in chat o repository pubblico. Il collaudo autenticato remoto non è ancora operativo.
+
+---
+
+## Riserva locale (non attivare)
 
 ## Scopo e stato
 Esecutore Playwright per Chrome sul Mac autorizzato. Non è un login cloud, non è un runner GitHub self-hosted e non trasferisce sessioni. La CI pubblica verifica sintassi e guardia degli URL con dati sintetici; il collaudo effettivo richiede l'esecuzione locale. Non usare dati o link PROD. Non usare un profilo Chrome personale già aperto: il programma crea profili separati dedicati al TEST. Google può richiedere nuovamente accesso o MFA oppure rifiutare l'accesso tramite browser automatizzato: non aggirare il blocco.
