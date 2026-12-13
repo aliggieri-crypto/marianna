@@ -1,0 +1,17 @@
+name: Marianna DEV - initial staged PROD candidate
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['promotion-candidate/**','tests/promotion-candidate-initial.test.cjs']
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: node --test tests/promotion-candidate-initial.test.cjs
+      - run: node --test tests/*.test.cjs
