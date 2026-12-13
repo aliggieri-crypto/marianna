@@ -44,6 +44,7 @@ class Gates:
     maintenance_verified: bool
     new_writes_disabled: bool
     publication_ref: str = ""
+    automation_quiescent: bool = False
 
 class Adapter(Protocol):
     def observe(self,role: str) -> Snapshot: ...
@@ -76,7 +77,7 @@ def check_gates(adapter,gates,plan,*,publication=False):
     require(gates.candidate_commit==plan["candidateSourceCommit"],"approval_candidate_mismatch")
     require(bool(gates.approval_ref and gates.backup_ref),"approval_or_backup_missing")
     require(all((gates.config_verified,gates.schema_verified,
-                 gates.maintenance_verified,gates.new_writes_disabled)),"gate_not_satisfied")
+                 gates.maintenance_verified,gates.new_writes_disabled,gates.automation_quiescent)),"gate_not_satisfied")
     require(adapter.verify_gates(gates),"gate_not_independently_verified")
     if publication:
         require(gates.oauth_verified is True,"oauth_not_verified")
@@ -100,7 +101,8 @@ def preflight(adapter,plan,sources,gates):
 
 def coordinated_stage(adapter,plan,sources,gates):
     """Stage native backups and candidate versions, leaving all public pointers unchanged.
-    Application OAuth verification may require the staged editor. Never publish here.
+    Restore original editor after each snapshot to avoid leaving trigger code changed.
+    Caller must verify trigger quiescence even during temporary editor changes.
     """
     initial,candidate=preflight(adapter,plan,sources,gates)
     journal={role:{"backup":None,"release":None,"phase":"baseline",
@@ -136,11 +138,18 @@ def coordinated_stage(adapter,plan,sources,gates):
             v=adapter.create_version(role,"reviewed candidate")
             require(type(v) is int and v>journal[role]["backup"],"invalid_release_version")
             require(adapter.read_version(role,v)==candidate[role],"release_readback_failed")
-            journal[role].update(release=v,phase="staged")
+            journal[role].update(release=v,phase="stage_restore_attempt")
+            adapter.checkpoint(copy.deepcopy(journal))
+            check_gates(adapter,gates,plan)
+            verify_state(adapter,role,old,old.version,old.published,candidate[role])
+            require(adapter.read_version(role,journal[role]["backup"])==old.editor,"backup_unverified")
+            adapter.put_editor(role,old.editor)
+            verify_state(adapter,role,old,old.version,old.published,old.editor)
+            journal[role]["phase"]="staged"
             adapter.checkpoint(copy.deepcopy(journal))
         for role in ROLES:
             old=initial[role]
-            verify_state(adapter,role,old,old.version,old.published,candidate[role])
+            verify_state(adapter,role,old,old.version,old.published,old.editor)
         return {"status":"STAGED_AWAITING_PUBLICATION_APPROVAL","journal":journal}
     except Exception:
         return {"status":"STOP_RECONCILE","journal":copy.deepcopy(journal)}
@@ -172,7 +181,7 @@ def coordinated_publish(adapter,plan,sources,gates,journal):
         require(type(backup) is int and type(release) is int and p["version"]<backup<release,"invalid_staged_versions")
         require(adapter.read_version(role,backup)==original,"backup_unverified")
         require(adapter.read_version(role,release)==proposed,"staged_version_drift")
-        require(s.published==original and s.editor==proposed,"staged_sources_changed")
+        require(s.published==original and s.editor==original,"staged_sources_changed")
         initial[role]=s
         candidate[role]=proposed
     require(adapter.verify_publication(gates,copy.deepcopy(journal)),"publication_not_independently_verified")
@@ -183,8 +192,12 @@ def coordinated_publish(adapter,plan,sources,gates,journal):
             require(adapter.verify_publication(gates,copy.deepcopy(journal)),"publication_not_independently_verified")
             old=initial[role]
             v=journal[role]["release"]
-            verify_state(adapter,role,old,old.version,old.published,candidate[role])
+            verify_state(adapter,role,old,old.version,old.published,old.editor)
             require(adapter.read_version(role,v)==candidate[role],"staged_version_drift")
+            journal[role]["phase"]="publish_editor_attempt"
+            adapter.checkpoint(copy.deepcopy(journal))
+            adapter.put_editor(role,candidate[role])
+            verify_state(adapter,role,old,old.version,old.published,candidate[role])
             journal[role]["phase"]="pointer_attempt"
             adapter.checkpoint(copy.deepcopy(journal))
             adapter.point_deployment(role,v)
