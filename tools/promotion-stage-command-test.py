@@ -78,6 +78,7 @@ class Fixture:
             if not suffix:return {"scriptId":self.ids[role],"title":self.specs["PROD"][role][0],"parentId":self.parent}
             if suffix=="deployments":return {"deployments":[self.target(role)]}
             if suffix.startswith("deployments/"):return self.target(role)
+            if suffix=="versions":return {"versions":[{"scriptId":self.ids[role],"versionNumber":v} for v in self.versions[role]]}
             if suffix=="content":
                 q=urllib.parse.parse_qs(parsed.query)
                 source=self.versions[role][int(q["versionNumber"][0])] if q else self.editor[role]
@@ -133,6 +134,44 @@ class Tests(unittest.TestCase):
         old=c.journal_module.Journal("synthetic_doc","99-1",c.CANDIDATE,f.docs.request,mode="STAGE")
         old(j.sample())
         with self.assertRaisesRegex(ValueError,"previous_stage_requires_reconciliation"):f.run()
+        self.assertEqual(f.calls,[])
+    def reconciled_fixture(self):
+        f=Fixture()
+        oldrecord=copy.deepcopy(f.record)
+        oldrecord.update(request="3"*32,issued=NOW-2000,expires=NOW-1900)
+        f.docs.text+=c.PREFIX+json.dumps(oldrecord)+"\n"
+        old=c.journal_module.Journal("synthetic_doc",c.RECON_RUN,c.CANDIDATE,f.docs.request,mode="STAGE")
+        row=j.sample()
+        for v in row.values():v.update(backup=None,release=None,phase="baseline")
+        old(row)
+        row["central"]["phase"]="backup_attempt"
+        old(row)
+        f.permit()
+        recon={"candidate":c.CANDIDATE,"previous_run":c.RECON_RUN,"previous_digest":old.previous,
+               "previous_request":oldrecord["request"],"new_request":KEY,"metadata_run":c.RECON_METADATA_RUN,
+               "result":"NO_NATIVE_VERSION_OR_EDITOR_MUTATION"}
+        f.docs.text+=c.RECON_PREFIX+json.dumps(recon)+"\n"
+        return f
+    def test_reconciled_backup_only_stop_allows_fresh_stage(self):
+        f=self.reconciled_fixture()
+        self.assertEqual(f.run()["status"],"STAGED_AWAITING_PUBLICATION_APPROVAL")
+        self.assertEqual(f.editor,f.initial)
+        self.assertEqual(len(f.mutations),16)
+        self.assertEqual(sum(m=="GET" and u.endswith("/versions") for m,u in f.calls),4)
+    def test_reconciled_stop_rejects_native_version_drift(self):
+        f=self.reconciled_fixture()
+        f.versions["central"][99]=copy.deepcopy(f.initial["central"])
+        with self.assertRaisesRegex(ValueError,"native_version_changed_since_reconciliation"):f.run()
+        self.assertEqual(f.mutations,[])
+        self.assertEqual(f.store.seq,0)
+    def test_reconciliation_requires_valid_exact_prior_chain(self):
+        f=self.reconciled_fixture()
+        f.docs.text=f.docs.text.replace(c.RECON_METADATA_RUN,"123456789")
+        with self.assertRaisesRegex(ValueError,"reconciliation_scope_mismatch"):f.run()
+        self.assertEqual(f.calls,[])
+        f=self.reconciled_fixture()
+        f.docs.text=f.docs.text.replace('"phase":"backup_attempt"','"phase":"editor_attempt"')
+        with self.assertRaises(ValueError):f.run()
         self.assertEqual(f.calls,[])
     def test_failed_checkpoint_or_uncertain_version_stops(self):
         f=Fixture();f.permit();f.docs.fail=True
