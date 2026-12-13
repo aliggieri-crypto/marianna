@@ -1,0 +1,344 @@
+{
+  "schemaVersion": 1,
+  "status": "BLOCKED_NOT_AUTHORIZED",
+  "candidateSourceCommit": "938e91be5ba247afed7b5a220aacf477f3f2497c",
+  "inventoryRun": 49114940430,
+  "lastVerifiedCandidateRun": 49119288725,
+  "projects": {
+    "admin": {
+      "version": 3,
+      "publishedCount": 11,
+      "publishedDigest": "df911442905a07b0915ae0dc0650f13d83130b3336f1d38dc6e52f230a87e421",
+      "operations": [
+        {
+          "name": "Admin",
+          "type": "HTML",
+          "baselineSha256": "2f09a327f6c5baf157ed9618acb7183c2a26b2b12077a78753e31302963b0f2b",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/admin/Admin.html",
+          "candidateGitBlob": "c0cfad533fd69897779e925597453c6439ceccb7"
+        },
+        {
+          "name": "Codice",
+          "type": "SERVER_JS",
+          "baselineSha256": "3b6c289df1d35c4005b3163718f004a6444242bb7547f256c98da4dc04b1e991",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/admin/AdminTest.gs",
+          "candidateGitBlob": "79ea68679658f8c85ad99dfef26045c976d76ae5"
+        },
+        {
+          "name": "EconomiaTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "1350367851b7a8f45297fa3725293e8cf012145334474a3f14c99b5e28fe27b7",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/admin/EconomiaTest.gs",
+          "candidateGitBlob": "9dc6ed204ba3799d3855844fea444d62d3796744"
+        },
+        {
+          "name": "LiquiditaTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "57208f147c7a9a9b17ff3576e7feb6d7c3795bf7c1c858d8d1b25317225c5fb5",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/admin/LiquiditaTest.gs",
+          "candidateGitBlob": "6976429379ec2deb92e9ec59018a55adfc41b547"
+        },
+        {
+          "name": "PagamentiTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "3c9410f2c5daf70170fbb0dcbd9fdb0543f2e91510e47477a4db8dc8f167720d",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/admin/PagamentiTest.gs",
+          "candidateGitBlob": "e65f08e68df8fe6bacd08dc4e57fa78ea08268dd"
+        },
+        {
+          "name": "PensioniTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "cab4315021bf92abefd16951a53f3a11704cccef88cd8dc7f668f8f633d1faf7",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/admin/PensioniTest.gs",
+          "candidateGitBlob": "d8cebd63eed40b286e3549fe3e0234b93afbf937"
+        },
+        {
+          "name": "PonteAdminClientTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "d5be029b4d9a66056a9ba86fe05d7384ab80f7a4f0a5084afb282e6478675db3",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/admin/PonteAdminClientTest.gs",
+          "candidateGitBlob": "1dd2b56d21fb85eeb57c407b341556675abe90da"
+        },
+        {
+          "name": "QuadroEconomicoTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "a41a496c8c3e2dc8ba7f62565a114d90b3a5b8792f9e014588d3f012774ad26b",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/admin/QuadroEconomicoTest.gs",
+          "candidateGitBlob": "887edbec38609237e69a0318bf6e3bde125d97d5"
+        },
+        {
+          "name": "RiconciliazioneTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "3421328b8efcfaac3b134be3aa5bc7bfdf9e2cd9fd86f04d6879d562e23f096f",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/admin/RiconciliazioneTest.gs",
+          "candidateGitBlob": "fba636cd6f8c233eb88d028df3c17a3553192920"
+        },
+        {
+          "name": null,
+          "type": "SERVER_JS",
+          "baselineSha256": "a67233e02a884b95a2cdf42764247adff7fe6ae4c7cd7b742f9353dfe7b383b5",
+          "action": "preserve_exact",
+          "blocker": "actual module name and dependency review required"
+        },
+        {
+          "name": "appsscript",
+          "type": "JSON",
+          "baselineSha256": "c33d792a04f353a57c3d44848463e0c778ab8a202dfbb3da3c627d62bf3a976b",
+          "action": "preserve_exact"
+        },
+        {
+          "name": "AnteprimaAssistentiTest",
+          "type": "HTML",
+          "action": "add_if_absent",
+          "candidatePath": "promotion-candidate/admin/AnteprimaAssistentiTest.html",
+          "candidateGitBlob": "f04d0fcbcf6e56a346804549fa805fcb06273c14"
+        },
+        {
+          "name": "AnteprimaMariannaTest",
+          "type": "HTML",
+          "action": "add_if_absent",
+          "candidatePath": "promotion-candidate/admin/AnteprimaMariannaTest.html",
+          "candidateGitBlob": "aea00271be67ead733d3bc8a316cc01929ba54d0"
+        },
+        {
+          "name": "AnteprimaPortaliTest",
+          "type": "SERVER_JS",
+          "action": "add_if_absent",
+          "candidatePath": "promotion-candidate/admin/AnteprimaPortaliTest.gs",
+          "candidateGitBlob": "ca56cb8f07ae8cb91029bc25cf914ebd12826070"
+        }
+      ],
+      "proposedCount": 14
+    },
+    "personal": {
+      "version": 1,
+      "publishedCount": 3,
+      "publishedDigest": "1447903f7950025e8d4a31648cdf187155b6319516a8c8a955e8f271b31b3fc0",
+      "operations": [
+        {
+          "name": "Codice",
+          "type": "SERVER_JS",
+          "baselineSha256": "0ebeaf7b2ae6ba9434ea86d4214b08050572584097cc1cd16c43e5c4edec3d8b",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/personal/PonteIdentitaMariannaTest.gs",
+          "candidateGitBlob": "ed0fc6536fee32fcdc53a8f009c7d7e098fc7121"
+        },
+        {
+          "name": "PonteMarianna",
+          "type": "HTML",
+          "baselineSha256": "567ea72ebad3a66669538fa3169aa54df52a86e7733b2e312637580ed4e7626c",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/personal/PonteMarianna.html",
+          "candidateGitBlob": "28bec3b6629a9bb2c5ec296bda5bb77b9379dfb7"
+        },
+        {
+          "name": "appsscript",
+          "type": "JSON",
+          "baselineSha256": "c33d792a04f353a57c3d44848463e0c778ab8a202dfbb3da3c627d62bf3a976b",
+          "action": "preserve_exact"
+        }
+      ],
+      "proposedCount": 3
+    },
+    "central": {
+      "version": 5,
+      "publishedCount": 13,
+      "publishedDigest": "84ae665d0e5717c215a0ef573fd98015f9d3dee62a9a201a76eba20ef11d7ce4",
+      "operations": [
+        {
+          "name": "ArchivioAdminMultiTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "3710303cc7dbea9bfbf541c1102ab7b9ce3d8422e447a6aa03b19e61ac71f7aa",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/ArchivioAdminMultiTest.gs",
+          "candidateGitBlob": "514b9f198a5ad7e88e2fca975d51cdec04dab40d"
+        },
+        {
+          "name": "ArchivioCorrezioniTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "69a1b3baa34bd57d37f0f35c641d02ce195d448e5eb138417af5fac5c6c99273",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/ArchivioCorrezioniTest.gs",
+          "candidateGitBlob": "602fa496f5ed4cdaa725c877f854cac4b0e2f7ff"
+        },
+        {
+          "name": "BudgetMensilePonteTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "715e7e7eef60aba2dc08d1fab46b4eca96a1153663fdda36dbb3640c723824d7",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/BudgetMensilePonteTest.gs",
+          "candidateGitBlob": "68110a408d85fbd2ea5f8199322c0c668d6a86ea"
+        },
+        {
+          "name": "Codice",
+          "type": "SERVER_JS",
+          "baselineSha256": "81239bccbbafc846c599e08951870e8c8f9132cebe2153be1e5baebad3ba62e6",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/PonteArchivioPrivatoTest.gs",
+          "candidateGitBlob": "f3712de77c7aab42b6a89fe4b22ab602b434bd3f"
+        },
+        {
+          "name": "CorrezioniEconomicheTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "24e0b8e75fa0de2256eccd5ea9ef9b6d26d4eda7f00cba83066f001ce89b5d0f",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/CorrezioniEconomicheTest.gs",
+          "candidateGitBlob": "b4649bdbcb3dfa47a4d28ec6ea8ebd8d1b313645"
+        },
+        {
+          "name": "NotificheComuniTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "463db702ab9330ec6de108771da9a164793a6aaadd61460223b9634efa5b02b4",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/NotificheComuniTest.gs",
+          "candidateGitBlob": "8b4be212bdc31a066fb8e5b36fd5fc5b6dc32e1b"
+        },
+        {
+          "name": "NotifichePonteTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "da3935f011c0921902b8ecf42ab0d43280339c070786cffa0781376b97d4f5b6",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/NotifichePonteTest.gs",
+          "candidateGitBlob": "17665a345d7e96852b34fa234236df8979df59fc"
+        },
+        {
+          "name": "PagamentiCentraliPonteTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "81270e85c79c709048797d64da582bc75256d0a82cec07298bf0a414ae941df7",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/PagamentiCentraliPonteTest.gs",
+          "candidateGitBlob": "595a96d3770debecbf25c87bfdf9e3915268ce30"
+        },
+        {
+          "name": "PressionePonteTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "d001b7b5bca5973e7be0ae406307ef3b2d530623f5769a3873590752419c75cb",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/PressionePonteTest.gs",
+          "candidateGitBlob": "c06068403844fa209b56c97162fcc5701c25814c"
+        },
+        {
+          "name": "RegistrazionePrestazioniPonteTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "3d185ba33128d126e18cf0f11111889606ebf544279909ca5897d1f6fd3050bf",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/RegistrazionePrestazioniPonteTest.gs",
+          "candidateGitBlob": "86d883f6a5fc5b75c05d3e24faec19f085178ea5"
+        },
+        {
+          "name": "ReportPrestazioniPonteTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "9663b34ee48f735304a949f1e40ac1ad833815be5bd5746b26fa053e94ceac7d",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/ReportPrestazioniPonteTest.gs",
+          "candidateGitBlob": "3f6e4f07147424dbd17e7de130bbe3c45760bf3d"
+        },
+        {
+          "name": "SpesePonteTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "e3ba6e0ce60b7b4d2bb2ff4240744457c04aaff9ce6484f1dbb6f4e9c85c96c4",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/central/SpesePonteTest.gs",
+          "candidateGitBlob": "2dc0f3837ff7491d99fd91349bbee9bde491b8d3"
+        },
+        {
+          "name": "appsscript",
+          "type": "JSON",
+          "baselineSha256": "4b0d14d3451ecd8180e10cbb24580b78f2c8b384b65cf42b9da5aec22be4fef7",
+          "action": "preserve_exact"
+        },
+        {
+          "name": "ArchivioCorrezioniPrestazioniTest",
+          "type": "SERVER_JS",
+          "action": "add_if_absent",
+          "candidatePath": "promotion-candidate/central/ArchivioCorrezioniPrestazioniTest.gs",
+          "candidateGitBlob": "3e3b58fc0db24daf9415bacb1bef71771b4bc36e"
+        },
+        {
+          "name": "CorrezioniPrestazioniTest",
+          "type": "SERVER_JS",
+          "action": "add_if_absent",
+          "candidatePath": "promotion-candidate/central/CorrezioniPrestazioniTest.gs",
+          "candidateGitBlob": "95f92b60e8c71bf4e75f2f45be6fc7d826e2d04d"
+        },
+        {
+          "name": "FlussoCorrezioniPrestazioniTest",
+          "type": "SERVER_JS",
+          "action": "add_if_absent",
+          "candidatePath": "promotion-candidate/central/FlussoCorrezioniPrestazioniTest.gs",
+          "candidateGitBlob": "cf484f469ffaa07700822506dbd54f77f555227d"
+        },
+        {
+          "name": "RettificheSaldateTest",
+          "type": "SERVER_JS",
+          "action": "add_if_absent",
+          "candidatePath": "promotion-candidate/central/RettificheSaldateTest.gs",
+          "candidateGitBlob": "423e6c2d41a4ece6cca83303a704bf0be36a42de"
+        }
+      ],
+      "proposedCount": 17
+    },
+    "staff": {
+      "version": 3,
+      "publishedCount": 5,
+      "publishedDigest": "13b8b00b940f650fcc8855ea9636a3efbc97d1e4cbe616848b3ffd4d180435c5",
+      "operations": [
+        {
+          "name": "AreaPersonale",
+          "type": "HTML",
+          "baselineSha256": "85be756b159061fe51ae6fa0bba6d0e8252667fb5f047008612f3106169a3ba3",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/staff/AreaPersonale.html",
+          "candidateGitBlob": "8527be86412717303d99b35b2d26516f2b8b057d"
+        },
+        {
+          "name": "Codice",
+          "type": "SERVER_JS",
+          "baselineSha256": "2d47f380ab81d6bfca46a5c986b3704598be25f4b910b2fa9bdf9922abed8fdc",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/staff/Prestazioni.gs",
+          "candidateGitBlob": "2ceb4fa83ed01979ccc8a7bd2f813a8615edce90"
+        },
+        {
+          "name": "NotificheComuniTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "463db702ab9330ec6de108771da9a164793a6aaadd61460223b9634efa5b02b4",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/staff/NotificheComuniTest.gs",
+          "candidateGitBlob": "f6a3ba1749451e94cd4e1eaa57549cff336a88c6"
+        },
+        {
+          "name": "ReportPrestazioniPonteTest",
+          "type": "SERVER_JS",
+          "baselineSha256": "9663b34ee48f735304a949f1e40ac1ad833815be5bd5746b26fa053e94ceac7d",
+          "action": "compare_and_replace_if_changed",
+          "candidatePath": "promotion-candidate/staff/ReportPrestazioniPonteTest.gs",
+          "candidateGitBlob": "a6bff98dbbc94d10d179f57d697d9a09b0c92a95"
+        },
+        {
+          "name": "appsscript",
+          "type": "JSON",
+          "baselineSha256": "01ec70b203c079233e1578db751a500ee047ee4a1eb6204b60e408d856872aeb",
+          "action": "preserve_exact"
+        }
+      ],
+      "proposedCount": 5
+    }
+  },
+  "blockers": [
+    "Unidentified preserved admin module; review global dependencies",
+    "Manifest and authorization scope compatibility",
+    "Coordinated configuration and schema preflight",
+    "Functional browser verification and release backup",
+    "Explicit production release authorization"
+  ]
+}
