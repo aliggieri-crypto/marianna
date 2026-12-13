@@ -1,0 +1,135 @@
+"""Integrated staging-only command. No deployment writes, schema changes or activation.
+
+The release journal must contain a short-lived, explicitly verified clearance
+entered by the authorized operator after real checks. Missing evidence is a
+hard stop. This is an operator attestation, not automatic inspection of Apps
+Script properties or triggers (which the REST API does not expose).
+No automatic retry or restart of a previously attempted staging run.
+"""
+import copy
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import time
+
+def load(name,filename):
+    spec=importlib.util.spec_from_file_location(name,Path(__file__).with_name(filename))
+    module=importlib.util.module_from_spec(spec)
+    sys.modules[name]=module
+    spec.loader.exec_module(module)
+    return module
+
+adapter_module=load("stage_google_adapter","promotion-google-adapter.py")
+journal_module=load("stage_journal","promotion-release-journal.py")
+transport_module=load("stage_transport","promotion-stage-transport.py")
+engine=adapter_module.engine
+inventory=adapter_module.inventory
+require=engine.require
+CANDIDATE="34fbb99c2ac6844ba1bbf257ec9eb835938e417c"
+PREFIX="MARIANNA_STAGE_CLEARANCE_V1 "
+EVIDENCE=("config","schema","backup","maintenance","automation","new_writes_disabled")
+PHASES={"version":{"backup_attempt","version_attempt"},
+        "editor":{"editor_attempt","stage_restore_attempt"}}
+REQUIRED={"candidate","operation","run","issued","expires","approval","backup_ref","evidence"}
+
+class Clearance:
+    def __init__(self,store,*,clock=time.time):
+        self.store=store
+        self.clock=clock
+        self.record=None
+        self.gates=None
+
+    def read(self):
+        _,_,text=self.store.observe()
+        lines=[line[len(PREFIX):] for line in text.splitlines() if line.startswith(PREFIX)]
+        require(len(lines)==1,"missing_or_ambiguous_clearance")
+        record=json.loads(lines[0])
+        require(type(record) is dict and set(record)==REQUIRED,"invalid_clearance")
+        require(record["candidate"]==CANDIDATE and record["operation"]=="STAGE_ONLY" and
+                record["run"]==self.store.run_key,"clearance_scope_mismatch")
+        require(all(type(record[k]) is int for k in ("issued","expires")),"invalid_clearance_time")
+        now=int(self.clock())
+        require(record["issued"]<=now<record["expires"] and
+                0<record["expires"]-record["issued"]<=1800,"clearance_expired")
+        for key in ("approval","backup_ref"):
+            require(type(record[key]) is str and re.fullmatch(r"[A-Za-z0-9_-]{8,128}",record[key]),"missing_reference")
+        evidence=record["evidence"]
+        require(type(evidence) is dict and set(evidence)==set(EVIDENCE),"missing_evidence")
+        for item in evidence.values():
+            require(type(item) is dict and set(item)=={"verified","reference"} and item["verified"] is True and
+                    type(item["reference"]) is str and re.fullmatch(r"[A-Za-z0-9_-]{8,128}",item["reference"]),
+                    "evidence_not_verified")
+        # No new staging run after any recorded real staging attempt. A separate
+        # reviewed reconciliation procedure is required; probes never count.
+        for line in text.splitlines():
+            if line.startswith(journal_module.PREFIX):
+                entry=json.loads(line[len(journal_module.PREFIX):])
+                if entry.get("mode")=="STAGE":
+                    require(entry.get("run")==self.store.run_key,"previous_stage_requires_reconciliation")
+        require(self.store.chain(text)==(self.store.seq,self.store.previous),"checkpoint_changed")
+        return record
+
+    def begin(self):
+        require(self.store.mode=="STAGE" and self.store.seq==0,"invalid_stage_store")
+        self.record=self.read()
+        self.gates=engine.Gates(CANDIDATE,self.record["approval"],self.record["backup_ref"],
+            True,True,False,True,True,automation_quiescent=True)
+        return self.gates
+
+    def check(self,gates):
+        try:
+            return self.gates==gates and self.record is not None and self.read()==self.record
+        except Exception:
+            return False
+
+def run_stage(plan,sources,ids,tokens,store,*,request=transport_module.http,clock=time.time,sleep=time.sleep):
+    require(plan["candidateSourceCommit"]==CANDIDATE,"wrong_candidate")
+    clearance=Clearance(store,clock=clock)
+    gates=clearance.begin()
+    latest=None
+    def save(row):
+        nonlocal latest
+        require(clearance.check(gates),"clearance_not_current")
+        require(store(copy.deepcopy(row)) is True,"checkpoint_not_persisted")
+        latest=copy.deepcopy(row)
+        return True
+    def allow(role,action):
+        return bool(latest and latest[role]["phase"] in PHASES[action] and clearance.check(gates))
+    transport=transport_module.StageTransport(ids,*tokens,write_gate=allow,request=request)
+    adapter=adapter_module.GoogleAdapter("PROD",ids,transport,gate_check=clearance.check,
+        recovery_check=lambda _:False,publication_check=lambda *_:False,
+        journal_store=save,write_enabled=True,sleep=sleep)
+    result=engine.coordinated_stage(adapter,plan,sources,gates)
+    require(result["status"]=="STAGED_AWAITING_PUBLICATION_APPROVAL","stage_stopped_reconcile")
+    require(all(row["phase"]=="staged" for row in result["journal"].values()),"incomplete_stage")
+    return result
+
+def main():
+    require(os.environ.get("GITHUB_REF")=="refs/heads/prod","wrong_branch")
+    require(sys.argv[1:]==["--stage-only"],"invalid_command")
+    require(os.environ.get("GITHUB_RUN_ATTEMPT")=="1","rerun_forbidden")
+    plan=json.loads((engine.offline.ROOT/"promotion-release-plan.json").read_text())
+    sources,_=engine.offline.inspect_plan(plan)
+    require(plan["candidateSourceCommit"]==CANDIDATE,"wrong_candidate")
+    store=journal_module.live_journal(CANDIDATE,mode="STAGE")
+    # Reject missing clearance before requesting any Apps Script credentials.
+    Clearance(store).begin()
+    ids={r:os.environ["ID_"+r.upper()].strip() for r in engine.ROLES}
+    tokens=(inventory.oauth("READ_TOKEN",inventory.SCOPES["PROD"]),
+            inventory.oauth("WRITE_TOKEN","https://www.googleapis.com/auth/script.projects"),
+            inventory.oauth("DEPLOY_TOKEN",inventory.DEPLOY_SCOPE))
+    result=run_stage(plan,sources,ids,tokens,store)
+    for role in engine.ROLES:
+        row=result["journal"][role]
+        print(role,"backup",row["backup"],"candidate",row["release"],"editor restored",flush=True)
+    print("Staging complete; publication unchanged. Live OAuth checks remain required.",flush=True)
+
+if __name__=="__main__":
+    try:main()
+    except Exception as exc:
+        reason=str(exc) if isinstance(exc,ValueError) and re.fullmatch(r"[a-z_]+",str(exc)) else ""
+        print("Stage stopped:",type(exc).__name__,reason,flush=True)
+        sys.exit(1)
