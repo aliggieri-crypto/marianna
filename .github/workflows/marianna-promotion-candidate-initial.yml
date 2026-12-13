@@ -13,5 +13,5 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           persist-credentials: false
-      - run: node --test tests/promotion-candidate-initial.test.cjs tests/promotion-candidate-server.test.cjs tests/promotion-candidate-completion.test.cjs
+      - run: node --test tests/promotion-candidate-initial.test.cjs tests/promotion-candidate-server.test.cjs tests/promotion-candidate-completion.test.cjs tests/promotion-candidate-integration.test.cjs
       - run: node --test tests/*.test.cjs
