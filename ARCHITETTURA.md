@@ -32,3 +32,5 @@ Playwright su Chrome con profili dedicati e separati sul dispositivo del proprie
 
 ## Vincolo di collaudo remoto
 Il runner locale descritto sopra è sospeso come percorso ordinario: nessuna configurazione Mac. Priorità a GitHub Actions hosted per test, screenshot sintetici, integrità dei deployment e diagnostica accessi; Google Sheets con connettore in sola lettura. Il workflow smoke aggiornato inventaria modalità web e numero di deployment API executable senza invocare funzioni. L'eventuale accesso remoto autenticato richiede identità dedicate, autorizzazioni minime e ambiente isolato con soli dati sintetici. Nessun nuovo endpoint o meccanismo di autenticazione attivato. Consultare COLLAUDO-AUTENTICATO.md per i limiti e le decisioni.
+
+Il workflow marianna-staff-remote-test.yml separa i gate pubblici del portale collaboratrici dalle prove con token dedicati: queste ultime sono disattivate per default, richiedono consenso e configurazione sicura e non pubblicano screenshot o dati. L'attuale schema dei collegamenti ha un unico digest per identità; non rigenerare quelli esistenti per il collaudo. Nessun cambiamento ai portali.

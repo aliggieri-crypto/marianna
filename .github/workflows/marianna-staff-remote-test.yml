@@ -1,0 +1,50 @@
+name: Marianna DEV - remote staff browser access checks
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['tools/staff-remote-test.py', '.github/workflows/marianna-staff-remote-test.yml']
+  workflow_dispatch:
+    inputs:
+      authorized_test_links:
+        description: 'Dedicated synthetic TEST access approved and configured (not personal links)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  public-gates:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: python3 -m py_compile tools/staff-remote-test.py
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - run: python3 tools/staff-remote-test.py public
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: staff-public-gates
+          path: staff-gate-screenshots/
+          retention-days: 7
+  authenticated-read-only:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.event_name == 'workflow_dispatch' && inputs.authorized_test_links
+    needs: public-gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: marianna-dev
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: python3 -m py_compile tools/staff-remote-test.py
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - name: Run read-only staff tests without artifacts
+        env:
+          STAFF_A_TEST_TOKEN: ${{ secrets.MARIANNA_STAFF_A_DEDICATED_TEST_TOKEN }}
+          STAFF_B_TEST_TOKEN: ${{ secrets.MARIANNA_STAFF_B_DEDICATED_TEST_TOKEN }}
+        run: python3 tools/staff-remote-test.py authenticated
