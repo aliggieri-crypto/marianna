@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import sys
 import time
+import urllib.parse
 
 def load(name,filename):
     spec=importlib.util.spec_from_file_location(name,Path(__file__).with_name(filename))
@@ -48,6 +49,7 @@ class Clearance:
         self.clock=clock
         self.record=None
         self.gates=None
+        self.reconciliation=None
 
     def read(self):
         _,_,text=self.store.observe()
@@ -102,6 +104,10 @@ class Clearance:
         else:
             require(len(records)==1 and not reconciliations,"unexpected_reconciliation")
         require(self.store.chain(text)==(self.store.seq,self.store.previous),"checkpoint_changed")
+        if self.record is not None:
+            require(self.reconciliation==(reconciliations[0] if prior else None),"reconciliation_changed")
+        else:
+            self.reconciliation=copy.deepcopy(reconciliations[0]) if prior else None
         return record
 
     def begin(self):
@@ -134,6 +140,29 @@ def run_stage(plan,sources,ids,tokens,store,request_key,*,request=transport_modu
     adapter=adapter_module.GoogleAdapter("PROD",ids,transport,gate_check=clearance.check,
         recovery_check=lambda _:False,publication_check=lambda *_:False,
         journal_store=save,write_enabled=True,sleep=sleep)
+    if clearance.reconciliation is not None:
+        # Reconfirm native version metadata before any new checkpoint or write.
+        # Engine preflight independently compares full baseline and editor.
+        for role in engine.ROLES:
+            seen=set()
+            versions=[]
+            page=None
+            for _ in range(100):
+                suffix="/versions"+("?" + urllib.parse.urlencode({"pageToken":page}) if page else "")
+                data=transport("project","GET",adapter._base(role)+suffix,None)
+                require(type(data.get("versions",[])) is list,"invalid_version_list")
+                for version in data.get("versions",[]):
+                    require(version.get("scriptId")==ids[role] and type(version.get("versionNumber")) is int
+                            and version["versionNumber"]>0,"invalid_version_metadata")
+                    versions.append(version["versionNumber"])
+                page=data.get("nextPageToken")
+                if not page: break
+                require(page not in seen,"version_pagination_cycle")
+                seen.add(page)
+            else: raise ValueError("version_pagination_limit")
+            require(len(versions)==len(set(versions)) and max(versions,default=0)==plan["projects"][role]["version"],
+                    "native_version_changed_since_reconciliation")
+        print("Previous backup-only stop reconciled; native versions unchanged.",flush=True)
     result=engine.coordinated_stage(adapter,plan,sources,gates)
     if result["status"]=="STOP_RECONCILE":
         # Engine emits a strictly limited error category, never API content.
