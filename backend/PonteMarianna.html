@@ -297,6 +297,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <button type="button" id="tabNewIncome" data-simple-tab="newincome" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">＋</span><span class="simple-nav-label">Segna soldi ricevuti<small>Contanti, bonifici e ricariche</small></span></button>
  <button type="button" id="tabMoveMoney" data-simple-tab="movemoney" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">€</span><span class="simple-nav-label">Sposta o preleva soldi<small>Ricarica, prelievo o bonifico</small></span></button>
  <button type="button" id="tabBudget" data-simple-tab="budget" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">€</span><span class="simple-nav-label">La tua pensione<small>Quanto posso spendere</small></span></button>
+<button type="button" id="tabAudit" data-simple-tab="audit" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">≡</span><span class="simple-nav-label">Registro operazioni<small>Vedi modifiche e correzioni</small></span></button>
 <button type="button" id="tabPress" data-simple-tab="pressione" aria-pressed="false"><span class="simple-nav-icon" aria-hidden="true">♡</span><span class="simple-nav-label">La tua pressione<small>Scrivi i valori</small></span></button>
 </nav>
  <p class="sidebar-caption">Solo archivio di prova · ruolo Marianna</p>
@@ -474,7 +475,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <div class="press-actions"><button type="button" class="primary" id="pressRefresh">Aggiorna</button></div><p id="pressStatus" class="press-status" role="status" aria-live="polite"></p>
 <div id="pressSummary" hidden></div><div id="pressCharts"></div><div id="pressDaily" hidden></div><div id="pressHistory" class="press-history" hidden></div>
 </div><div class="press-card" id="pressPdfCard"><h3>Condividi la tua pressione</h3><label>Quali giorni vuoi inviare?<select id="pressPdfPeriod"><option value="day">Oggi</option><option value="7" selected>Ultimi 7 giorni</option><option value="30">Ultimi 30 giorni</option><option value="month">Questo mese</option></select></label><button type="button" id="pressPdf" class="simple-primary simple-full">Prepara il PDF</button><p id="pressPdfStatus" role="status" aria-live="polite" class="press-status"></p><div id="pressShare" hidden><p class="simple-success-note">Il tuo PDF è pronto!</p><p class="press-note">Invia il documento solo alle persone a cui vuoi mostrare i tuoi dati.</p><div class="press-actions"><button type="button" id="pressWhatsApp">Condividi su WhatsApp</button><label class="press-notes" id="pressMailContactLabel" hidden>Destinatario email<select id="pressMailContact"><option value="">Inserisci il destinatario manualmente</option></select></label><button type="button" id="pressEmail" disabled>Invia per email</button><button type="button" id="pressDownload">Scarica il PDF</button></div><p id="pressShareStatus" class="press-status" role="status" aria-live="polite"></p></div></div></section>
-<section id="auditPanel" class="card" hidden aria-labelledby="auditTitle"><div class="card"><h2 id="auditTitle">Registro operazioni</h2><p>Autore e momento delle operazioni registrate nell'archivio di prova. Le informazioni storiche mancanti non vengono inventate.</p><div class="monte-fields"><label>Dal<input id="auditFrom" type="date"></label><label>Al<input id="auditTo" type="date"></label></div><button type="button" class="primary" id="auditRefresh">Aggiorna registro</button><p id="auditStatus" role="status"></p><div id="auditResults"></div></div></section>
+<section id="auditPanel" class="card" hidden aria-labelledby="auditTitle"><div class="card"><h2 id="auditTitle">Registro operazioni</h2><p>Qui puoi leggere le modifiche, gli annullamenti e le altre operazioni. Non devi approvare di nuovo una prestazione corretta dagli amministratori.</p><div class="monte-fields"><label>Dal<input id="auditFrom" type="date"></label><label>Al<input id="auditTo" type="date"></label></div><button type="button" class="primary" id="auditRefresh">Aggiorna registro</button><p id="auditStatus" role="status"></p><div id="auditResults"></div></div></section>
 </main>
 <section id="shiftConflictPage" class="shift-conflict-page" role="dialog" aria-modal="true" aria-labelledby="shiftConflictTitle" aria-describedby="shiftConflictMessage" hidden>
  <div class="shift-conflict-content">
@@ -816,7 +817,7 @@ $('#moveForm').addEventListener('submit',async e=>{
 
 function changeTab(next,options){
  if(simplePayBusy||simpleReviewBusy||manualShiftSaving||pressBusy||externalIncomeBusy||moveBusy)return;
- const allowed=['home','review','newwork','newexpense','newincome','movemoney','budget','pressione']; if(next==='pagamenti'||next==='monte')next='review';
+ const allowed=['home','review','newwork','newexpense','newincome','movemoney','budget','pressione','audit']; if(next==='pagamenti'||next==='monte')next='review';
  if(!allowed.includes(next))return;
  tab=next;requestSequence++;simpleSeq++;paymentRequest=null;$('#simpleFeedback').hidden=true;
  $('#refresh').disabled=false;
@@ -841,7 +842,7 @@ function changeTab(next,options){
  else if(tab==='newexpense'){if(!expensesCanRegister||!expenseCategoriesAt)loadExpenseCategories();}
  else if(tab==='movemoney'){if(!moveOpened&&!moveRequest){resetMoveMoney();moveOpened=true;}$('#moveDate').max=monteToday();}
  else if(tab==='newincome'){const el=$('#externalIncomeDate');el.max=monteToday();if(!el.value)el.value=monteToday();}
- else if(tab==='audit')auditLoad();
+ else if(tab==='audit'){if(options?.auditDate){$('#auditFrom').value=options.auditDate.slice(0,7)+'-01';$('#auditTo').value=options.auditDate;}auditLoad();}
  else if(tab==='pressione'){if(!pressRequest&&!pressEditing&&!Array.from($('#pressForm').querySelectorAll('input[type=number]')).some(x=>x.value))pressResetForm();if(!pressCanReuse_())pressLoad();}
  else if(tab==='monte')monteLoad();
  else if(tab!=='report'&&(tab!=='budget'||!mariannaCanReuse_('budget')))refresh();
@@ -1770,7 +1771,7 @@ function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#audi
  const seq=++auditSeq;out.replaceChildren();status.textContent='Caricamento…';btn.disabled=true;
  portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida.';return;}
  const labels={CORREZIONE_PRESTAZIONE_TEST:'Correzione prestazione',REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo Poste'};
- r.entries.forEach(e=>{const card=document.createElement('article');card.className='audit-entry';const title=document.createElement('strong');title.textContent=labels[e.operation]||String(e.operation||'').replace(/_TEST$/,'').replace(/_/g,' ').toLowerCase();card.append(title);auditActorUi_(card,'Autore',{name:e.name,at:e.at});const detail=document.createElement('p');detail.textContent=e.detail||'';card.append(detail);const id=document.createElement('small');id.textContent=e.id?'Riferimento: '+e.id:'';card.append(id);out.append(card);});
+ r.entries.forEach(e=>{const card=document.createElement('article');card.className='audit-entry';const title=document.createElement('strong');title.textContent=labels[e.operation]||String(e.operation||'').replace(/_TEST$/,'').replace(/_/g,' ').toLowerCase();card.append(title);auditActorUi_(card,'Autore',{name:e.name,at:e.at});const detail=document.createElement('p');detail.textContent=e.detail||'';card.append(detail);out.append(card);});
  status.textContent=r.total===0?'Nessuna operazione nel periodo.':'Mostrate '+r.entries.length+' di '+r.total+' operazioni. '+(r.total>r.entries.length?'Riduci il periodo per vedere le altre.':'');
  }).withFailureHandler(()=>{if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditMariannaTest(from.value,to.value);
 }
@@ -1972,7 +1973,7 @@ changeTab('home',{focus:false});
   r.entries.forEach(e=>{
    const wrap=document.createElement('div'),b=document.createElement('button'),title=document.createElement('strong'),detail=document.createElement('span'),time=document.createElement('small');
    wrap.className='notif-entry'+(e.read?'':' unread');b.type='button';title.textContent=(e.read?'':'• ')+e.title;detail.textContent=e.detail;const d=new Date(e.at);time.textContent=Number.isNaN(d.getTime())?'':d.toLocaleString('it-IT',{timeZone:'Europe/Rome',dateStyle:'medium',timeStyle:'short'});
-   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;if(e.read){dialog.close();if(e.correction)mariannaInvalidateReads_();changeTab(e.section);return;}request('mark',e.id,false,()=>{dialog.close();if(e.correction)mariannaInvalidateReads_();changeTab(e.section);});});
+   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;const open=()=>{dialog.close();if(e.correction)mariannaInvalidateReads_();const options=e.correction&&e.section==='audit'&&!Number.isNaN(d.getTime())?{auditDate:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(d)}:undefined;changeTab(e.section,options);};if(e.read){open();return;}request('mark',e.id,false,open);});
   });
   
  }
