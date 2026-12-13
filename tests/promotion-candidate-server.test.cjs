@@ -51,12 +51,37 @@ test('staff identity retains production archive guard, digest isolation, revocat
  p.STAFF_LINK_SARA=p.STAFF_LINK_SONIA;assert.throws(()=>c.identitaLinkPersonale_(b));
  p.ENVIRONMENT='DEV';assert.throws(()=>c.identitaLinkPersonale_(b),/Ambiente/);
 });
-test('combined candidate modules parse and have unique top-level declarations per project',()=>{
- for(const project of ['central','staff']){
+// Use the JavaScript engine's actual global scope, not indentation or a regex
+// that mistakes declarations inside a private dispatcher for global exports.
+// No Apps Script services or credentials are provided; only definitions load.
+function assertUniqueGlobalFunctions(modules){
+ const sandbox=vm.createContext({});
+ const owners=new Map();
+ for(const {name,source} of modules){
+  const before=new Map(Object.getOwnPropertyNames(sandbox).filter(k=>typeof sandbox[k]==='function').map(k=>[k,sandbox[k]]));
+  new vm.Script(source,{filename:name}).runInContext(sandbox,{timeout:1000});
+  for(const k of Object.getOwnPropertyNames(sandbox)){
+   if(typeof sandbox[k]!=='function'||before.get(k)===sandbox[k])continue;
+   if(owners.has(k))throw Error('Global function collision: '+k+' in '+owners.get(k)+' and '+name);
+   owners.set(k,name);
+  }
+ }
+ return owners;
+}
+test('scope checker accepts private nested helpers and rejects actual global collisions',()=>{
+ const first={name:'dispatcher.gs',source:'function dispatch(){\nfunction calc(){return 1;}\nreturn calc();\n}'};
+ const second={name:'bridge.gs',source:'function calc(){return 2;}'};
+ const owners=assertUniqueGlobalFunctions([first,second]);
+ assert.equal(owners.size,2);assert.equal(owners.get('calc'),'bridge.gs');
+ assert.throws(()=>assertUniqueGlobalFunctions([second,{name:'duplicate.gs',source:'function calc(){return 3;}'}]),/Global function collision: calc/);
+});
+
+test('combined candidate modules parse and have unique global functions across files per project',()=>{
+ for(const project of ['admin','personal','central','staff']){
   const files=fs.readdirSync(path.join(root,project)).filter(f=>f.endsWith('.gs')).sort();
   const combined=files.map(f=>read(project+'/'+f)).join('\n;\n');
   new vm.Script(combined);
-  const names=[...combined.matchAll(/^function\s+(\w+)\(/gm)].map(m=>m[1]);assert.equal(new Set(names).size,names.length,project+' duplicate declaration');
+  assertUniqueGlobalFunctions(files.map(f=>({name:project+'/'+f,source:read(project+'/'+f)})));
   assert.ok(!/MARIANNA\.testSpreadsheetId|STAFF_URL_TEST|staff-central-v1|SHIFT_CORRECTIONS_DEV_ARCHIVE_ID/.test(combined));
  }
 });
