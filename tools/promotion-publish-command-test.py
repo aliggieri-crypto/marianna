@@ -44,6 +44,7 @@ class Fixture:
         f.target=target
         f.calls.clear();f.mutations.clear()
         self.fail=False
+        self.key=KEY
     def permit(self):
         self.f.docs.text+=p.PREFIX+json.dumps(self.record)+"\n"
     def request(self,method,url,token,body):
@@ -60,7 +61,7 @@ class Fixture:
     def run(self):
         f=self.f
         with patch.object(p.s.inventory,"SPECS",f.specs),patch.object(p.engine,"TARGETS",f.pins),patch.object(p.s.inventory,"STAFF_PROD_PARENT",p.engine.offline.sha(f.parent)):
-            return p.run_publication(f.plan,f.sources,f.ids,("read","write","deploy"),self.store,KEY,
+            return p.run_publication(f.plan,f.sources,f.ids,("read","write","deploy"),self.store,self.key,
                                      request=self.request,clock=lambda:NOW,sleep=lambda _:None)
 
 class Tests(unittest.TestCase):
@@ -123,6 +124,53 @@ class Tests(unittest.TestCase):
         prior(x.staged)
         with self.assertRaisesRegex(ValueError,"previous_publication_requires_reconciliation"):x.run()
         self.assertEqual(x.f.calls,[])
+    def prepare_partial_resume(self):
+        x=Fixture()
+        old=copy.deepcopy(x.record)
+        old.update(request="8"*32,issued=NOW-2000,expires=NOW-1900)
+        x.f.docs.text+=p.PREFIX+json.dumps(old)+"\n"
+        x.permit()
+        recon={"candidate":p.CANDIDATE,"previous_run":p.PRIOR_RUN,
+               "metadata_run":p.RECON_RUN,"previous_request":old["request"],
+               "new_request":KEY,"result":"ZERO_CHECKPOINTS_ACTIVE_VERSIONS_UNCHANGED"}
+        x.f.docs.text+=p.RECON_PREFIX+json.dumps(recon)+"\n"
+        x.store.run_key=p.PARTIAL_RUN
+        x.fail=True
+        with self.assertRaisesRegex(ValueError,"publication_stopped_reconcile"):x.run()
+        self.assertEqual(x.store.seq,2)
+        digest=x.store.previous
+        x.fail=False
+        x.key="7"*32
+        x.record=copy.deepcopy(x.record)
+        x.record.update(request=x.key,issued=NOW,expires=NOW+900)
+        x.permit()
+        resume={"candidate":p.CANDIDATE,"previous_run":p.PARTIAL_RUN,
+                "metadata_run":p.PARTIAL_RECON_RUN,"previous_request":KEY,"new_request":x.key,
+                "previous_digest":digest,"result":"CENTRAL_7_OTHERS_ORIGINAL_TWO_CHECKPOINTS"}
+        x.f.docs.text+=p.RESUME_PREFIX+json.dumps(resume)+"\n"
+        x.store=p.s.journal_module.Journal("synthetic_doc","1000-1",p.CANDIDATE,x.f.docs.request,mode="PUBLISH")
+        x.f.calls.clear();x.f.mutations.clear()
+        return x
+    def test_partial_resume_never_rewrites_central(self):
+        x=self.prepare_partial_resume()
+        result=x.run()
+        self.assertEqual(result["status"],"PUBLISHED_AWAITING_LIVE_CHECKS")
+        self.assertEqual(x.active,{r:v[1] for r,v in p.STAGED_VERSIONS.items()})
+        self.assertEqual(x.f.mutations,[(r,a) for r in p.engine.ROLES if r!="central" for a in ("editor","pointer")])
+        self.assertEqual(x.store.seq,9)
+    def test_partial_resume_rejects_live_pointer_drift(self):
+        x=self.prepare_partial_resume()
+        x.active["central"]=x.f.plan["projects"]["central"]["version"]
+        with self.assertRaisesRegex(ValueError,"published_version_changed"):x.run()
+        self.assertEqual(x.f.mutations,[])
+    def test_partial_resume_rejects_prior_chain_drift(self):
+        x=self.prepare_partial_resume()
+        line=next(l for l in x.f.docs.text.splitlines() if l.startswith(p.RESUME_PREFIX))
+        rec=json.loads(line[len(p.RESUME_PREFIX):])
+        rec["previous_digest"]="0"*64
+        x.f.docs.text=x.f.docs.text.replace(line,p.RESUME_PREFIX+json.dumps(rec))
+        with self.assertRaisesRegex(ValueError,"partial_publication_chain_mismatch"):x.run()
+        self.assertEqual(x.f.mutations,[])
     def test_transport_refuses_other_target_version_and_new_versions(self):
         x=Fixture();f=x.f
         targets={r:{"deployment":f.pins[r],"version":v[1]} for r,v in p.STAGED_VERSIONS.items()}
