@@ -1003,6 +1003,7 @@ function setBusy(next){busy=next;['reload','filter','shiftFindPerson','shiftFind
 function shiftCardStatus_(p,message,error=false){shiftCardFeedback_={id:p.id,message,error};setStatus(message,error);render();}
 function load(){
  if(scrittureVisteEconomicheAdmin_)return;
+ shiftCardFeedback_=null;
  const read=adminReadStart_('prestazioni',adminReadKey_([]));
  setBusy(true);setStatus('Caricamento delle prestazioni…');
  portalLoadingRunner_().withSuccessHandler(function(result){
@@ -1025,7 +1026,7 @@ async function changeState(p,next){
  shiftCardStatus_(p,'Salvataggio in corso…');
  scritturaEconomicaAdmin_(function(){shiftCardFeedback_=null;load();},function(err){setBusy(false);shiftCardStatus_(p,'Operazione non riuscita: '+(err.message||err),true)},service=>service.aggiornaStatoTest(p.id,next));
 }
-$('#reload').addEventListener('click',()=>{shiftCardFeedback_=null;load();});
+$('#reload').addEventListener('click',load);
 ['filter','shiftFindPerson','shiftFindFrom','shiftFindTo','shiftFindNotes','shiftFindSort'].forEach(id=>$('#'+id).addEventListener(id==='shiftFindNotes'?'input':'change',()=>{shiftFindPage_=0;render();}));
 $('#shiftFindClear').addEventListener('click',()=>{for(const id of ['shiftFindFrom','shiftFindTo','shiftFindNotes'])$('#'+id).value='';$('#filter').value='all';$('#shiftFindPerson').value='all';$('#shiftFindSort').value='desc';shiftFindPage_=0;render();});
 $('#shiftFindJump').addEventListener('click',shiftFindJump_);
