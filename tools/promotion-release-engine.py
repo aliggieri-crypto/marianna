@@ -181,14 +181,15 @@ def coordinated_publish(adapter,plan,sources,gates,journal):
     candidate={}
     for role in ROLES:
         row=journal[role]
-        require(row["phase"]=="staged","stage_incomplete")
+        require(row["phase"] in ("staged","published_verified"),"stage_incomplete")
+        already=row["phase"]=="published_verified"
         s=adapter.observe(role)
         p=plan["projects"][role]
         require(s.project_fingerprint==row["project"] and
                 s.deployment_fingerprint==row["deployment"]==TARGETS[role] and
                 offline.sha(json.dumps(s.deployment_metadata,sort_keys=True,separators=(",",":")))==row["metadata"],
                 "staged_target_changed")
-        require(s.version==p["version"],"published_version_changed")
+        require(s.version==(row["release"] if already else p["version"]),"published_version_changed")
         original=adapter.read_version(role,p["version"])
         proposed=offline.prepare_project(role,p,original,original,p["version"],sources)
         backup=row["backup"]
@@ -196,7 +197,8 @@ def coordinated_publish(adapter,plan,sources,gates,journal):
         require(type(backup) is int and type(release) is int and p["version"]<backup<release,"invalid_staged_versions")
         require(adapter.read_version(role,backup)==original,"backup_unverified")
         require(adapter.read_version(role,release)==proposed,"staged_version_drift")
-        require(s.published==original and s.editor==original,"staged_sources_changed")
+        expected_source=proposed if already else original
+        require(s.published==expected_source and s.editor==expected_source,"staged_sources_changed")
         initial[role]=s
         candidate[role]=proposed
     require(adapter.verify_publication(gates,copy.deepcopy(journal)),"publication_not_independently_verified")
@@ -211,6 +213,10 @@ def coordinated_publish(adapter,plan,sources,gates,journal):
             require(adapter.verify_publication(gates,copy.deepcopy(journal)),"publication_not_independently_verified")
             old=initial[role]
             v=journal[role]["release"]
+            if journal[role]["phase"]=="published_verified":
+                step="verify_reconciled_pointer"
+                verify_state(adapter,role,old,v,candidate[role],candidate[role])
+                continue
             step="verify_baseline"
             verify_state(adapter,role,old,old.version,old.published,old.editor)
             step="verify_candidate"
