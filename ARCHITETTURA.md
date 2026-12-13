@@ -1,0 +1,28 @@
+# Architettura e strumenti
+
+## Ambienti
+DEV: ramo dev-ottimizzazione, sorgenti e test. TEST: progetti Apps Script e archivio Google Sheets separati per collaudo. PROD: ambiente operativo distinto, non modificabile senza autorizzazione esplicita. Verificare sempre identità e versione prima di scrivere.
+
+## Mappa del codice (inventario dei sorgenti)
+| Area | Sorgenti principali |
+|---|---|
+| Amministratori | backend/Admin.html, AdminTest.gs, PonteAdminClientTest.gs |
+| Portale titolare | backend/PonteMarianna.html, PonteIdentitaMariannaTest.gs, MariannaPortalTest.gs, MariannaTurniTest.gs |
+| Collaboratrici | backend/AreaPersonale.html, Prestazioni.gs, NotificheAssistentiTest.gs |
+| Ponte e archivio | backend/PonteArchivioPrivatoTest.gs, ArchivioAdminMultiTest.gs, ArchivioCorrezioniPrestazioniTest.gs |
+| Prestazioni e rettifiche | backend/CorrezioniPrestazioniTest.gs, FlussoCorrezioniPrestazioniTest.gs, RettificheSaldateTest.gs, PagamentiCentraliPonteTest.gs, ReportPrestazioniPonteTest.gs |
+| Economia | backend/EconomiaTest.gs, BudgetMensilePonteTest.gs, QuadroEconomicoTest.gs, LiquiditaTest.gs, RiconciliazioneTest.gs |
+| Notifiche | backend/NotificheComuniTest.gs, NotifichePonteTest.gs |
+| Test | tests/*.test.cjs; .github/workflows/ |
+
+La tabella è una mappa dei file presenti, non un inventario certificato dei moduli inclusi in ogni deployment. Consultare i workflow e le guide backend/ISTRUZIONI-*.md e backend/PROGETTO-*.md per i dettagli e verificare la configurazione effettiva.
+
+## Strumenti di lavoro in chat
+- GitHub: leggere branch, sorgenti, log, commit, workflow; verificare diff e risultati.
+- GitHub Actions: eseguire test automatici Node e workflow Playwright/Chromium, usando soltanto dati sintetici per screenshot e artifact. Il workflow marianna-admin-browser-test.yml isola il backend simulato; non equivale a login reale.
+- Google Drive/Sheets: cercare nell'account personale l'archivio TEST e il backup relativo; verificare il titolo, l'ambiente e la struttura prima di leggere. Non inserire URL o ID dei fogli privati nel repository pubblico. L'archivio contiene tra gli altri Prestazioni, Pagamenti, Audit, Registro correzioni prestazioni, Monte ore assistenti e registri economici.
+- Apps Script: procedure di rilascio attraverso workflow dedicati e segreti dell'ambiente GitHub, mai estrarre o pubblicare credenziali.
+- I test autenticati live richiedono un canale autorizzato effettivamente disponibile; non aggirare l'autenticazione. Dichiarare le verifiche mancanti.
+
+## Documentazione
+AGENTS.md è la procedura vincolante; STATO-PROGETTO.md è la baseline corrente; CHANGELOG.md è la cronologia verificata. README.md contiene anche informazioni storiche di avvio e non è una fonte affidabile per le versioni attive.

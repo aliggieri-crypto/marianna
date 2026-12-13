@@ -1,0 +1,29 @@
+# Stato operativo — 13 dicembre 2026
+
+## Baseline verificata
+Ramo: dev-ottimizzazione. Ultimo commit di rilascio: 521efe41841f5b02c04c0014e337c974104e84d8.
+[Rilascio TEST](https://github.com/aliggieri-crypto/marianna/actions/runs/49098406433): completato con successo alle 11:33 CET. Log verificati: 97 test passati, 0 falliti, 0 saltati.
+
+| Componente | Versione TEST | Evidenza |
+|---|---|---|
+| Amministratori | 81 | Readback stabile del rilascio |
+| Portale titolare | 72 | Readback stabile del rilascio |
+| Collaboratrici | 35 | Versione precedente riportata; non modificata dal rilascio |
+| Ponte archivio | 55 | Versione precedente riportata; non modificata dal rilascio |
+
+Backup nativi dei due portali: 80 e 71. Il workflow conferma che archivio, ponte, portale collaboratrici, proprietà e PROD non sono stati modificati.
+
+## Funzionalità dell'ultimo rilascio
+Ricerca per collaboratrice, data, stato e note; ordinamento e paginazione; grafica e terminologia delle rettifiche; errori contestuali; aggiornamento dello storico dopo salvataggio; registro operazioni del titolare e collegamento dalla notifica. Il collaudo grafico precedente è stato riferito come superato con 15 screenshot a tre risoluzioni. Workflow: .github/workflows/marianna-admin-browser-test.yml (Chromium, backend sintetico isolato). Non equivale a prova autenticata live.
+
+## Controlli sui dati
+Accesso in sola lettura a Google Sheets TEST tramite il connettore personale verificato. Esaminati i registri effettivi di prestazioni, pagamenti, correzioni e audit: annullamento della prestazione fittizia, conservazione della riga originaria di una prestazione saldata, rettifica positiva e regolamento separato registrati coerentemente. Le operazioni sono antecedenti all'ultimo rilascio; non certificano la nuova interfaccia. Nessun dato modificato durante questa verifica.
+
+## Da completare (in ordine)
+1. Verifiche economiche sui portali TEST effettivi: riconciliazione di ore, importi, movimenti, rettifiche e saldi con archivio, senza doppio conteggio.
+2. Verifiche live delle autorizzazioni per i tre ruoli e dei percorsi di ricerca, storico e notifiche.
+3. Misurazione comparabile dei tempi di primo caricamento, ritorno alle sezioni e aggiornamento manuale, secondo AGENTS.md.
+4. Registrare risultati e impedimenti; nessuna promozione PROD senza autorizzazione esplicita.
+
+## Ripresa operativa
+Restare in chat. Usare GitHub e Google Sheets; Playwright/Chromium via GitHub Actions per test grafici isolati. La disponibilità di una sessione autenticata live non è stata dimostrata nella nuova chat. Ispezionare workflow e autorizzazioni prima di progettare eventuali controlli aggiuntivi, senza esporre segreti. Non ripetere il rilascio o i test già verificati senza motivo. Leggere AGENTS.md prima di operare.

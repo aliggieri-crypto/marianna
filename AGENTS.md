@@ -49,3 +49,11 @@ Approvate il 12 dicembre 2026. Si applicano a ogni intervento umano o assistito,
 - [ ] Autorizzazione esplicita separata prima di qualsiasi rilascio PROD.
 
 Queste regole sono obbligatorie come procedura di lavoro; la loro applicazione tecnica automatica richiede controlli CI e test adeguati. Non sono una dichiarazione che tali controlli siano già tutti implementati.
+
+
+## 7. Continuità tra conversazioni
+- All'avvio di ogni nuova chat del progetto leggere AGENTS.md, STATO-PROGETTO.md, ARCHITETTURA.md e CHANGELOG.md nel ramo dev-ottimizzazione; confrontare lo stato con il branch head e le ultime esecuzioni GitHub Actions. Non chiedere all'utente di ricostruire informazioni reperibili dalle fonti autorizzate.
+- Operare in modalità chat come preferito dal proprietario. Usare il connettore GitHub, Google Drive/Sheets in sola lettura salvo richiesta esplicita, e Playwright/Chromium in GitHub Actions per il collaudo grafico. Non proporre Work come prerequisito. Dichiarare i limiti reali degli strumenti disponibili; distinguere test con backend simulato da test autenticati sul servizio pubblicato.
+- Prima del deployment esaminare le schermate prodotte dai test grafici quando cambia l'interfaccia. Non dichiarare di averle esaminate se non sono accessibili.
+- Aggiornare STATO-PROGETTO.md dopo ogni intervento significativo o verifica conclusa (incluse evidenze, commit, versioni, limiti, prossima azione); aggiornare CHANGELOG.md dopo ciascun rilascio verificato e ARCHITETTURA.md quando varia l'architettura. Mantenere queste note prive di identificativi privati, credenziali e dati personali, sanitari o finanziari.
+- Quando un nuovo turno inizia con 'Riprendiamo il lavoro', seguire questa procedura prima di proporre il prossimo passo. Non ripetere test già conclusi salvo regressione o cambi di baseline.
