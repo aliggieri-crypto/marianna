@@ -200,31 +200,60 @@ def coordinated_publish(adapter,plan,sources,gates,journal):
         initial[role]=s
         candidate[role]=proposed
     require(adapter.verify_publication(gates,copy.deepcopy(journal)),"publication_not_independently_verified")
+    step="before_first_mutation"
+    role="central"
     try:
         # Central first, then clients. Check the separate approval before each mutation.
         for role in ROLES:
+            step="check_gates"
             check_gates(adapter,gates,plan,publication=True)
+            step="verify_publication"
             require(adapter.verify_publication(gates,copy.deepcopy(journal)),"publication_not_independently_verified")
             old=initial[role]
             v=journal[role]["release"]
+            step="verify_baseline"
             verify_state(adapter,role,old,old.version,old.published,old.editor)
+            step="verify_candidate"
             require(adapter.read_version(role,v)==candidate[role],"staged_version_drift")
+            step="checkpoint_editor"
             journal[role]["phase"]="publish_editor_attempt"
             adapter.checkpoint(copy.deepcopy(journal))
+            step="write_editor"
             adapter.put_editor(role,candidate[role])
+            step="verify_editor"
             verify_state(adapter,role,old,old.version,old.published,candidate[role])
+            step="checkpoint_pointer"
             journal[role]["phase"]="pointer_attempt"
             adapter.checkpoint(copy.deepcopy(journal))
+            step="write_pointer"
             adapter.point_deployment(role,v)
+            step="verify_pointer"
             verify_state(adapter,role,old,v,candidate[role],candidate[role])
+            step="checkpoint_published"
             journal[role]["phase"]="published_verified"
             adapter.checkpoint(copy.deepcopy(journal))
+        step="final_verification"
         check_gates(adapter,gates,plan,publication=True)
         for role in ROLES:
             verify_state(adapter,role,initial[role],journal[role]["release"],candidate[role],candidate[role])
         return {"status":"PUBLISHED_AWAITING_LIVE_CHECKS","journal":journal}
-    except Exception:
-        return {"status":"STOP_RECONCILE","journal":copy.deepcopy(journal)}
+    except Exception as exc:
+        # Fixed reasons, never print source, URL, credentials or response body.
+        allowed={"gate_not_independently_verified","publication_not_independently_verified",
+                 "observed_state_mismatch","staged_version_drift","publication_clearance_not_current",
+                 "publication_checkpoint_not_persisted","live_write_not_authorized",
+                 "publication_not_authorized","checkpoint_chain_mismatch","checkpoint_readback_failed",
+                 "unexpected_checkpoint_history","journal_requires_reconciliation","wrong_journal",
+                 "missing_revision","invalid_body","invalid_fields","invalid_phase","invalid_version",
+                 "invalid_fingerprint","invalid_roles","invalid_version_order",
+                 "state_changed_before_mutation","checkpoint_identity_mismatch","editor_response_mismatch",
+                 "deployment_response_mismatch","publication_target_mismatch","publication_version_mismatch",
+                 "unstable_observation","deployment_read_disagreement","redirect_blocked"}
+        reason=str(exc) if isinstance(exc,ValueError) and str(exc) in allowed else ""
+        code=exc.code if isinstance(exc,urllib.error.HTTPError) and 400<=exc.code<=599 else None
+        return {"status":"STOP_RECONCILE","journal":copy.deepcopy(journal),
+                "diagnostic":{"role":role,"step":step,"reason":reason,
+                              "kind":"http" if code else "timeout" if isinstance(exc,TimeoutError) else "validation" if isinstance(exc,ValueError) else "other","http":code}}
 
 def coordinated_recovery(adapter,plan,sources,gates,journal):
     """Explicit second operation. Must independently confirm absence of new
