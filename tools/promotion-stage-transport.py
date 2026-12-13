@@ -9,6 +9,8 @@ import json
 import re
 import urllib.parse
 import urllib.request
+import urllib.error
+import time
 
 HOST="script.googleapis.com"
 BASE="https://"+HOST+"/v1/projects/"
@@ -25,8 +27,16 @@ def http(method,url,token,body):
     headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"}
     data=None if body is None else json.dumps(body,separators=(",",":")).encode()
     opener=urllib.request.build_opener(NoRedirect())
-    with opener.open(urllib.request.Request(url,method=method,headers=headers,data=data),timeout=30) as res:
-        return json.load(res)
+    # Only idempotent reads may be retried. Cadence limits bursts of repeated
+    # state verification calls; an unsuccessful mutation always stops.
+    for delay in ((1.2,4,10,20) if method=="GET" else (0,)):
+        if delay: time.sleep(delay)
+        try:
+            with opener.open(urllib.request.Request(url,method=method,headers=headers,data=data),timeout=30) as res:
+                return json.load(res)
+        except (urllib.error.URLError,TimeoutError) as exc:
+            if method!="GET" or delay==20 or (isinstance(exc,urllib.error.HTTPError) and exc.code not in (429,500,502,503,504)):
+                raise
 
 class StageTransport:
     def __init__(self,ids,read,write,deploy,*,write_gate,request=http):
