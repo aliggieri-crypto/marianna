@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/promotion-release-offline.py'
       - 'tools/promotion-release-engine*.py'
+      - 'tools/promotion-google-adapter*.py'
       - 'promotion-release-plan.json'
       - 'tools/promotion-legacy-compatibility.test.cjs'
       - 'promotion-candidate/**'
@@ -30,3 +31,7 @@ jobs:
         run: |
           python3 -m py_compile tools/promotion-release-engine.py tools/promotion-release-engine-test.py
           python3 tools/promotion-release-engine-test.py
+      - name: Verify the separate publication guard at the Google adapter
+        run: |
+          python3 -m py_compile tools/promotion-google-adapter.py tools/promotion-google-adapter-test.py
+          python3 tools/promotion-google-adapter-test.py
