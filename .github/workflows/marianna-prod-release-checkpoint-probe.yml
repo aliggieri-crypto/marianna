@@ -1,0 +1,26 @@
+name: Marianna PROD - private checkpoint integration probe
+on:
+  push:
+    branches: [prod]
+    paths: ['.github/workflows/marianna-prod-release-checkpoint-probe.yml']
+permissions:
+  contents: read
+jobs:
+  checkpoint:
+    if: github.ref == 'refs/heads/prod'
+    runs-on: ubuntu-latest
+    environment: marianna-prod
+    timeout-minutes: 5
+    concurrency:
+      group: marianna-prod-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a7c1c6b9f4ca66b69b79a2367ba2447934a540a1
+          persist-credentials: false
+      - name: Persist two explicitly synthetic adapter checkpoints
+        env:
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_RELEASE_JOURNAL_CREDENTIALS }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_RELEASE_JOURNAL_DOC_ID }}
+        run: python3 tools/promotion-release-journal-test.py --probe
