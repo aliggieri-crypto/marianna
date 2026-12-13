@@ -22,6 +22,7 @@ class Memory:
         self.checkpoints=[]
         self.gate=True
         self.recovery=True
+        self.publication=True
         self.fail=None
         self.fail_checkpoint=False
         for i,role in enumerate(e.ROLES):
@@ -46,6 +47,8 @@ class Memory:
         return self.gate
     def verify_recovery(self,gates):
         return self.recovery
+    def verify_publication(self,gates,journal):
+        return self.publication
     def checkpoint(self,journal):
         if self.fail_checkpoint: raise RuntimeError("checkpoint failed")
         self.checkpoints.append(copy.deepcopy(journal))
@@ -68,8 +71,13 @@ class Memory:
         self.mutations.append(("pointer",role))
         self.snapshots[role]=replace(self.snapshots[role],version=version,published=self.read_version(role,version))
         if self.fail==("pointer",role): raise TimeoutError("ambiguous response")
+    def stage(self):
+        return e.coordinated_stage(self,self.plan,self.sources,self.gates)
+    def publish(self,journal):
+        return e.coordinated_publish(self,self.plan,self.sources,replace(self.gates,publication_ref="synthetic publication"),journal)
     def run(self):
-        return e.coordinated_release(self,self.plan,self.sources,self.gates)
+        r=self.stage()
+        return self.publish(r["journal"]) if r["status"]=="STAGED_AWAITING_PUBLICATION_APPROVAL" else r
     def restore(self,journal):
         return e.coordinated_recovery(self,self.plan,self.sources,self.gates,journal)
 
@@ -88,7 +96,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(a.snapshots,a.initial)
         self.assertEqual([x for x in a.mutations[16:] if x[0]=="pointer"],[("pointer",x) for x in reversed(e.ROLES)])
     def test_all_gates_and_pinned_target(self):
-        for key in ("config_verified","schema_verified","oauth_verified","maintenance_verified","new_writes_disabled"):
+        for key in ("config_verified","schema_verified","maintenance_verified","new_writes_disabled"):
             a=Memory()
             a.gates=replace(a.gates,**{key:False})
             with self.assertRaises(ValueError): a.run()
@@ -154,6 +162,29 @@ class Tests(unittest.TestCase):
         a.snapshots["central"]=original
         a.versions["central"][r["journal"]["central"]["backup"]]={}
         with self.assertRaisesRegex(ValueError,"backup_unverified"): a.restore(r["journal"])
+        self.assertEqual(len(a.mutations),count)
+    def test_stage_does_not_publish_and_separate_approval_required(self):
+        a=Memory()
+        a.gates=replace(a.gates,oauth_verified=False)
+        r=a.stage()
+        self.assertEqual(r["status"],"STAGED_AWAITING_PUBLICATION_APPROVAL")
+        self.assertFalse(any(k=="pointer" for k,_ in a.mutations))
+        count=len(a.mutations)
+        with self.assertRaisesRegex(ValueError,"oauth_not_verified"): a.publish(r["journal"])
+        a.gates=replace(a.gates,oauth_verified=True)
+        with self.assertRaisesRegex(ValueError,"separate_publication_approval_missing"):
+            e.coordinated_publish(a,a.plan,a.sources,a.gates,r["journal"])
+        a.publication=False
+        with self.assertRaisesRegex(ValueError,"publication_not_independently_verified"):a.publish(r["journal"])
+        self.assertEqual(len(a.mutations),count)
+        a.publication=True
+        self.assertEqual(a.publish(r["journal"])["status"],"PUBLISHED_AWAITING_LIVE_CHECKS")
+    def test_all_staged_versions_reconciled_before_publication(self):
+        a=Memory()
+        r=a.stage()
+        count=len(a.mutations)
+        a.versions["staff"][r["journal"]["staff"]["release"]]={}
+        with self.assertRaisesRegex(ValueError,"staged_version_drift"):a.publish(r["journal"])
         self.assertEqual(len(a.mutations),count)
     def test_concurrent_editor_change_stops_before_backup(self):
         a=Memory()
