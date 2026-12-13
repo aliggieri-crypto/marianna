@@ -30,3 +30,7 @@ Restare in chat. Usare GitHub e Google Sheets; Playwright/Chromium via GitHub Ac
 
 ## Verifica successiva al rilascio
 Predisposto workflow post-release TEST in sola lettura (marianna-usability-postrelease-smoke.yml): verifica titolo, identità, versioni e sorgenti dei quattro progetti, confronto delle HTML candidate con il rilascio verificato, raggiungibilità anonima e rifiuto della richiesta non firmata al ponte. Non pubblica e non usa sessioni personali. Tempi HTTP anonimi non equivalgono a prestazioni dei portali autenticati. Esito da leggere nelle Actions del commit; non qualificare il collaudo come completato.
+
+Controllo aggiuntivo in sola lettura dei registri TEST: nessun duplicato degli identificativi nelle righe esaminate; relazione univoca tra prestazione originaria, pagamento, rettifica e regolamento; corrispondenza del pagamento originario e importo della rettifica; audit univoco del regolamento; prestazione annullata senza saldo. Nessuna anomalia osservata nelle verifiche mirate. Non equivale alla riconciliazione completa delle viste economiche pubblicate.
+
+Esecuzione post-release: https://github.com/aliggieri-crypto/marianna/actions/runs/49099920973 — in corso al momento della registrazione; leggere esito e log prima di procedere. Commit del workflow: ffbdc4f681baa3aa9751c0df5eecc04dcdf47c16. Nessun deployment richiesto.
