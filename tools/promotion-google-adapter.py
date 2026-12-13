@@ -199,7 +199,12 @@ class GoogleAdapter:
         return ver
 
     def put_editor(self,role,source):
-        self._before(role,("editor_attempt","recovery_editor_attempt"))
+        self._before(role,("editor_attempt","stage_restore_attempt","publish_editor_attempt","recovery_editor_attempt"))
+        phase=self._checkpoint[role]["phase"]
+        if phase=="publish_editor_attempt":
+            require(self._publication_journal is not None and self.publication_check(self._verified_gates,self._publication_journal),"publication_not_authorized")
+        if phase=="recovery_editor_attempt":
+            require(self._recovering,"recovery_not_authorized")
         require(("appsscript","JSON") in source,"manifest_missing")
         require(source[("appsscript","JSON")]==self._last[role][0].editor[("appsscript","JSON")],
                 "manifest_change_forbidden")
