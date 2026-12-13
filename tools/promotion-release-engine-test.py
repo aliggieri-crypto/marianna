@@ -40,7 +40,7 @@ class Memory:
                 for (n,t),s in old.items()]}
             self.sources[(role,("Code","SERVER_JS"))]="new "+role
         self.initial=copy.deepcopy(self.snapshots)
-        self.gates=e.Gates("a"*40,"synthetic approval","synthetic backup",True,True,True,True,True)
+        self.gates=e.Gates("a"*40,"synthetic approval","synthetic backup",True,True,True,True,True,automation_quiescent=True)
     def observe(self,role):
         return copy.deepcopy(self.snapshots[role])
     def verify_gates(self,gates):
@@ -62,7 +62,7 @@ class Memory:
     def read_version(self,role,version):
         return copy.deepcopy(self.versions[role][version])
     def put_editor(self,role,source):
-        assert self.checkpoints[-1][role]["phase"] in ("editor_attempt","recovery_editor_attempt")
+        assert self.checkpoints[-1][role]["phase"] in ("editor_attempt","stage_restore_attempt","publish_editor_attempt","recovery_editor_attempt")
         self.mutations.append(("editor",role))
         self.snapshots[role]=replace(self.snapshots[role],editor=copy.deepcopy(source))
         if self.fail==("editor",role): raise TimeoutError("ambiguous response")
@@ -87,16 +87,17 @@ class Tests(unittest.TestCase):
         r=a.run()
         self.assertEqual(r["status"],"PUBLISHED_AWAITING_LIVE_CHECKS")
         self.assertEqual(a.mutations[:4],[("version",x) for x in e.ROLES])
-        self.assertEqual(a.mutations[-4:],[("pointer",x) for x in e.ROLES])
+        self.assertEqual([x for x in a.mutations if x[0]=="pointer"],[("pointer",x) for x in e.ROLES])
         for role in e.ROLES:
             self.assertEqual(a.snapshots[role].published[("Code","SERVER_JS")],"new "+role)
             self.assertEqual(a.snapshots[role].published[("appsscript","JSON")],a.initial[role].published[("appsscript","JSON")])
             self.assertEqual(a.read_version(role,r["journal"][role]["backup"]),a.initial[role].editor)
+        prior=len(a.mutations)
         self.assertEqual(a.restore(r["journal"]),"RECOVERED_AWAITING_LIVE_CHECKS")
         self.assertEqual(a.snapshots,a.initial)
-        self.assertEqual([x for x in a.mutations[16:] if x[0]=="pointer"],[("pointer",x) for x in reversed(e.ROLES)])
+        self.assertEqual([x for x in a.mutations[prior:] if x[0]=="pointer"],[("pointer",x) for x in reversed(e.ROLES)])
     def test_all_gates_and_pinned_target(self):
-        for key in ("config_verified","schema_verified","maintenance_verified","new_writes_disabled"):
+        for key in ("config_verified","schema_verified","maintenance_verified","new_writes_disabled","automation_quiescent"):
             a=Memory()
             a.gates=replace(a.gates,**{key:False})
             with self.assertRaises(ValueError): a.run()
@@ -169,6 +170,7 @@ class Tests(unittest.TestCase):
         r=a.stage()
         self.assertEqual(r["status"],"STAGED_AWAITING_PUBLICATION_APPROVAL")
         self.assertFalse(any(k=="pointer" for k,_ in a.mutations))
+        self.assertEqual(a.snapshots,a.initial)
         count=len(a.mutations)
         with self.assertRaisesRegex(ValueError,"oauth_not_verified"): a.publish(r["journal"])
         a.gates=replace(a.gates,oauth_verified=True)
@@ -179,6 +181,16 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(a.mutations),count)
         a.publication=True
         self.assertEqual(a.publish(r["journal"])["status"],"PUBLISHED_AWAITING_LIVE_CHECKS")
+    def test_staged_editor_is_restored_before_next_role(self):
+        a=Memory()
+        r=a.stage()
+        self.assertEqual(r["status"],"STAGED_AWAITING_PUBLICATION_APPROVAL")
+        self.assertEqual(a.snapshots,a.initial)
+        for role in e.ROLES:
+            self.assertEqual(a.mutations.count(("editor",role)),2)
+            self.assertEqual(a.read_version(role,r["journal"][role]["release"])[("Code","SERVER_JS")],"new "+role)
+        self.assertEqual(a.restore(r["journal"]),"RECOVERED_AWAITING_LIVE_CHECKS")
+        self.assertEqual(a.snapshots,a.initial)
     def test_all_staged_versions_reconciled_before_publication(self):
         a=Memory()
         r=a.stage()
