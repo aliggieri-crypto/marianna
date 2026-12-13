@@ -1,0 +1,24 @@
+name: Marianna DEV - offline coordinated release rehearsal
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'tools/promotion-release-offline.py'
+      - 'promotion-release-plan.json'
+      - 'promotion-candidate/**'
+      - '.github/workflows/marianna-promotion-release-offline.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate release map and simulate rollback
+        run: |
+          python3 -m py_compile tools/promotion-release-offline.py
+          python3 tools/promotion-release-offline.py
