@@ -43,11 +43,13 @@ class Gates:
     oauth_verified: bool
     maintenance_verified: bool
     new_writes_disabled: bool
+    publication_ref: str = ""
 
 class Adapter(Protocol):
     def observe(self,role: str) -> Snapshot: ...
     def verify_gates(self,gates: Gates) -> bool: ...
     def verify_recovery(self,gates: Gates) -> bool: ...
+    def verify_publication(self,gates: Gates,journal: dict) -> bool: ...
     def checkpoint(self,journal: dict) -> None: ...
     def create_version(self,role: str,label: str) -> int: ...
     def read_version(self,role: str,version: int) -> dict: ...
@@ -70,12 +72,15 @@ def verify_state(adapter,role,baseline,version,published,editor):
     require(expected(s,baseline,version,published,editor),"observed_state_mismatch")
     return s
 
-def check_gates(adapter,gates,plan):
+def check_gates(adapter,gates,plan,*,publication=False):
     require(gates.candidate_commit==plan["candidateSourceCommit"],"approval_candidate_mismatch")
     require(bool(gates.approval_ref and gates.backup_ref),"approval_or_backup_missing")
-    require(all((gates.config_verified,gates.schema_verified,gates.oauth_verified,
+    require(all((gates.config_verified,gates.schema_verified,
                  gates.maintenance_verified,gates.new_writes_disabled)),"gate_not_satisfied")
     require(adapter.verify_gates(gates),"gate_not_independently_verified")
+    if publication:
+        require(gates.oauth_verified is True,"oauth_not_verified")
+        require(bool(gates.publication_ref) and gates.publication_ref!=gates.approval_ref,"separate_publication_approval_missing")
 
 def preflight(adapter,plan,sources,gates):
     check_gates(adapter,gates,plan)
@@ -93,10 +98,9 @@ def preflight(adapter,plan,sources,gates):
     require(len({x.deployment_fingerprint for x in initial.values()})==4,"duplicate_deployment")
     return initial,candidate
 
-def coordinated_release(adapter,plan,sources,gates):
-    """No automatic retry. On any failure stop, preserving evidence for recovery.
-    Returns version numbers and native backup numbers, not IDs or source.
-    Does not enable corrections, modify schema, or restore real data.
+def coordinated_stage(adapter,plan,sources,gates):
+    """Stage native backups and candidate versions, leaving all public pointers unchanged.
+    Application OAuth verification may require the staged editor. Never publish here.
     """
     initial,candidate=preflight(adapter,plan,sources,gates)
     journal={role:{"backup":None,"release":None,"phase":"baseline",
@@ -134,9 +138,49 @@ def coordinated_release(adapter,plan,sources,gates):
             require(adapter.read_version(role,v)==candidate[role],"release_readback_failed")
             journal[role].update(release=v,phase="staged")
             adapter.checkpoint(copy.deepcopy(journal))
-        # Central first, then clients. Observe each before and after the switch.
         for role in ROLES:
-            check_gates(adapter,gates,plan)
+            old=initial[role]
+            verify_state(adapter,role,old,old.version,old.published,candidate[role])
+        return {"status":"STAGED_AWAITING_PUBLICATION_APPROVAL","journal":journal}
+    except Exception:
+        return {"status":"STOP_RECONCILE","journal":copy.deepcopy(journal)}
+
+def coordinated_publish(adapter,plan,sources,gates,journal):
+    """Separate invocation, after actual authorization and OAuth checks.
+    Reconcile every staged version, original backup and pointer before any switch.
+    No automatic continuation of a partially published journal.
+    """
+    check_gates(adapter,gates,plan,publication=True)
+    require(set(journal)==set(ROLES),"invalid_stage_journal")
+    journal=copy.deepcopy(journal)
+    initial={}
+    candidate={}
+    for role in ROLES:
+        row=journal[role]
+        require(row["phase"]=="staged","stage_incomplete")
+        s=adapter.observe(role)
+        p=plan["projects"][role]
+        require(s.project_fingerprint==row["project"] and
+                s.deployment_fingerprint==row["deployment"]==TARGETS[role] and
+                offline.sha(json.dumps(s.deployment_metadata,sort_keys=True,separators=(",",":")))==row["metadata"],
+                "staged_target_changed")
+        require(s.version==p["version"],"published_version_changed")
+        original=adapter.read_version(role,p["version"])
+        proposed=offline.prepare_project(role,p,original,original,p["version"],sources)
+        backup=row["backup"]
+        release=row["release"]
+        require(type(backup) is int and type(release) is int and p["version"]<backup<release,"invalid_staged_versions")
+        require(adapter.read_version(role,backup)==original,"backup_unverified")
+        require(adapter.read_version(role,release)==proposed,"staged_version_drift")
+        require(s.published==original and s.editor==proposed,"staged_sources_changed")
+        initial[role]=s
+        candidate[role]=proposed
+    require(adapter.verify_publication(gates,copy.deepcopy(journal)),"publication_not_independently_verified")
+    try:
+        # Central first, then clients. Check the separate approval before each mutation.
+        for role in ROLES:
+            check_gates(adapter,gates,plan,publication=True)
+            require(adapter.verify_publication(gates,copy.deepcopy(journal)),"publication_not_independently_verified")
             old=initial[role]
             v=journal[role]["release"]
             verify_state(adapter,role,old,old.version,old.published,candidate[role])
@@ -147,12 +191,11 @@ def coordinated_release(adapter,plan,sources,gates):
             verify_state(adapter,role,old,v,candidate[role],candidate[role])
             journal[role]["phase"]="published_verified"
             adapter.checkpoint(copy.deepcopy(journal))
-        check_gates(adapter,gates,plan)
+        check_gates(adapter,gates,plan,publication=True)
         for role in ROLES:
             verify_state(adapter,role,initial[role],journal[role]["release"],candidate[role],candidate[role])
         return {"status":"PUBLISHED_AWAITING_LIVE_CHECKS","journal":journal}
     except Exception:
-        # Do not log exceptions that might contain private request details.
         return {"status":"STOP_RECONCILE","journal":copy.deepcopy(journal)}
 
 def coordinated_recovery(adapter,plan,sources,gates,journal):
