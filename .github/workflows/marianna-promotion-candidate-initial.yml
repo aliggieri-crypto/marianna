@@ -2,7 +2,7 @@ name: Marianna DEV - initial staged PROD candidate
 on:
   push:
     branches: [dev-ottimizzazione]
-    paths: ['promotion-candidate/**','tests/promotion-candidate-initial.test.cjs']
+    paths: ['promotion-candidate/**','tests/promotion-candidate-*.test.cjs', '.github/workflows/marianna-promotion-candidate-initial.yml']
 permissions:
   contents: read
 jobs:
