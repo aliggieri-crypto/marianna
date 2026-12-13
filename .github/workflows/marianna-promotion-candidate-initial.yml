@@ -15,5 +15,5 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/promotion-public-history.py
-      - run: node --test tests/promotion-candidate-initial.test.cjs tests/promotion-candidate-server.test.cjs tests/promotion-candidate-completion.test.cjs tests/promotion-candidate-integration.test.cjs
+      - run: node --test tests/promotion-candidate-initial.test.cjs tests/promotion-candidate-server.test.cjs tests/promotion-candidate-completion.test.cjs tests/promotion-candidate-integration.test.cjs tests/promotion-candidate-writes.test.cjs
       - run: node --test tests/*.test.cjs
