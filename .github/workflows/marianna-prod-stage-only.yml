@@ -1,0 +1,57 @@
+name: Marianna PROD - authorized staging only
+on:
+  push:
+    branches: [prod]
+    paths: ['tools/promotion-stage-request.json']
+permissions:
+  contents: read
+jobs:
+  stage:
+    if: github.ref == 'refs/heads/prod' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: marianna-prod
+    timeout-minutes: 25
+    concurrency:
+      group: marianna-prod-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: request
+          persist-credentials: false
+      - name: Validate explicit staging request
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          with open('request/tools/promotion-stage-request.json') as f:
+              req=json.load(f)
+          if (set(req)!= {'operation','request','candidate'} or
+              req['operation']!='STAGE_ONLY' or
+              req['candidate']!='34fbb99c2ac6844ba1bbf257ec9eb835938e417c' or
+              not isinstance(req['request'],str) or not re.fullmatch(r'[a-f0-9]{32}',req['request'])):
+              raise SystemExit('Invalid staging request')
+          with open(os.environ['GITHUB_ENV'],'a') as f:
+              f.write('STAGE_REQUEST_KEY='+req['request']+'\n')
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: 919da4e04750aae0493edb5c53f735b0414ab8bc
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare verified native versions without publication
+        working-directory: candidate
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          WRITE_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_RELEASE_JOURNAL_CREDENTIALS }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_RELEASE_JOURNAL_DOC_ID }}
+        run: python3 tools/promotion-stage-command.py --stage-only
