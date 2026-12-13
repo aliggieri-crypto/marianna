@@ -1,0 +1,69 @@
+name: Marianna PROD - reconcile first backup attempt (read only)
+on:
+  push:
+    branches: [prod]
+    paths: ['.github/workflows/marianna-prod-stage-reconcile.yml']
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    environment: marianna-prod
+    timeout-minutes: 5
+    concurrency:
+      group: marianna-prod-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 919da4e04750aae0493edb5c53f735b0414ab8bc
+          persist-credentials: false
+      - name: Read version metadata and active deployment numbers only
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util,os,re,sys,urllib.parse,urllib.error,datetime
+          spec=importlib.util.spec_from_file_location('inventory','tools/promotion-source-inventory.py')
+          i=importlib.util.module_from_spec(spec);spec.loader.exec_module(i)
+          def req(ok):
+              if not ok: raise ValueError('metadata_mismatch')
+          def pages(base,field,token):
+              result=[];seen=set();page=''
+              while True:
+                  obj=i.api_get(base+('?' + urllib.parse.urlencode({'pageToken':page}) if page else ''),token)
+                  result.extend(obj.get(field,[]))
+                  page=obj.get('nextPageToken','')
+                  if not page:return result
+                  req(page not in seen and len(seen)<100)
+                  seen.add(page)
+          try:
+              read=i.oauth('READ_TOKEN',i.SCOPES['PROD'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              for role in ('central','admin','personal','staff'):
+                  sid=os.environ['ID_'+role.upper()].strip()
+                  req(re.fullmatch(r'[A-Za-z0-9_-]+',sid))
+                  base='https://script.googleapis.com/v1/projects/'+sid
+                  title,expected,pin=i.SPECS['PROD'][role]
+                  meta=i.api_get(base,read)
+                  req(meta.get('scriptId')==sid and meta.get('title','').lower()==title)
+                  targets=[d for d in pages(base+'/deployments','deployments',deploy) if i.hashtext(d.get('deploymentId',''))==pin]
+                  req(len(targets)==1 and targets[0]['deploymentConfig']['versionNumber']==expected)
+                  versions=pages(base+'/versions','versions',read)
+                  req(all(type(v.get('versionNumber')) is int for v in versions))
+                  recent=[v for v in versions if v.get('description')=='Marianna coordinated pre-release backup' and str(v.get('createTime',''))>='2026-12-13T16:09:00']
+                  req(len(recent)<=1)
+                  print(role,'active',expected,'latest_native',max([v['versionNumber'] for v in versions],default=0),'new_backup_attempt',recent[0]['versionNumber'] if recent else 'absent',flush=True)
+              print('READ_ONLY_RECONCILIATION_COMPLETE',flush=True)
+          except urllib.error.HTTPError as exc:
+              print('Reconciliation blocked: HTTP',exc.code,flush=True);sys.exit(1)
+          except Exception as exc:
+              print('Reconciliation blocked:',type(exc).__name__,flush=True);sys.exit(1)
+          PY
