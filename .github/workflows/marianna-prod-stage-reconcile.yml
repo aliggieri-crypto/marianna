@@ -1,4 +1,4 @@
-name: Marianna PROD - reconcile publication before writes (read only)
+name: Marianna PROD - reconcile central pointer after second publication stop (read only)
 on:
   push:
     branches: [prod]
@@ -55,14 +55,18 @@ jobs:
                   meta=i.api_get(base,read)
                   req(meta.get('scriptId')==sid and meta.get('title','').strip().casefold().replace('–','-').replace('—','-')==title,'identity_mismatch')
                   targets=[d for d in pages(base+'/deployments','deployments',deploy) if i.hashtext(d.get('deploymentId',''))==pin]
-                  req(len(targets)==1 and targets[0]['deploymentConfig']['versionNumber']==expected,'active_deployment_mismatch')
+                  req(len(targets)==1,'active_deployment_mismatch')
+                  actual=targets[0]['deploymentConfig']['versionNumber']
+                  direct=i.api_get(base+'/deployments/'+targets[0]['deploymentId'],deploy)
+                  req(direct==targets[0],'deployment_read_disagreement')
+                  req(actual in ({5,7} if role=='central' else {expected}),'unexpected_active_version')
                   versions=pages(base+'/versions','versions',read)
                   req(all(type(v.get('versionNumber')) is int for v in versions))
                   latest={'central':7,'admin':5,'personal':3,'staff':5}[role]
                   req(max([v['versionNumber'] for v in versions],default=0)==latest,'native_version_mismatch')
                   recent=[v for v in versions if v.get('versionNumber')==latest]
                   req(len(recent)<=1)
-                  print(role,'active',expected,'latest_native',max([v['versionNumber'] for v in versions],default=0),'staged_candidate',recent[0]['versionNumber'] if recent else 'absent',flush=True)
+                  print(role,'active',actual,'latest_native',max([v['versionNumber'] for v in versions],default=0),'staged_candidate',recent[0]['versionNumber'] if recent else 'absent',flush=True)
               print('READ_ONLY_RECONCILIATION_COMPLETE',flush=True)
           except urllib.error.HTTPError as exc:
               print('Reconciliation blocked: HTTP',exc.code,flush=True);sys.exit(1)
