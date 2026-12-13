@@ -1,1 +1,1 @@
-2026-12-13 — first authorized read-only live staff TEST check.
+2026-12-13 — retry with safe per-role link format diagnostics.
