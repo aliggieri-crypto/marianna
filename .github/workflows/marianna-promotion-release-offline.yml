@@ -6,6 +6,7 @@ on:
       - 'tools/promotion-release-offline.py'
       - 'tools/promotion-release-engine*.py'
       - 'tools/promotion-release-journal*.py'
+      - 'tools/promotion-stage-*.py'
       - 'tools/promotion-google-adapter*.py'
       - 'promotion-release-plan.json'
       - 'tools/promotion-legacy-compatibility.test.cjs'
@@ -40,3 +41,7 @@ jobs:
         run: |
           python3 -m py_compile tools/promotion-release-journal.py tools/promotion-release-journal-test.py
           python3 tools/promotion-release-journal-test.py
+      - name: Verify that preparation transport cannot publish
+        run: |
+          python3 -m py_compile tools/promotion-stage-transport.py tools/promotion-stage-transport-test.py
+          python3 tools/promotion-stage-transport-test.py
