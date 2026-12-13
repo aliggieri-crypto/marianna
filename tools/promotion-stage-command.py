@@ -33,11 +33,13 @@ PREFIX="MARIANNA_STAGE_CLEARANCE_V1 "
 EVIDENCE=("config","schema","backup","maintenance","automation","new_writes_disabled")
 PHASES={"version":{"backup_attempt","version_attempt"},
         "editor":{"editor_attempt","stage_restore_attempt"}}
-REQUIRED={"candidate","operation","run","issued","expires","approval","backup_ref","evidence"}
+REQUIRED={"candidate","operation","request","issued","expires","approval","backup_ref","evidence"}
 
 class Clearance:
-    def __init__(self,store,*,clock=time.time):
+    def __init__(self,store,request_key,*,clock=time.time):
+        require(type(request_key) is str and re.fullmatch(r"[a-f0-9]{32}",request_key),"invalid_request_key")
         self.store=store
+        self.request_key=request_key
         self.clock=clock
         self.record=None
         self.gates=None
@@ -49,7 +51,7 @@ class Clearance:
         record=json.loads(lines[0])
         require(type(record) is dict and set(record)==REQUIRED,"invalid_clearance")
         require(record["candidate"]==CANDIDATE and record["operation"]=="STAGE_ONLY" and
-                record["run"]==self.store.run_key,"clearance_scope_mismatch")
+                record["request"]==self.request_key,"clearance_scope_mismatch")
         require(all(type(record[k]) is int for k in ("issued","expires")),"invalid_clearance_time")
         now=int(self.clock())
         require(record["issued"]<=now<record["expires"] and
@@ -85,9 +87,9 @@ class Clearance:
         except Exception:
             return False
 
-def run_stage(plan,sources,ids,tokens,store,*,request=transport_module.http,clock=time.time,sleep=time.sleep):
+def run_stage(plan,sources,ids,tokens,store,request_key,*,request=transport_module.http,clock=time.time,sleep=time.sleep):
     require(plan["candidateSourceCommit"]==CANDIDATE,"wrong_candidate")
-    clearance=Clearance(store,clock=clock)
+    clearance=Clearance(store,request_key,clock=clock)
     gates=clearance.begin()
     latest=None
     def save(row):
@@ -116,12 +118,13 @@ def main():
     require(plan["candidateSourceCommit"]==CANDIDATE,"wrong_candidate")
     store=journal_module.live_journal(CANDIDATE,mode="STAGE")
     # Reject missing clearance before requesting any Apps Script credentials.
-    Clearance(store).begin()
+    request_key=os.environ["STAGE_REQUEST_KEY"]
+    Clearance(store,request_key).begin()
     ids={r:os.environ["ID_"+r.upper()].strip() for r in engine.ROLES}
     tokens=(inventory.oauth("READ_TOKEN",inventory.SCOPES["PROD"]),
             inventory.oauth("WRITE_TOKEN","https://www.googleapis.com/auth/script.projects"),
             inventory.oauth("DEPLOY_TOKEN",inventory.DEPLOY_SCOPE))
-    result=run_stage(plan,sources,ids,tokens,store)
+    result=run_stage(plan,sources,ids,tokens,store,request_key)
     for role in engine.ROLES:
         row=result["journal"][role]
         print(role,"backup",row["backup"],"candidate",row["release"],"editor restored",flush=True)
