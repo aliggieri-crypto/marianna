@@ -27,3 +27,6 @@ Accesso in sola lettura a Google Sheets TEST tramite il connettore personale ver
 
 ## Ripresa operativa
 Restare in chat. Usare GitHub e Google Sheets; Playwright/Chromium via GitHub Actions per test grafici isolati. La disponibilità di una sessione autenticata live non è stata dimostrata nella nuova chat. Ispezionare workflow e autorizzazioni prima di progettare eventuali controlli aggiuntivi, senza esporre segreti. Non ripetere il rilascio o i test già verificati senza motivo. Leggere AGENTS.md prima di operare.
+
+## Verifica successiva al rilascio
+Predisposto workflow post-release TEST in sola lettura (marianna-usability-postrelease-smoke.yml): verifica titolo, identità, versioni e sorgenti dei quattro progetti, confronto delle HTML candidate con il rilascio verificato, raggiungibilità anonima e rifiuto della richiesta non firmata al ponte. Non pubblica e non usa sessioni personali. Tempi HTTP anonimi non equivalgono a prestazioni dei portali autenticati. Esito da leggere nelle Actions del commit; non qualificare il collaudo come completato.
