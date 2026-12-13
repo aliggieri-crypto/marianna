@@ -12,6 +12,7 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
+import urllib.error
 
 ROLES=("central","admin","personal","staff")
 FIELDS={"backup","release","phase","project","deployment","metadata"}
@@ -123,8 +124,16 @@ def live_journal(candidate,*,mode):
     def http(url,method,body=None,token=None,form=False):
         headers={"Content-Type":"application/x-www-form-urlencoded" if form else "application/json"}
         if token: headers["Authorization"]="Bearer "+token
-        with urllib.request.urlopen(urllib.request.Request(url,method=method,headers=headers,data=body),timeout=25) as res:
-            return json.load(res)
+        # Only idempotent reads are retried. Never repeat a journal append.
+        for delay in ((1.2,4,10,20) if method=="GET" else (0,)):
+            if delay: time.sleep(delay)
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url,method=method,headers=headers,data=body),timeout=25) as res:
+                    return json.load(res)
+            except (urllib.error.URLError,TimeoutError) as exc:
+                if method!="GET" or delay==20 or (isinstance(exc,urllib.error.HTTPError) and exc.code not in (429,500,502,503,504)):
+                    raise
+
     now=int(time.time())
     claims={"iss":cfg["client_email"],"scope":"https://www.googleapis.com/auth/documents",
             "aud":"https://oauth2.googleapis.com/token","iat":now,"exp":now+600}
