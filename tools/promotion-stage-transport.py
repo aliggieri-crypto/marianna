@@ -68,7 +68,7 @@ class StageTransport:
             else:
                 require(kind=="project","invalid_kind")
                 allowed=(suffix=="" and not query) or (suffix=="/content" and (
-                    not query or (set(query)=={"versionNumber"} and re.fullmatch(r"[1-9][0-9]*",query["versionNumber"][0]))))
+                    not query or (set(query)=={"versionNumber"} and re.fullmatch(r"[1-9][0-9]*",query["versionNumber"][0])))) or (suffix=="/versions" and (not query or set(query)=={"pageToken"}))
                 require(allowed,"project_read_not_allowed")
                 token="read"
         else:
