@@ -42,7 +42,11 @@ def run(minutes):
             errors=[]
             page.on("pageerror",lambda e,errors=errors:errors.append(str(e)))
             page.add_init_script(mock)
-            page.route("**/*",lambda route,doc=doc:route.fulfill(status=200,content_type="text/html; charset=utf-8",body=doc) if route.request.url=="https://marianna-preview.invalid/" else route.abort())
+            def isolate(route):
+                if route.request.url=="https://marianna-preview.invalid/":
+                    route.fulfill(status=200,content_type="text/html; charset=utf-8",body=doc)
+                else:route.abort()
+            page.route("**/*",isolate)
             page.goto("https://marianna-preview.invalid/")
             page.evaluate("changeTab('audit',{focus:false})")
             expect(page.locator("#auditRecent")).to_be_visible(timeout=12000)
