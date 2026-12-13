@@ -9,11 +9,19 @@ import importlib.util
 from pathlib import Path
 import copy
 import re
+import json
 
 _spec = importlib.util.spec_from_file_location("offline",Path(__file__).with_name("promotion-release-offline.py"))
 offline = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(offline)
 ROLES=offline.ROLES
+TARGETS={
+    'admin':'27900a8111a260b0e5b50ca04cc573656245fc81c74a1950f6aecb086fb1adfd',
+    'personal':'aca8ab7e6a382bd7e23acb8b206f20cc9d4a2f5d061b02861beea2762dd03e5b',
+    'central':'66a82a8f507b3d7fcd480cb21097cff415e23c196a6c29496fb4e45875e7596a',
+    'staff':'be3a17ffe29557fbcbc73da63f26e09f54d28fae6cd8c149bf8863eb696d317d',
+}
+
 require=offline.require
 
 @dataclass(frozen=True)
@@ -75,6 +83,7 @@ def preflight(adapter,plan,sources,gates):
         s=adapter.observe(role)
         for fingerprint in (s.project_fingerprint,s.deployment_fingerprint):
             require(bool(re.fullmatch(r"[a-f0-9]{64}",fingerprint)),"invalid_target_fingerprint")
+        require(s.deployment_fingerprint==TARGETS[role],"deployment_fingerprint_mismatch")
         initial[role]=s
         candidate[role]=offline.prepare_project(role,plan["projects"][role],
                                                 s.published,s.editor,s.version,sources)
@@ -88,7 +97,11 @@ def coordinated_release(adapter,plan,sources,gates):
     Does not enable corrections, modify schema, or restore real data.
     """
     initial,candidate=preflight(adapter,plan,sources,gates)
-    journal={role:{"backup":None,"release":None,"phase":"baseline"} for role in ROLES}
+    journal={role:{"backup":None,"release":None,"phase":"baseline",
+                   "project":initial[role].project_fingerprint,
+                   "deployment":initial[role].deployment_fingerprint,
+                   "metadata":offline.sha(json.dumps(initial[role].deployment_metadata,sort_keys=True,separators=(",",":")))}
+             for role in ROLES}
     try:
         # All native backups verified before any editor or pointer update.
         for role in ROLES:
@@ -146,6 +159,10 @@ def coordinated_recovery(adapter,plan,sources,gates,journal):
     for role in ROLES:
         row=journal[role]
         s=adapter.observe(role)
+        require(s.project_fingerprint==row["project"] and
+                s.deployment_fingerprint==row["deployment"]==TARGETS[role] and
+                offline.sha(json.dumps(s.deployment_metadata,sort_keys=True,separators=(",",":")))==row["metadata"],
+                "recovery_target_changed")
         p=plan["projects"][role]
         old=adapter.read_version(role,p["version"])
         expected_candidate=offline.prepare_project(role,p,old,old,p["version"],sources)
