@@ -1,0 +1,231 @@
+name: Marianna DEV - coordinated candidate browser verification
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'promotion-candidate/**'
+      - 'tools/promotion-candidate-browser*'
+      - '.github/workflows/marianna-promotion-candidate-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - name: Install browser test driver
+        run: python -m pip install playwright==1.51.0
+      - name: Test actual HTML in Chromium with isolated synthetic backend
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright,expect
+          import shutil, re, subprocess, tempfile
+          html=Path('promotion-candidate/admin/Admin.html').read_text()
+          marianna_html=Path('promotion-candidate/personal/PonteMarianna.html').read_text()
+          with tempfile.TemporaryDirectory() as tmp:
+              script=Path(tmp)/'script.js'
+              for doc in (html,marianna_html):
+                  for code in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',doc,flags=re.I):
+                      script.write_text(code)
+                      subprocess.run(['node','--check',str(script)],check=True)
+          chrome=shutil.which('google-chrome') or shutil.which('chromium')
+          if not chrome:raise RuntimeError('Chromium executable unavailable')
+          Path('ui-screenshots').mkdir(exist_ok=True)
+          mock=r"""
+          (() => {
+            const shiftId='00000000-0000-4000-8000-000000000001';
+            const reportId='00000000-0000-4000-8000-000000000002';
+            const row=[shiftId,'2026-01-02T10:00:00.000Z','2026-01-02','sara','Sara','03:00','03:10',0.17,'Pulizie','',0,0,'','','In attesa','','Area personale TEST','','','Collaudo grafico fittizio','','Non saldato'];
+            const report={id:reportId,shiftId,person:'sara',revision:1,status:'IN_ATTESA',category:'DATA_ORARIO',description:'Orario di uscita da correggere dalle 03:10 alle 03:20.',createdAt:'2026-01-02T10:00:00.000Z'};
+            window.uiMockCalls=[];let history=[];let active=row.slice();
+            function result(name,args){
+              if(name==='elencoSegnalazioniPrestazioniTest')return {test:true,entries:[report],openCount:1,canSave:false};
+              if(name==='leggiCorrezionePrestazioneTest')return {test:true,id:shiftId,revision:'test-revision',values:active,originalValues:row,history,canPreview:true,canAdjust:false,paid:false,canSave:false};
+              if(name==='anteprimaCorrezionePrestazioneTest'){
+                const cmd=JSON.parse(args[0]),after=row.slice();after[6]=cmd.edit.end;
+                return {test:true,id:shiftId,revision:cmd.revision,requestId:cmd.requestId,operation:cmd.operation,before:row,after,canSave:true,previewDigest:'a'.repeat(64),requiresNewAdminDecision:false};
+              }
+              if(name==='elencoRettificheTest')return {test:true,entries:[{id:'00000000-0000-4000-8000-000000000003',person:'sara',serviceDate:'2026-01-02',revision:'test-adjust-revision',status:'PENDENTE',createdAt:'2026-01-02T10:00:00.000Z',deltaCents:500,reason:'Rettifica dimostrativa'}],pendingCount:1,closedCount:0,pendingPayCents:500,pendingRecoverCents:0,canSave:true};
+              if(name==='anteprimaRegolamentoRettificaTest'){
+                const cmd=JSON.parse(args[0]);
+                return {test:true,requestId:cmd.requestId,canSave:true,previewDigest:'b'.repeat(64),settlement:{adjustmentId:cmd.adjustmentId,person:'sara',cents:500,direction:'Uscita',date:cmd.date,account:cmd.account}};
+              }
+              if(name==='salvaCorrezionePrestazioneTest'){
+                const cmd=JSON.parse(args[0]);active=row.slice();active[6]=cmd.edit.end;
+                history=[{requestId:cmd.requestId,shiftId,operation:'MODIFICA',at:'2026-01-02T10:00:00.000Z',actor:'Amministratore di prova',reason:cmd.reason,before:row,after:active}];
+                return {test:true,requestId:cmd.requestId,verified:true,duplicate:false};
+              }
+              if(name==='salvaRegolamentoRettificaTest')throw Error('Real and simulated settlement saves disabled in UI test');
+              if(name==='getPrestazioniTest')return {test:true,rows:Array.from({length:25},(_,i)=>({id:'synthetic-'+i,person:i===24?'Sara':'Sonia',date:i===24?'2020-01-02':'2026-01-'+String(i+1).padStart(2,'0'),start:'03:00',end:'04:00',activity:'Pulizie',status:'In attesa',paid:'Non saldato',note:i===24?'COLLAUDO RICERCA':'Altro turno',compensation:{durationMinutes:60,breakdownValid:true,workCents:1000,forfaitCents:0,refundCents:0,totalCents:1000,rateCents:1000}}))};
+              if(['notificheMariannaTest','leggiNotificaMariannaTest'].includes(name))return {test:true,total:1,unread:name==='notificheMariannaTest'?1:0,entries:[{id:'synthetic-notice',read:name!=='notificheMariannaTest',title:'Prestazione modificata',detail:'Consulta il registro.',section:'audit',correction:true,at:'2026-01-02T10:00:00.000Z'}]};
+              if(name==='auditMariannaTest')return {test:true,total:1,entries:[{operation:'CORREZIONE_PRESTAZIONE_TEST',name:'Amministratore',at:'02/01/2026 11:00',detail:'Sara · Prima: 03:10 · Dopo: 03:20. Nessuna nuova approvazione richiesta.'}]};
+              if(name==='notificheAdminTest')return {test:true,entries:[],unread:0,total:0};
+              if(name==='identitaAdminTest')return {test:true,user:'admin@example.invalid',name:'Amministratore di prova',photo:''};
+              throw Error('Unmocked RPC '+name);
+            }
+            function runner(success=()=>{},failure=()=>{}){
+              return new Proxy({}, {get(_,name){
+                if(name==='withSuccessHandler')return callback=>runner(callback,failure);
+                if(name==='withFailureHandler')return callback=>runner(success,callback);
+                if(name==='withUserObject')return ()=>runner(success,failure);
+                return (...args)=>{window.uiMockCalls.push(name);setTimeout(()=>{let value;try{value=result(name,args)}catch(e){failure(e);return}success(value)},10)};
+              }});
+            }
+            window.google={script:{run:runner()}};
+          })();
+          """
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox'])
+              for label,width,height in [('desktop',1440,1000),('tablet',820,1180),('phone',390,844)]:
+                  context=browser.new_context(viewport={'width':width,'height':height})
+                  page=context.new_page()
+                  errors=[]
+                  page.on('pageerror',lambda e:errors.append(str(e)))
+                  page.add_init_script(mock)
+                  def isolate(route):
+                      if route.request.url=='https://marianna-preview.invalid/':
+                          route.fulfill(status=200,content_type='text/html; charset=utf-8',body=html)
+                      else:route.abort()
+                  page.route('**/*',isolate)
+                  page.goto('https://marianna-preview.invalid/')
+                  if width<=980:page.locator('#menuToggle').click()
+                  page.locator('[data-tab="segnalazioni"]').click()
+                  card=page.locator('.shift-report-card').first
+                  expect(card).to_be_visible(timeout=12000)
+                  expect(card.get_by_role('button',name='Accogli e modifica')).to_be_visible()
+                  assert card.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2"),label+' report card overflow'
+                  assert card.locator('textarea').evaluate("(e)=>e.getBoundingClientRect().width>=e.closest('.shift-report-secondary').clientWidth*.85"),label+' reason too narrow'
+                  page.screenshot(path='ui-screenshots/'+label+'-reports.png',full_page=True)
+                  card.get_by_role('button',name='Accogli e modifica').click()
+                  dialog=page.locator('#shiftCorrDialog')
+                  expect(dialog).to_be_visible()
+                  expect(page.locator('#shiftCorrForm')).to_be_visible(timeout=12000)
+                  assert dialog.evaluate("(e)=>!e.closest('[data-view]') && e.open"),label+' hidden modal ancestor'
+                  dialog.locator('[data-shift-corr-field="end"]').fill('03:20')
+                  dialog.locator('#shiftCorrReason').fill('Correzione grafica dimostrativa')
+                  dialog.get_by_role('button',name='Calcola anteprima').click()
+                  expect(dialog.get_by_role('button',name='Conferma e salva')).to_be_visible(timeout=12000)
+                  expect(dialog.locator('#shiftCorrResult')).to_contain_text('03:20')
+                  assert dialog.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2"),label+' modal overflow'
+                  page.screenshot(path='ui-screenshots/'+label+'-preview.png')
+                  dialog.get_by_role('button',name='Conferma e salva').click()
+                  page.locator('#portalConfirmDialog').get_by_role('button',name='Conferma',exact=True).click()
+                  expect(dialog.locator('#shiftCorrStatus')).to_have_text('Correzione registrata e verificata.',timeout=12000)
+                  expect(dialog.locator('#shiftCorrOriginal')).to_contain_text('03:20')
+                  expect(dialog.locator('#shiftCorrHistory')).to_contain_text('03:10')
+                  expect(dialog.locator('#shiftCorrHistory')).to_contain_text('03:20')
+                  dialog.get_by_role('button',name='Chiudi',exact=True).click()
+                  expect(dialog).not_to_be_visible()
+                  page.locator('#shiftReportsRefresh').click()
+                  expect(card).to_be_visible(timeout=12000)
+                  assert page.evaluate("uiMockCalls.filter(x=>x==='salvaCorrezionePrestazioneTest').length") == 1
+                  if width<=980:page.locator('#menuToggle').click()
+                  page.locator('[data-tab="prestazioni"]').click()
+                  expect(page.locator('#shiftFindCount')).to_contain_text('25 risultati',timeout=12000)
+                  assert page.locator('#items>article').count()==12
+                  page.locator('#shiftFindNext').click()
+                  expect(page.locator('#shiftFindPage')).to_have_text('Pagina 2 di 3')
+                  page.locator('#shiftFindJump').click()
+                  page.locator('#shiftFindNotes').fill('collaudo ricerca')
+                  expect(page.locator('#shiftFindCount')).to_contain_text('1 risultati')
+                  expect(page.locator('#items')).to_contain_text('COLLAUDO RICERCA')
+                  page.locator('#shiftFindPerson').select_option('sara')
+                  page.locator('#shiftFindFrom').fill('2020-01-01')
+                  page.locator('#shiftFindTo').fill('2020-01-31')
+                  expect(page.locator('#items>article')).to_have_count(1)
+                  page.screenshot(path='ui-screenshots/'+label+'-search.png',full_page=True)
+                  page.locator('#shiftFindClear').click()
+                  expect(page.locator('#shiftFindCount')).to_contain_text('25 risultati')
+                  if width<=980:page.locator('#menuToggle').click()
+                  page.locator('[data-tab="rettifiche"]').click()
+                  adjustment=page.locator('.shift-adjust-card').first
+                  expect(adjustment).to_be_visible(timeout=12000)
+                  form=adjustment.locator('.shift-adjust-form')
+                  expect(form).to_be_visible()
+                  assert adjustment.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2"),label+' settlement overflow'
+                  assert form.locator('input[maxlength="160"]').evaluate("(e)=>e.getBoundingClientRect().width>=e.closest('form').clientWidth*.85"),label+' reference too narrow'
+                  assert form.locator('input[type="checkbox"]').evaluate("(e)=>e.getBoundingClientRect().width>=18"),label+' checkbox too small'
+                  form.locator('input[type="date"]').fill('2025-01-01')
+                  form.locator('select').select_option('Contanti')
+                  form.locator('input[maxlength="160"]').fill('COLLAUDO GRAFICO')
+                  form.locator('input[type="checkbox"]').check()
+                  form.get_by_role('button',name='Controlla i dati del pagamento').click()
+                  expect(form).to_contain_text('Inserisci una data compresa')
+                  form.locator('input[type="date"]').fill('2026-01-02')
+                  page.screenshot(path='ui-screenshots/'+label+'-settlement.png',full_page=True)
+                  form.get_by_role('button',name='Controlla i dati del pagamento').click()
+                  confirm=page.locator('#portalConfirmDialog')
+                  expect(confirm).to_be_visible(timeout=12000)
+                  expect(confirm).to_contain_text('5,00')
+                  confirm.get_by_role('button',name='Annulla',exact=True).click()
+                  expect(confirm).not_to_be_visible()
+                  expect(form.get_by_role('button',name='Controlla i dati del pagamento')).to_be_enabled()
+                  assert 'salvaRegolamentoRettificaTest' not in page.evaluate('uiMockCalls')
+                  assert not errors,errors
+                  print('Browser UI verified:',label,flush=True)
+                  context.close()
+                  context=browser.new_context(viewport={'width':width,'height':height})
+                  page=context.new_page()
+                  errors=[]
+                  page.on('pageerror',lambda e:errors.append(str(e)))
+                  page.add_init_script(mock)
+                  def isolate_marianna(route):
+                      if route.request.url=='https://marianna-preview.invalid/':
+                          route.fulfill(status=200,content_type='text/html; charset=utf-8',body=marianna_html)
+                      else:route.abort()
+                  page.route('**/*',isolate_marianna)
+                  page.goto('https://marianna-preview.invalid/')
+                  page.locator('#notifBell').click()
+                  page.locator('#notifEntries').get_by_role('button',name=re.compile('Un lavoro è stato aggiornato')).click(timeout=12000)
+                  expect(page.locator('#auditPanel')).to_be_visible(timeout=12000)
+                  expect(page.locator('#auditRecent')).to_contain_text('Un lavoro di Sara è stato aggiornato')
+                  expect(page.locator('#auditRecent')).not_to_contain_text('03:20')
+                  expect(page.locator('#auditStatus')).to_contain_text('C’è una novità.')
+                  expect(page.locator('#auditFullResults')).not_to_be_visible()
+                  page.screenshot(path='ui-screenshots/'+label+'-marianna-simple-history.png',full_page=True)
+                  page.locator('#auditFullHistory summary').click()
+                  expect(page.locator('#auditFullResults')).to_be_visible()
+                  expect(page.locator('#auditFullResults')).to_contain_text('03:20')
+                  expect(page.locator('#auditFrom')).to_have_value('2026-01-01')
+                  expect(page.locator('#auditTo')).to_have_value('2026-01-02')
+                  expect(page.locator('#simpleHome')).not_to_be_visible()
+                  page.screenshot(path='ui-screenshots/'+label+'-marianna-history.png',full_page=True)
+                  assert not errors,errors
+                  print('Marianna notification navigation verified:',label,flush=True)
+                  context.close()
+              browser.close()
+          PY
+      - name: Save synthetic screenshots
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: candidate-admin-personal-ui
+          path: ui-screenshots/
+          retention-days: 7
+
+  staff-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: |
+          node --check tools/promotion-candidate-browser-fixture.cjs
+          node --check tools/promotion-candidate-browser-server.cjs
+          python3 -m py_compile tools/promotion-candidate-browser-staff.py
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - run: python3 tools/promotion-candidate-browser-staff.py
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        if: success()
+        with:
+          name: candidate-staff-ui
+          path: candidate-staff-screenshots/
+          retention-days: 7
