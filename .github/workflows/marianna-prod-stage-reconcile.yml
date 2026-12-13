@@ -1,4 +1,4 @@
-name: Marianna PROD - reconcile first backup attempt (read only)
+name: Marianna PROD - reconcile publication before writes (read only)
 on:
   push:
     branches: [prod]
@@ -58,9 +58,11 @@ jobs:
                   req(len(targets)==1 and targets[0]['deploymentConfig']['versionNumber']==expected,'active_deployment_mismatch')
                   versions=pages(base+'/versions','versions',read)
                   req(all(type(v.get('versionNumber')) is int for v in versions))
-                  recent=[v for v in versions if v.get('description')=='Marianna coordinated pre-release backup' and str(v.get('createTime',''))>='2026-12-13T16:09:00']
+                  latest={'central':7,'admin':5,'personal':3,'staff':5}[role]
+                  req(max([v['versionNumber'] for v in versions],default=0)==latest,'native_version_mismatch')
+                  recent=[v for v in versions if v.get('versionNumber')==latest]
                   req(len(recent)<=1)
-                  print(role,'active',expected,'latest_native',max([v['versionNumber'] for v in versions],default=0),'new_backup_attempt',recent[0]['versionNumber'] if recent else 'absent',flush=True)
+                  print(role,'active',expected,'latest_native',max([v['versionNumber'] for v in versions],default=0),'staged_candidate',recent[0]['versionNumber'] if recent else 'absent',flush=True)
               print('READ_ONLY_RECONCILIATION_COMPLETE',flush=True)
           except urllib.error.HTTPError as exc:
               print('Reconciliation blocked: HTTP',exc.code,flush=True);sys.exit(1)
