@@ -109,6 +109,21 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):self.api.adapter().observe("admin")
             setattr(self.api,key,False)
         self.assertEqual(self.writes(),[])
+    def test_transient_deployment_disagreement_reconciles_read_only(self):
+        x=self.api.adapter()
+        request=self.api.request
+        remaining=[1]
+        def once(kind,method,url,body):
+            result=request(kind,method,url,body)
+            if method=="GET" and "/deployments/" in url and remaining[0]:
+                remaining[0]-=1
+                result["deploymentConfig"]["versionNumber"]=2
+            return result
+        x.request=once
+        result=x.observe("admin")
+        self.assertEqual(result.version,3)
+        self.assertEqual(remaining,[0])
+        self.assertEqual(self.writes(),[])
     def test_test_environment_cannot_write(self):
         with self.assertRaisesRegex(ValueError,"writer_not_configured"):
             a.GoogleAdapter("TEST",self.api.ids,self.api.request,write_enabled=True,
