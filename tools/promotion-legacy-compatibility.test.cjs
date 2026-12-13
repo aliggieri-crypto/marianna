@@ -82,8 +82,11 @@ test('published legacy staff server still reads its own synthetic shifts with ce
  for(const [i,t] of f.tokens.entries()){
   const r=f.staff.riepilogoPersonaleTest(t,day,day);
   assert.equal(r.person,i?'sonia':'sara');
-  assert.ok(r.rows.some(row=>row.id===ids[i]));
-  assert.ok(!r.rows.some(row=>row.id===ids[1-i]));
+  // The actual published staff API returns times, not record IDs.
+  const own=i?'14:00':'09:00',other=i?'09:00':'14:00';
+  assert.ok(r.rows.some(row=>row.date===day&&row.start===own));
+  assert.ok(!r.rows.some(row=>row.start===other));
+  assert.equal(r.totals.approvedDue,i?2400:1000);
  }
  f.unchanged();
 });
