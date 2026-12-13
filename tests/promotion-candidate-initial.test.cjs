@@ -7,7 +7,7 @@ const path=require('node:path');
 const root=path.join(__dirname,'..','promotion-candidate');
 function read(name){return fs.readFileSync(path.join(root,name),'utf8');}
 function context(name,properties,active,effective,reply={ok:true,environment:'PROD',test:true,data:{success:true}}){
- const out={title:'',setTitle(v){this.title=v;return this;},addMetaTag(){return this;},setFaviconUrl(){return this;}};
+ const out={title:'',setTitle(v){this.title=v;return this;},addMetaTag(){return this;},setFaviconUrl(v){this.favicon=v;return this;}};
  const state={active,effective,requests:[],reply};
  const ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:k=>properties[k]||null})},Session:{getActiveUser:()=>({getEmail:()=>state.active}),getEffectiveUser:()=>({getEmail:()=>state.effective})},HtmlService:{createHtmlOutputFromFile:()=>out},Utilities:{getUuid:()=>'00000000-0000-4000-8000-000000000001',computeHmacSha256Signature:(data,key)=>Array.from(crypto.createHmac('sha256',key).update(data).digest())},UrlFetchApp:{fetch:(url,opts)=>{state.requests.push({url,opts});return {getResponseCode:()=>200,getContentText:()=>JSON.stringify(state.reply)}}},console:{warn(){}}});
  vm.runInContext(read(name),ctx);
@@ -40,4 +40,12 @@ test('all staged files parse; report names are consistent and diagnostic stays p
   const html=read(file);const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];assert.ok(scripts.length);for(const s of scripts)new vm.Script(s[1]);assert.ok(!html.includes('_TEST.pdf'));assert.ok(!html.includes('dati fittizi'));
  }
  const report=read('central/ReportPrestazioniPonteTest.gs');assert.ok(report.includes('function diagnosticaReportPrestazioniTest_()'));assert.ok(!report.includes('function diagnosticaReportPrestazioniTest()'));assert.ok(!report.includes('_TEST.pdf'));assert.ok(report.includes('righeEffettiveRettificheTest_'));assert.ok(report.includes('dettagliRettificheReportTest_'));
+});
+
+test('all PROD candidate entrypoints use the pinned red PNG and retain PROD guards',()=>{
+ const expected='https://raw.githubusercontent.com/aliggieri-crypto/marianna/4a5a69b6531ce7a6ea6b129546c0225ebf4dee62/assets/favicon-prod.png';
+ for(const name of ['admin/AdminTest.gs','personal/PonteIdentitaMariannaTest.gs','staff/Prestazioni.gs']){
+  const code=read(name);assert.ok(code.includes("setFaviconUrl('"+expected+"')"));assert.ok(!code.includes('favicon-dev.png'));new vm.Script(code);
+ }
+ const png=fs.readFileSync(path.join(root,'..','assets','favicon-prod.png'));assert.equal(png.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.ok(fs.readFileSync(path.join(root,'..','assets','favicon-prod.svg'),'utf8').includes('#a82b36'));
 });

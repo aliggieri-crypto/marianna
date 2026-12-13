@@ -562,7 +562,7 @@ function sameReviewItem_(a,b){return !!(a&&b&&['id','person','date','start','end
 function samePaymentItems_(fresh,original,items){if(!fresh||fresh.test!==true||fresh.person!==original.person||fresh.from!==original.from||fresh.to!==original.to||!fresh.canConfirm||!Array.isArray(fresh.items)||!Array.isArray(fresh.excluded)||fresh.excluded.some(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato'))return false;return items.every(item=>fresh.items.some(x=>x.id===item.id&&JSON.stringify(x)===JSON.stringify(item)))&&(items.length!==original.items.length||fresh.items.length===items.length);}
 const mariannaReadViews=new Map();
 function mariannaInvalidateReads_(){mariannaReadEpoch++;mariannaReadViews.clear();}
-function mariannaReadKey_(view){return ['home','review'].includes(view)?monteToday():[monteToday(),$('#start').value,$('#end').value].join('|');}
+function mariannaReadKey_(view){if(view==='audit')return [monteToday(),$('#auditFrom').value,$('#auditTo').value].join('|');return ['home','review'].includes(view)?monteToday():[monteToday(),$('#start').value,$('#end').value].join('|');}
 function mariannaCanReuse_(view){const r=mariannaReadViews.get(view);return !!(!mariannaWrites&&r&&r.key===mariannaReadKey_(view));}
 function mariannaRemember_(view,key,epoch){if(!mariannaWrites&&epoch===mariannaReadEpoch&&key===mariannaReadKey_(view))mariannaReadViews.set(view,{key,at:Date.now()});}
 function mariannaWriteRunner_(){
@@ -842,7 +842,7 @@ function changeTab(next,options){
  else if(tab==='newexpense'){if(!expensesCanRegister||!expenseCategoriesAt)loadExpenseCategories();}
  else if(tab==='movemoney'){if(!moveOpened&&!moveRequest){resetMoveMoney();moveOpened=true;}$('#moveDate').max=monteToday();}
  else if(tab==='newincome'){const el=$('#externalIncomeDate');el.max=monteToday();if(!el.value)el.value=monteToday();}
- else if(tab==='audit'){if(options?.auditDate){$('#auditFrom').value=options.auditDate.slice(0,7)+'-01';$('#auditTo').value=options.auditDate;}auditLoad();}
+ else if(tab==='audit'){if(options?.auditDate){$('#auditFrom').value=options.auditDate.slice(0,7)+'-01';$('#auditTo').value=options.auditDate;}auditLoad(!options?.auditDate&&!options?.auditRefresh);}
  else if(tab==='pressione'){if(!pressRequest&&!pressEditing&&!Array.from($('#pressForm').querySelectorAll('input[type=number]')).some(x=>x.value))pressResetForm();if(!pressCanReuse_())pressLoad();}
  else if(tab==='monte')monteLoad();
  else if(tab!=='report'&&(tab!=='budget'||!mariannaCanReuse_('budget')))refresh();
@@ -1790,12 +1790,18 @@ function auditNoticeMarianna_(e){
  const cancelled=/annullat/i.test(String(e.title||''));
  return {title:cancelled?'Un lavoro è stato annullato':'Un lavoro è stato aggiornato',detail:cancelled?'Gli amministratori hanno annullato un lavoro. Non devi approvarlo. Vedi le novità.':'Gli amministratori hanno aggiornato un lavoro. Non devi approvarlo di nuovo. Vedi le novità.'};
 }
-let auditSeq=0;
-function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#auditStatus'),out=$('#auditResults'),btn=$('#auditRefresh');
+let auditSeq=0,auditPending=null,auditRenderedKey=null;
+function auditLoad(reuse=false){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#auditStatus'),out=$('#auditResults'),btn=$('#auditRefresh');
  const now=new Date(),date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
  if(!from.value)from.value=date.slice(0,7)+'-01';if(!to.value)to.value=date;
- const seq=++auditSeq;out.replaceChildren();status.textContent='Caricamento…';btn.disabled=true;
- portalLoadingRunner_().withSuccessHandler(r=>{if(seq!==auditSeq)return;btn.disabled=false;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida.';return;}
+ const key=mariannaReadKey_('audit'),epoch=mariannaReadEpoch;
+ if(reuse===true&&(mariannaCanReuse_('audit')||(auditPending&&auditPending.key===key&&auditPending.epoch===epoch)))return;
+ mariannaReadViews.delete('audit');
+ const seq=++auditSeq;auditPending={key,epoch};if(auditRenderedKey!==key){out.replaceChildren();auditRenderedKey=null;}
+ status.textContent=auditRenderedKey===key?'Dati precedenti · aggiornamento in corso…':'Caricamento…';btn.disabled=true;
+ const settle=()=>{if(seq!==auditSeq)return false;auditPending=null;btn.disabled=false;if(epoch!==mariannaReadEpoch||key!==mariannaReadKey_('audit')){status.textContent='Dati da aggiornare. Premi Aggiorna.';return false;}return true;};
+ portalLoadingRunner_().withSuccessHandler(r=>{if(!settle())return;if(!r||r.test!==true||!Array.isArray(r.entries)){status.textContent='Risposta non valida. Premi Aggiorna.';return;}
+ out.replaceChildren();
  const labels={CORREZIONE_PRESTAZIONE_TEST:'Correzione prestazione',REGISTRA_PRESTAZIONE_TEST:'Registrazione prestazione',MODIFICA_STATO_PRESTAZIONE:'Decisione sulla prestazione',CONFERMA_PAGAMENTO_TEST:'Pagamento registrato',REGISTRA_SPESA_TEST:'Registrazione spesa',REGISTRA_PRESSIONE_TEST:'Sessione pressione',IMPOSTA_FORFAIT_TEST:'Modifica forfait',IMPOSTA_MONTE_ORE_TEST:'Modifica monte ore',REGISTRA_ENTRATA_TEST:'Registrazione entrata',RILEVA_SALDO_POSTE_TEST:'Rilevazione saldo Poste'};
  const recent=document.createElement('div');recent.id='auditRecent';
  r.entries.slice(0,10).forEach(e=>{const summary=auditSummaryMarianna_(e),card=document.createElement('article');card.className='audit-entry';card.append(simpleNode('strong',summary.title),simpleNode('p',summary.message),simpleNode('small',String(e.at||'')));recent.append(card);});
@@ -1809,9 +1815,10 @@ function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#audi
  }
  const shown=Math.min(10,r.entries.length);
  status.textContent=r.total===0?'Non ci sono novità in questo periodo.':(shown===1?'C’è una novità.':'Novità mostrate: '+shown+'.')+' '+(r.total>r.entries.length?'Lo storico mostra '+r.entries.length+' di '+r.total+' operazioni. Scegli un periodo più breve per vedere le altre.':'Se vuoi, puoi leggere tutti i dettagli nello storico.');
- }).withFailureHandler(()=>{if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditMariannaTest(from.value,to.value);
+ auditRenderedKey=key;mariannaRemember_('audit',key,epoch);
+ }).withFailureHandler(()=>{if(!settle())return;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditMariannaTest(from.value,to.value);
 }
-$('#auditRefresh').addEventListener('click',auditLoad);
+$('#auditRefresh').addEventListener('click',()=>auditLoad());
 
 
 function simpleNode(tag,value,cls){const e=document.createElement(tag);if(value!==undefined)e.textContent=String(value);if(cls)e.className=cls;return e;}
@@ -2009,7 +2016,7 @@ changeTab('home',{focus:false});
   r.entries.forEach(e=>{
    const wrap=document.createElement('div'),b=document.createElement('button'),title=document.createElement('strong'),detail=document.createElement('span'),time=document.createElement('small');
    wrap.className='notif-entry'+(e.read?'':' unread');b.type='button';const notice=auditNoticeMarianna_(e);title.textContent=(e.read?'':'• ')+notice.title;detail.textContent=notice.detail;const d=new Date(e.at);time.textContent=Number.isNaN(d.getTime())?'':d.toLocaleString('it-IT',{timeZone:'Europe/Rome',dateStyle:'medium',timeStyle:'short'});
-   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;const open=()=>{dialog.close();if(e.correction)mariannaInvalidateReads_();const options=e.correction&&e.section==='audit'&&!Number.isNaN(d.getTime())?{auditDate:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(d)}:undefined;changeTab(e.section,options);};if(e.read){open();return;}request('mark',e.id,false,open);});
+   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;const open=()=>{dialog.close();if(e.correction)mariannaInvalidateReads_();const options=e.correction&&e.section==='audit'&&!Number.isNaN(d.getTime())?{auditDate:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(d)}:e.section==='audit'?{auditRefresh:true}:undefined;changeTab(e.section,options);};if(e.read){open();return;}request('mark',e.id,false,open);});
   });
   
  }

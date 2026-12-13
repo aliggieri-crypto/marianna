@@ -6,7 +6,7 @@ function doGet() {
   const who=checkAdmin_();
   const output=HtmlService.createHtmlOutputFromFile('Admin').addMetaTag('viewport','width=device-width, initial-scale=1');
   try{output.setTitle(titoloSchedaAdminTest_(who));}catch(e){try{output.setTitle('Gestionale Marianna - Amministratore');}catch(ignored){}}
-  try{output.setFaviconUrl('https://raw.githubusercontent.com/aliggieri-crypto/marianna/b3d9466766917f97b25ddb91753b1b7f614b9f10/assets/favicon-dev.png');}catch(e){console.warn('Favicon non disponibile.');}
+  try{output.setFaviconUrl('https://raw.githubusercontent.com/aliggieri-crypto/marianna/4a5a69b6531ce7a6ea6b129546c0225ebf4dee62/assets/favicon-prod.png');}catch(e){console.warn('Favicon non disponibile.');}
   return output;
 }
 function aggiornaStatoTest(id,status) {
