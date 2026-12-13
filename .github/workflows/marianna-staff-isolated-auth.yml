@@ -1,0 +1,36 @@
+name: Marianna DEV - isolated staff authentication integration
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'tools/staff-isolated-*'
+      - 'tests/staff-isolated-auth.test.cjs'
+      - 'backend/Prestazioni.gs'
+      - 'backend/AreaPersonale.html'
+      - '.github/workflows/marianna-staff-isolated-auth.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: |
+          node --check tools/staff-isolated-fixture.cjs
+          node --check tools/staff-isolated-server.cjs
+          python3 -m py_compile tools/staff-isolated-browser.py
+          node --test tests/*.test.cjs
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - run: python3 tools/staff-isolated-browser.py
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: isolated-staff-fixture-screenshots
+          path: isolated-staff-screenshots/
+          retention-days: 7
