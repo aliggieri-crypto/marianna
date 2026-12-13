@@ -10,6 +10,7 @@ from pathlib import Path
 import copy
 import re
 import json
+import urllib.error
 
 _spec = importlib.util.spec_from_file_location("offline",Path(__file__).with_name("promotion-release-offline.py"))
 offline = importlib.util.module_from_spec(_spec)
@@ -151,8 +152,22 @@ def coordinated_stage(adapter,plan,sources,gates):
             old=initial[role]
             verify_state(adapter,role,old,old.version,old.published,old.editor)
         return {"status":"STAGED_AWAITING_PUBLICATION_APPROVAL","journal":journal}
-    except Exception:
-        return {"status":"STOP_RECONCILE","journal":copy.deepcopy(journal)}
+    except Exception as exc:
+        # Fixed safe categories only; no API response body, URL or traceback.
+        allowed={"state_changed_before_mutation","checkpoint_identity_mismatch",
+                 "live_write_not_authorized","stage_write_not_authorized",
+                 "mutation_without_checkpoint","gate_not_independently_verified",
+                 "observed_state_mismatch","unstable_observation",
+                 "invalid_version_response","invalid_backup_version","backup_readback_failed",
+                 "checkpoint_not_persisted","clearance_not_current","checkpoint_readback_failed",
+                 "editor_response_mismatch","release_readback_failed","backup_unverified",
+                 "deployment_read_disagreement","unexpected_checkpoint_history",
+                 "redirect_blocked","project_read_not_allowed","mutation_forbidden"}
+        reason=str(exc) if isinstance(exc,ValueError) and str(exc) in allowed else ""
+        http_code=exc.code if isinstance(exc,urllib.error.HTTPError) and type(exc.code) is int and 400<=exc.code<=599 else None
+        return {"status":"STOP_RECONCILE","journal":copy.deepcopy(journal),
+                "diagnostic":{"kind":"http" if http_code else "timeout" if isinstance(exc,TimeoutError) else "validation" if isinstance(exc,ValueError) else "other",
+                              "http":http_code,"reason":reason}}
 
 def coordinated_publish(adapter,plan,sources,gates,journal):
     """Separate invocation, after actual authorization and OAuth checks.
