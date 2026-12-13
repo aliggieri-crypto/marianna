@@ -301,3 +301,6 @@ Il proprietario ha autorizzato la predisposizione di una credenziale Google aggi
 
 
 Il proprietario conferma creazione dell'account di servizio dedicato marianna-release nel progetto Cloud Marianna Automazione DEV, senza ruoli aggiuntivi, e abilitazione Google Docs API. Conferma dichiarativa, non verifica API. Restano condivisione del solo registro privato con l'identità tecnica e autenticazione GitHub Actions protetta, da verificare prima di qualsiasi staging. Nessuna chiave ricevuta o salvata in Git. Nessuna pubblicazione autorizzata.
+
+
+Condivisione del registro privato confermata mediante readback Drive: esattamente due permessi, proprietario e account di servizio dedicato come writer; nessun accesso generale. Prossimo passaggio: configurare credenziale JSON dedicata esclusivamente nel secret di ambiente marianna-prod denominato GOOGLE_RELEASE_JOURNAL_CREDENTIALS, e identificativo del documento nel secret GOOGLE_RELEASE_JOURNAL_DOC_ID. Scelta operativa per limitare interventi manuali, senza ampliare ruoli IAM o modificare protezioni; credenziale da custodire fuori da chat/Git/log e revocare se esposta. Nessuna credenziale ancora acquisita, nessuna modifica dei portali PROD.
