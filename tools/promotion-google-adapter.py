@@ -135,13 +135,21 @@ class GoogleAdapter:
     def observe(self,role):
         # Two complete consecutive matching reads, bounded. No mutation retries.
         prev=None
-        for i in range(3):
-            current,target=self._once(role)
+        # Google deployment list and direct GET may briefly disagree after PUT.
+        # Retry ONLY complete reads; never repeat a PUT or accept disagreement.
+        for i,delay in enumerate((0,2,5,10,20,30)):
+            if delay:self.sleep(delay)
+            try:
+                current,target=self._once(role)
+            except ValueError as exc:
+                if str(exc) not in ("deployment_read_disagreement","deployment_changed_during_read"):raise
+                prev=None
+                if i==5:raise
+                continue
             if current==prev:
                 self._last[role]=(copy.deepcopy(current),copy.deepcopy(target))
                 return current
             prev=current
-            if i<2: self.sleep(2)
         raise ValueError("unstable_observation")
 
     def verify_gates(self,gates):
