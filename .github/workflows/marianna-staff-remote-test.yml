@@ -14,7 +14,7 @@ permissions:
 jobs:
   public-gates:
     if: github.ref == 'refs/heads/dev-ottimizzazione'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
@@ -33,7 +33,7 @@ jobs:
   authenticated-read-only:
     if: github.ref == 'refs/heads/dev-ottimizzazione' && github.event_name == 'workflow_dispatch' && inputs.authorized_test_links
     needs: public-gates
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: marianna-dev
     steps:
