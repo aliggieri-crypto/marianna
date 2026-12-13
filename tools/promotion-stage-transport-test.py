@@ -2,6 +2,9 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import io
+import urllib.error
+from unittest.mock import patch, Mock
 
 spec=importlib.util.spec_from_file_location("stage_transport",Path(__file__).with_name("promotion-stage-transport.py"))
 s=importlib.util.module_from_spec(spec);spec.loader.exec_module(s)
@@ -60,6 +63,25 @@ class Tests(unittest.TestCase):
         self.t.request=fail
         with self.assertRaises(TimeoutError):self.t("project","POST",self.base+"/versions",{"description":"Marianna coordinated pre-release backup"})
         self.assertEqual(len(self.calls),1)
+    def test_http_only_retries_transient_get(self):
+        for method in ("GET","POST","PUT"):
+            opener=Mock()
+            opener.open.side_effect=[urllib.error.HTTPError(self.base,429,"",{},None),
+                                     io.BytesIO(b'{"ok":true}')]
+            with patch.object(s.urllib.request,"build_opener",return_value=opener),patch.object(s.time,"sleep"):
+                if method=="GET":
+                    self.assertEqual(s.http(method,self.base,"synthetic",None),{"ok":True})
+                    self.assertEqual(opener.open.call_count,2)
+                else:
+                    with self.assertRaises(urllib.error.HTTPError):s.http(method,self.base,"synthetic",{})
+                    self.assertEqual(opener.open.call_count,1)
+    def test_read_retries_are_bounded_and_do_not_retry_denials(self):
+        for code,count in ((429,4),(403,1)):
+            opener=Mock()
+            opener.open.side_effect=urllib.error.HTTPError(self.base,code,"",{},None)
+            with patch.object(s.urllib.request,"build_opener",return_value=opener),patch.object(s.time,"sleep"):
+                with self.assertRaises(urllib.error.HTTPError):s.http("GET",self.base,"synthetic",None)
+            self.assertEqual(opener.open.call_count,count)
     def test_redirect_denied(self):
         with self.assertRaisesRegex(ValueError,"redirect_blocked"):s.NoRedirect().redirect_request(None,None,302,"",{},"https://other.invalid")
 
