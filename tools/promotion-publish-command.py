@@ -28,6 +28,9 @@ CANDIDATE=s.CANDIDATE
 STAGE_RUN="49134011888-1"
 STAGED_VERSIONS={"central":(6,7),"admin":(4,5),"personal":(2,3),"staff":(4,5)}
 PREFIX="MARIANNA_PUBLISH_CLEARANCE_V1 "
+RECON_PREFIX="MARIANNA_PUBLISH_RECONCILIATION_V1 "
+PRIOR_RUN="49139719334-1"
+RECON_RUN="49140340159"
 EVIDENCE=("config","schema","backup","maintenance","automation","new_writes_disabled","staff_oauth")
 FIELDS={"candidate","operation","request","issued","expires","approval","backup_ref","stage_run","stage_digest","evidence"}
 
@@ -40,12 +43,32 @@ class Clearance:
         self.record=None
         self.staged=None
         self.gates=None
+        self.reconciliation=None
 
     def read(self):
         _,_,doc=self.store.observe()
         records=[json.loads(line[len(PREFIX):]) for line in doc.splitlines() if line.startswith(PREFIX)]
-        require(len(records)==1,"missing_or_ambiguous_publication_clearance")
-        r=records[0]
+        matches=[r for r in records if r.get("request")==self.key]
+        require(len(matches)==1,"missing_or_ambiguous_publication_clearance")
+        r=matches[0]
+        reconciliations=[json.loads(line[len(RECON_PREFIX):]) for line in doc.splitlines() if line.startswith(RECON_PREFIX)]
+        if len(records)==2:
+            require(len(reconciliations)==1,"publication_reconciliation_required")
+            recon=reconciliations[0]
+            require(set(recon)=={"candidate","previous_run","metadata_run","previous_request","new_request","result"}
+                    and recon["candidate"]==CANDIDATE and recon["previous_run"]==PRIOR_RUN
+                    and recon["metadata_run"]==RECON_RUN and recon["new_request"]==self.key
+                    and recon["result"]=="ZERO_CHECKPOINTS_ACTIVE_VERSIONS_UNCHANGED","invalid_publication_reconciliation")
+            old=[x for x in records if x.get("request")==recon["previous_request"]]
+            require(len(old)==1 and old[0]!=r and old[0].get("candidate")==CANDIDATE
+                    and old[0].get("operation")=="PUBLISH" and old[0].get("issued",0)<r.get("issued",0),
+                    "previous_publication_clearance_mismatch")
+        else:
+            require(len(records)==1 and not reconciliations,"unexpected_publication_reconciliation")
+            recon=None
+        if self.record is not None:
+            require(recon==self.reconciliation,"publication_reconciliation_changed")
+        else:self.reconciliation=copy.deepcopy(recon)
         require(type(r) is dict and set(r)==FIELDS and r["candidate"]==CANDIDATE and
                 r["operation"]=="PUBLISH" and r["request"]==self.key and r["stage_run"]==STAGE_RUN,
                 "publication_clearance_scope_mismatch")
@@ -87,7 +110,11 @@ class Clearance:
         try:
             r,rows,approval=self.read()
             return self.gates==gates and r==self.record and rows==self.staged and approval==gates.approval_ref
-        except Exception:
+        except Exception as exc:
+            allowed={"publication_clearance_expired","publication_checkpoint_changed","stage_chain_mismatch","publication_reconciliation_changed","previous_publication_requires_reconciliation","wrong_journal","missing_revision"}
+            reason=str(exc) if isinstance(exc,ValueError) and str(exc) in allowed else ""
+            code=getattr(exc,"code",None)
+            print("Publication gate check failed:",type(exc).__name__,reason,code if type(code) is int and 400<=code<=599 else "",flush=True)
             return False
 
     def verify_progress(self,gates,rows):
@@ -117,6 +144,8 @@ def run_publication(plan,sources,ids,tokens,store,key,*,request=t.stage.http,clo
         recovery_check=lambda _:False,publication_check=clearance.verify_progress,
         journal_store=save,write_enabled=True,sleep=sleep)
     result=engine.coordinated_publish(adapter,plan,sources,gates,clearance.staged)
+    if result["status"]=="STOP_RECONCILE":
+        print("Publication diagnostic",json.dumps(result["diagnostic"],sort_keys=True),flush=True)
     require(result["status"]=="PUBLISHED_AWAITING_LIVE_CHECKS","publication_stopped_reconcile")
     require(all(row["phase"]=="published_verified" for row in result["journal"].values()),"publication_incomplete")
     return result
