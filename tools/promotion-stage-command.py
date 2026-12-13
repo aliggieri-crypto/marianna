@@ -105,6 +105,9 @@ def run_stage(plan,sources,ids,tokens,store,request_key,*,request=transport_modu
         recovery_check=lambda _:False,publication_check=lambda *_:False,
         journal_store=save,write_enabled=True,sleep=sleep)
     result=engine.coordinated_stage(adapter,plan,sources,gates)
+    if result["status"]=="STOP_RECONCILE":
+        # Engine emits a strictly limited error category, never API content.
+        print("Stage diagnostic",json.dumps(result["diagnostic"],sort_keys=True),flush=True)
     require(result["status"]=="STAGED_AWAITING_PUBLICATION_APPROVAL","stage_stopped_reconcile")
     require(all(row["phase"]=="staged" for row in result["journal"].values()),"incomplete_stage")
     return result
