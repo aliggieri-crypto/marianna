@@ -38,19 +38,21 @@ class GoogleAdapter:
     writer and no production entrypoint. Synthetic tests exercise request shapes.
     """
     def __init__(self,environment,ids,request,*,gate_check=None,recovery_check=None,
-                 journal_store=None,write_enabled=False,sleep=time.sleep):
+                 journal_store=None,publication_check=None,write_enabled=False,sleep=time.sleep):
         require(environment in inventory.SPECS,"unknown_environment")
         require(set(ids)==set(ROLES) and len(set(ids.values()))==4,"project_set_invalid")
         require(all(isinstance(x,str) and re.fullmatch(r"[A-Za-z0-9_-]+",x)
                     for x in ids.values()),"project_id_invalid")
         require(not write_enabled or (environment=="PROD" and callable(gate_check)
-                and callable(recovery_check) and callable(journal_store)),"writer_not_configured")
+                and callable(recovery_check) and callable(journal_store) and callable(publication_check)),"writer_not_configured")
         self.environment=environment
         self.ids=dict(ids)
         self.request=request
         self.gate_check=gate_check
         self.recovery_check=recovery_check
         self.journal_store=journal_store
+        self.publication_check=publication_check
+        self._publication_journal=None
         self.write_enabled=write_enabled
         self.sleep=sleep
         self._verified_gates=None
@@ -144,8 +146,16 @@ class GoogleAdapter:
 
     def verify_gates(self,gates):
         self._verified_gates=None
+        self._publication_journal=None
         if not self.write_enabled or not self.gate_check(gates): return False
         self._verified_gates=gates
+        return True
+
+    def verify_publication(self,gates,journal):
+        self._publication_journal=None
+        if not self.write_enabled or self._verified_gates!=gates or not self.publication_check(gates,journal):
+            return False
+        self._publication_journal=copy.deepcopy(journal)
         return True
 
     def verify_recovery(self,gates):
@@ -199,6 +209,14 @@ class GoogleAdapter:
 
     def point_deployment(self,role,version):
         target=self._before(role,("pointer_attempt","recovery_pointer_attempt"))
+        if self._checkpoint[role]["phase"]=="pointer_attempt":
+            require(self._publication_journal is not None
+                    and self._publication_journal[role]["phase"]=="staged"
+                    and self._publication_journal[role]["release"]==version
+                    and self.publication_check(self._verified_gates,self._publication_journal),
+                    "publication_not_authorized")
+        else:
+            require(self._recovering,"recovery_not_authorized")
         require(type(version) is int and version>0,"invalid_version")
         cfg=target["deploymentConfig"]
         config={k:cfg[k] for k in ("scriptId","manifestFileName","description") if k in cfg}
