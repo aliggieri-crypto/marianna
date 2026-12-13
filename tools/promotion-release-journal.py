@@ -46,7 +46,7 @@ class Journal:
         require(isinstance(doc_id,str) and re.fullmatch(r"[A-Za-z0-9_-]+",doc_id),"invalid_document")
         require(isinstance(run_key,str) and re.fullmatch(r"[0-9]+-[0-9]+",run_key),"invalid_run")
         require(isinstance(candidate,str) and re.fullmatch(r"[a-f0-9]{40}",candidate),"invalid_candidate")
-        require(mode in ("STAGE","PROBE_SYNTHETIC"),"invalid_mode")
+        require(mode in ("STAGE","PUBLISH","RECOVERY","PROBE_SYNTHETIC"),"invalid_mode")
         self.doc_id=doc_id
         self.run_key=run_key
         self.candidate=candidate
