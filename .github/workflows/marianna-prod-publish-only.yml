@@ -36,7 +36,7 @@ jobs:
           PY
       - uses: actions/checkout@v4
         with:
-          ref: 512cde804c23232c46180c75dafd6d5c123df3ec
+          ref: 87ca441fbe4e970ce9daf9d5e5619b86feb2b67a
           path: candidate
           fetch-depth: 0
           persist-credentials: false
