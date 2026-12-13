@@ -1,4 +1,4 @@
-"""Coordinated publication command core. DEV rehearsal only; no live entrypoint.
+"""Coordinated publication command core. DEV rehearsal until a separately authorized workflow is installed.
 
 Consumes an exact successful staging journal and a separate, short-lived
 publication authorization. External evidence is an operator attestation;
@@ -7,6 +7,7 @@ no automatic claim of OAuth, schema readiness, or maintenance.
 import copy
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -119,3 +120,32 @@ def run_publication(plan,sources,ids,tokens,store,key,*,request=t.stage.http,clo
     require(result["status"]=="PUBLISHED_AWAITING_LIVE_CHECKS","publication_stopped_reconcile")
     require(all(row["phase"]=="published_verified" for row in result["journal"].values()),"publication_incomplete")
     return result
+
+def main():
+    require(os.environ.get("GITHUB_REF")=="refs/heads/prod","wrong_branch")
+    require(sys.argv[1:]==["--publish-only"],"invalid_command")
+    require(os.environ.get("GITHUB_RUN_ATTEMPT")=="1","rerun_forbidden")
+    plan=json.loads((engine.offline.ROOT/"promotion-release-plan.json").read_text())
+    sources,_=engine.offline.inspect_plan(plan)
+    require(plan["candidateSourceCommit"]==CANDIDATE,"wrong_candidate")
+    key=os.environ["PUBLISH_REQUEST_KEY"]
+    store=s.journal_module.live_journal(CANDIDATE,mode="PUBLISH")
+    # Deny missing approval/evidence before obtaining Apps Script access.
+    Clearance(store,key).begin()
+    ids={r:os.environ["ID_"+r.upper()].strip() for r in engine.ROLES}
+    tokens=(s.inventory.oauth("READ_TOKEN",s.inventory.SCOPES["PROD"]),
+            s.inventory.oauth("WRITE_TOKEN","https://www.googleapis.com/auth/script.projects"),
+            s.inventory.oauth("DEPLOY_TOKEN",s.inventory.DEPLOY_SCOPE))
+    result=run_publication(plan,sources,ids,tokens,store,key)
+    for role in engine.ROLES:
+        row=result["journal"][role]
+        print(role,"published",row["release"],"backup",row["backup"],"readback verified",flush=True)
+    print("Publication readback complete; live checks and any feature activation remain separate.",flush=True)
+
+if __name__=="__main__":
+    try:main()
+    except Exception as exc:
+        reason=str(exc) if isinstance(exc,ValueError) and re.fullmatch(r"[a-z_]+",str(exc)) else ""
+        code=getattr(exc,"code",None)
+        print("Publication stopped:",type(exc).__name__,reason,code if type(code) is int and 400<=code<=599 else "",flush=True)
+        sys.exit(1)
