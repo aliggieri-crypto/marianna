@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "status": "BLOCKED_NOT_AUTHORIZED",
-  "candidateSourceCommit": "70b842a05400962f5ce768530ae154514a628000",
+  "candidateSourceCommit": "34fbb99c2ac6844ba1bbf257ec9eb835938e417c",
   "inventoryRun": 49114940430,
-  "lastVerifiedCandidateRun": 49120005571,
+  "lastVerifiedCandidateRun": 49120677327,
   "projects": {
     "admin": {
       "version": 3,
@@ -338,7 +338,8 @@
   "blockers": [
     "Manifest and authorization scope compatibility",
     "Configuration preflight and fresh schema validation before migration; six existing headers previously checked",
-    "Functional browser verification and release backup",
-    "Explicit production release authorization"
-  ]
+    "Explicit production release authorization",
+    "Executable coordinated release and rollback procedure; verified private backup; live post-release checks"
+  ],
+  "lastVerifiedBrowserRun": 49120677342
 }
