@@ -96,6 +96,33 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"publication_stopped_reconcile"):x.run()
         self.assertEqual(x.f.mutations,[("central","editor"),("central","pointer")])
         self.assertEqual(x.store.seq,2)
+    def test_reconciled_zero_checkpoint_attempt(self):
+        x=Fixture()
+        old=copy.deepcopy(x.record)
+        old.update(request="8"*32,issued=NOW-2000,expires=NOW-1900)
+        x.f.docs.text+=p.PREFIX+json.dumps(old)+"\n"
+        x.permit()
+        with self.assertRaisesRegex(ValueError,"publication_reconciliation_required"):x.run()
+        self.assertEqual(x.f.calls,[])
+        recon={"candidate":p.CANDIDATE,"previous_run":p.PRIOR_RUN,
+               "metadata_run":p.RECON_RUN,"previous_request":old["request"],
+               "new_request":KEY,"result":"ZERO_CHECKPOINTS_ACTIVE_VERSIONS_UNCHANGED"}
+        x.f.docs.text+=p.RECON_PREFIX+json.dumps(recon)+"\n"
+        self.assertEqual(x.run()["status"],"PUBLISHED_AWAITING_LIVE_CHECKS")
+    def test_reconciled_attempt_with_checkpoint_blocked(self):
+        x=Fixture()
+        old=copy.deepcopy(x.record)
+        old.update(request="8"*32,issued=NOW-2000,expires=NOW-1900)
+        x.f.docs.text+=p.PREFIX+json.dumps(old)+"\n"
+        x.permit()
+        recon={"candidate":p.CANDIDATE,"previous_run":p.PRIOR_RUN,
+               "metadata_run":p.RECON_RUN,"previous_request":old["request"],
+               "new_request":KEY,"result":"ZERO_CHECKPOINTS_ACTIVE_VERSIONS_UNCHANGED"}
+        x.f.docs.text+=p.RECON_PREFIX+json.dumps(recon)+"\n"
+        prior=p.s.journal_module.Journal("synthetic_doc",p.PRIOR_RUN,p.CANDIDATE,x.f.docs.request,mode="PUBLISH")
+        prior(x.staged)
+        with self.assertRaisesRegex(ValueError,"previous_publication_requires_reconciliation"):x.run()
+        self.assertEqual(x.f.calls,[])
     def test_transport_refuses_other_target_version_and_new_versions(self):
         x=Fixture();f=x.f
         targets={r:{"deployment":f.pins[r],"version":v[1]} for r,v in p.STAGED_VERSIONS.items()}
