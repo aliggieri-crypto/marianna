@@ -4,7 +4,7 @@ window/backup may supply a live adapter. CI uses an in-memory adapter only.
 No credentials, network client, data migration or flag activation in this file.
 """
 from dataclasses import dataclass
-from typing import Protocol, Mapping
+from typing import Protocol
 import importlib.util
 from pathlib import Path
 import copy
@@ -47,6 +47,8 @@ class Gates:
 class Adapter(Protocol):
     def observe(self,role: str) -> Snapshot: ...
     def verify_gates(self,gates: Gates) -> bool: ...
+    def verify_recovery(self,gates: Gates) -> bool: ...
+    def checkpoint(self,journal: dict) -> None: ...
     def create_version(self,role: str,label: str) -> int: ...
     def read_version(self,role: str,version: int) -> dict: ...
     def put_editor(self,role: str,source: dict) -> None: ...
@@ -103,29 +105,35 @@ def coordinated_release(adapter,plan,sources,gates):
                    "metadata":offline.sha(json.dumps(initial[role].deployment_metadata,sort_keys=True,separators=(",",":")))}
              for role in ROLES}
     try:
+        adapter.checkpoint(copy.deepcopy(journal))
         # All native backups verified before any editor or pointer update.
         for role in ROLES:
             check_gates(adapter,gates,plan)
             old=initial[role]
             verify_state(adapter,role,old,old.version,old.published,old.editor)
             journal[role]["phase"]="backup_attempt"
+            adapter.checkpoint(copy.deepcopy(journal))
             v=adapter.create_version(role,"pre-release backup")
             require(type(v) is int and v>old.version,"invalid_backup_version")
             require(adapter.read_version(role,v)==old.editor,"backup_readback_failed")
             journal[role].update(backup=v,phase="backup_verified")
+            adapter.checkpoint(copy.deepcopy(journal))
         # Stage all versions before switching any public deployment.
         for role in ROLES:
             check_gates(adapter,gates,plan)
             old=initial[role]
             verify_state(adapter,role,old,old.version,old.published,old.editor)
             journal[role]["phase"]="editor_attempt"
+            adapter.checkpoint(copy.deepcopy(journal))
             adapter.put_editor(role,candidate[role])
             verify_state(adapter,role,old,old.version,old.published,candidate[role])
             journal[role]["phase"]="version_attempt"
+            adapter.checkpoint(copy.deepcopy(journal))
             v=adapter.create_version(role,"reviewed candidate")
             require(type(v) is int and v>journal[role]["backup"],"invalid_release_version")
             require(adapter.read_version(role,v)==candidate[role],"release_readback_failed")
             journal[role].update(release=v,phase="staged")
+            adapter.checkpoint(copy.deepcopy(journal))
         # Central first, then clients. Observe each before and after the switch.
         for role in ROLES:
             check_gates(adapter,gates,plan)
@@ -134,9 +142,11 @@ def coordinated_release(adapter,plan,sources,gates):
             verify_state(adapter,role,old,old.version,old.published,candidate[role])
             require(adapter.read_version(role,v)==candidate[role],"staged_version_drift")
             journal[role]["phase"]="pointer_attempt"
+            adapter.checkpoint(copy.deepcopy(journal))
             adapter.point_deployment(role,v)
             verify_state(adapter,role,old,v,candidate[role],candidate[role])
             journal[role]["phase"]="published_verified"
+            adapter.checkpoint(copy.deepcopy(journal))
         check_gates(adapter,gates,plan)
         for role in ROLES:
             verify_state(adapter,role,initial[role],journal[role]["release"],candidate[role],candidate[role])
@@ -152,10 +162,11 @@ def coordinated_recovery(adapter,plan,sources,gates,journal):
     unknown pointers, unverified native backups or uncertain gates stop recovery.
     """
     check_gates(adapter,gates,plan)
+    require(adapter.verify_recovery(gates),"recovery_not_independently_verified")
+    journal=copy.deepcopy(journal)
     require(set(journal)==set(ROLES),"invalid_recovery_journal")
     observed={}
     originals={}
-    proposed={}
     for role in ROLES:
         row=journal[role]
         s=adapter.observe(role)
@@ -180,20 +191,26 @@ def coordinated_recovery(adapter,plan,sources,gates,journal):
             require(backup is not None,"backup_missing")
         observed[role]=s
         originals[role]=old
-        proposed[role]=expected_candidate
     try:
         for role in reversed(ROLES):
             check_gates(adapter,gates,plan)
+            require(adapter.verify_recovery(gates),"recovery_not_independently_verified")
             s=observed[role]
             old=originals[role]
             ver=plan["projects"][role]["version"]
             verify_state(adapter,role,s,s.version,s.published,s.editor)
             if s.version!=ver:
+                journal[role]["phase"]="recovery_pointer_attempt"
+                adapter.checkpoint(copy.deepcopy(journal))
                 adapter.point_deployment(role,ver)
                 verify_state(adapter,role,s,ver,old,s.editor)
             if s.editor!=old:
+                journal[role]["phase"]="recovery_editor_attempt"
+                adapter.checkpoint(copy.deepcopy(journal))
                 adapter.put_editor(role,old)
             verify_state(adapter,role,s,ver,old,old)
+            journal[role]["phase"]="recovered_verified"
+            adapter.checkpoint(copy.deepcopy(journal))
         return "RECOVERED_AWAITING_LIVE_CHECKS"
     except Exception:
         return "STOP_RECONCILE"
