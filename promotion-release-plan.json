@@ -83,11 +83,11 @@
           "candidateGitBlob": "fba636cd6f8c233eb88d028df3c17a3553192920"
         },
         {
-          "name": null,
+          "name": "ValidazioneEconomica",
           "type": "SERVER_JS",
           "baselineSha256": "a67233e02a884b95a2cdf42764247adff7fe6ae4c7cd7b742f9353dfe7b383b5",
           "action": "preserve_exact",
-          "blocker": "actual module name and dependency review required"
+          "blocker": "Confirm function signatures and dependencies; preserve exact live content; identification from owner screenshot, digest not independently rechecked."
         },
         {
           "name": "appsscript",
@@ -335,7 +335,7 @@
     }
   },
   "blockers": [
-    "Unidentified preserved admin module; review global dependencies",
+    "ValidazioneEconomica.gs identified in editor; verify function signatures and dependencies",
     "Manifest and authorization scope compatibility",
     "Coordinated configuration and schema preflight",
     "Functional browser verification and release backup",

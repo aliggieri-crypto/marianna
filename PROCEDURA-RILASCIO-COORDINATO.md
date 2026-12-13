@@ -25,3 +25,6 @@ In caso di errore: fermare nuove attivazioni, accertare lo stato reale, mantener
 ## Rilasci successivi
 
 Usare come baseline il manifest verificato dopo il rilascio: versione, digest e mappa file per progetto, commit Git esatto. Confrontare solo modifiche approvate, conservare file non toccati e manifest; arresto se cambia la baseline. Collaudi secondo AGENTS sezione 11, backup e autorizzazione, pubblicazione coordinata e readback. Non ripetere l'archeologia dei rami storici quando i digest coincidono.
+
+## Identificazione ultimo modulo amministrativo — 13 dicembre 2026
+Il proprietario ha mostrato l'elenco completo dei dieci file sorgente nell'editor Marianna – approvazioni PROD: il decimo file, non mappato nell'inventario precedente, è ValidazioneEconomica.gs. Identificazione per esclusione e corrispondenza degli altri nove nomi, non nuova verifica del digest. Aggiornata mappa promotion-release-plan.json: preservare integralmente il modulo; non sostituirlo né aggiungere helper omonimi. Da verificare soltanto il contenuto/firme delle funzioni di validazione, in particolare validaGiornoEconomico_, testoEconomico_ e parseImportoEconomico_, richiamate da EconomiaTest.gs. Screenshot non archiviato in Git e nessun identificativo privato riportato. Nessuna modifica PROD; rilascio ancora bloccato in attesa delle verifiche e dell'autorizzazione separata.
