@@ -78,6 +78,24 @@
   #shiftCorrDialog [data-shift-corr-field="notes"]{min-height:72px}
   #shiftCorrDialog #shiftCorrClose{min-height:44px}
   @media(max-width:680px){#shiftReportsList .shift-report-card{padding:14px}.shift-report-card .shift-report-actions,.shift-report-card .shift-report-decisions{grid-template-columns:1fr}}
+  /* Rettifiche: modulo leggibile anche su schermi piccoli, senza alterare la contabilizzazione. */
+  #shiftAdjustList{gap:16px}
+  #shiftAdjustList .shift-adjust-card{display:grid;gap:14px;padding:22px;min-width:0}
+  .shift-adjust-card h3,.shift-adjust-card p{margin:0;overflow-wrap:anywhere}
+  .shift-adjust-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  .shift-adjust-heading h3{font-size:20px}
+  .shift-adjust-heading .pill{font-size:13px;font-weight:650}
+  .shift-adjust-card .shift-adjust-amount{display:block;font-size:21px;font-weight:700;color:#791b2b;background:#fcfaf7;border:1px solid #e8ded6;border-radius:12px;padding:14px}
+  #shiftAdjustList .shift-adjust-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding-top:16px;border-top:1px solid #e8ded6;min-width:0}
+  .shift-adjust-form h4,.shift-adjust-form .shift-adjust-wide,.shift-adjust-form>button,.shift-adjust-form>p{grid-column:1/-1}
+  .shift-adjust-form h4{margin:0;font-size:17px}
+  #shiftAdjustList .shift-adjust-field{display:flex;flex-direction:column;gap:6px;min-width:0;font-weight:600}
+  #shiftAdjustList .shift-adjust-field input,#shiftAdjustList .shift-adjust-field select{width:100%;min-width:0;min-height:44px;padding:10px 12px;border:1px solid #d5c9c4;border-radius:10px;font:inherit;color:inherit;background:#fff}
+  #shiftAdjustList .shift-adjust-confirm{display:flex;align-items:flex-start;gap:10px;padding:12px;background:#fcfaf7;border:1px solid #e8ded6;border-radius:10px;font-weight:500;line-height:1.45;cursor:pointer}
+  #shiftAdjustList .shift-adjust-confirm input{flex:0 0 20px;width:20px;height:20px;margin:2px 0 0;accent-color:#8e1f2f}
+  #shiftAdjustList .shift-adjust-form>button{width:100%;min-height:44px}
+  #shiftAdjustList .shift-adjust-form>p:empty{display:none}
+  @media(max-width:680px){#shiftAdjustList .shift-adjust-card{padding:14px}#shiftAdjustList .shift-adjust-form{grid-template-columns:1fr}}
   [data-view][hidden]{display:none!important}
   [data-view]{margin-top:16px}
   @media(max-width:680px){main{padding:10px 12px 70px}.app-nav{margin:8px -12px 18px;padding:8px 12px;top:0}.app-nav button{padding:10px 12px}.card{padding:14px}header h1{font-size:23px}}
@@ -2267,15 +2285,21 @@ function shiftAdjustRender_(r){
  const totals=node('div','summary');totals.append(node('p','','Da corrispondere: '+eur(r.pendingPayCents)),node('p','','Da recuperare: '+eur(r.pendingRecoverCents)),node('p','meta','Importi non ancora contabilizzati.'));list.append(totals);
  if(!r.entries.length)list.append(node('p','meta','Nessuna rettifica registrata.'));
  for(const a of r.entries){
-  const card=node('article','card');card.append(node('h3','',(a.person==='sara'?'Sara':'Sonia')+' · '+a.serviceDate),node('p','',a.status==='REGOLATA'?'Regolata':a.status==='PENDENTE'?'Pendente':'Nessuna differenza economica'),node('p','',a.deltaCents>0?'Da corrispondere: '+eur(a.deltaCents):a.deltaCents<0?'Da recuperare: '+eur(-a.deltaCents):'Differenza: '+eur(0)),node('p','','Motivazione: '+a.reason));
+  const card=node('article','card shift-adjust-card'),heading=node('div','shift-adjust-heading');
+  heading.append(node('h3','',(a.person==='sara'?'Sara':'Sonia')+' · '+a.serviceDate),node('span','pill '+(a.status==='REGOLATA'?'approved':a.status==='PENDENTE'?'check':''),a.status==='REGOLATA'?'Regolata':a.status==='PENDENTE'?'Pendente':'Nessuna differenza economica'));
+  card.append(heading,node('p','shift-adjust-amount',a.deltaCents>0?'Da corrispondere: '+eur(a.deltaCents):a.deltaCents<0?'Da recuperare: '+eur(-a.deltaCents):'Differenza: '+eur(0)),node('p','','Motivazione: '+a.reason));
   if(a.settlement)card.append(node('p','','Regolamento: '+a.settlement.date+' · '+a.settlement.account+' · '+eur(a.settlement.cents)),node('p','meta','Riferimento: '+a.settlement.reference));
   if(a.status==='PENDENTE'){
    const form=document.createElement('form'),date=document.createElement('input'),account=document.createElement('select'),ref=document.createElement('input'),confirmed=document.createElement('input'),status=node('p','meta',''),button=node('button','primary','Verifica regolamento');
    date.type='date';date.required=true;date.value=''; // date must be entered explicitly
    for(const v of ['','Poste','Postepay','Contanti']){const o=node('option','',v||'Seleziona disponibilità');o.value=v;account.append(o);}
    account.required=true;ref.required=true;ref.maxLength=160;confirmed.type='checkbox';confirmed.required=true;button.type='submit';status.setAttribute('role','status');
-   for(const [label,control] of [['Data effettiva',date],['Disponibilità',account],['Riferimento univoco ricevuta o operazione',ref],['Confermo che il movimento è già avvenuto e non è registrato altrove',confirmed]]){const l=node('label','',label);l.append(control);form.append(l);}
-   form.append(button,status);card.append(form);
+   form.className='shift-adjust-form';form.append(node('h4','','Registra il regolamento'));
+   for(const [label,control] of [['Data effettiva',date],['Disponibilità',account],['Riferimento univoco ricevuta o operazione',ref]]){
+    const l=node('label','shift-adjust-field'+(control===ref?' shift-adjust-wide':''),label);l.append(control);form.append(l);
+   }
+   const confirmation=node('label','shift-adjust-confirm shift-adjust-wide');confirmation.append(confirmed,node('span','','Confermo che il movimento è già avvenuto e non è registrato altrove'));
+   form.append(confirmation,button,status);card.append(form);
    form.onsubmit=async e=>{
     e.preventDefault();if(shiftAdjustBusy_)return;
     const seq=shiftAdjustSeq_,controls=[date,account,ref,confirmed,button];let saving=false;
