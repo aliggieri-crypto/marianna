@@ -1,0 +1,121 @@
+"""Coordinated publication command core. DEV rehearsal only; no live entrypoint.
+
+Consumes an exact successful staging journal and a separate, short-lived
+publication authorization. External evidence is an operator attestation;
+no automatic claim of OAuth, schema readiness, or maintenance.
+"""
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import re
+import sys
+import time
+
+def load(name,filename):
+    spec=importlib.util.spec_from_file_location(name,Path(__file__).with_name(filename))
+    module=importlib.util.module_from_spec(spec)
+    sys.modules[name]=module
+    spec.loader.exec_module(module)
+    return module
+
+s=load("publish_stage_command","promotion-stage-command.py")
+t=load("publish_transport","promotion-publish-transport.py")
+engine=s.engine
+require=engine.require
+CANDIDATE=s.CANDIDATE
+STAGE_RUN="49134011888-1"
+STAGED_VERSIONS={"central":(6,7),"admin":(4,5),"personal":(2,3),"staff":(4,5)}
+PREFIX="MARIANNA_PUBLISH_CLEARANCE_V1 "
+EVIDENCE=("config","schema","backup","maintenance","automation","new_writes_disabled","staff_oauth")
+FIELDS={"candidate","operation","request","issued","expires","approval","backup_ref","stage_run","stage_digest","evidence"}
+
+class Clearance:
+    def __init__(self,store,request_key,*,clock=time.time):
+        require(store.mode=="PUBLISH" and re.fullmatch(r"[a-f0-9]{32}",request_key),"invalid_publication_request")
+        self.store=store
+        self.key=request_key
+        self.clock=clock
+        self.record=None
+        self.staged=None
+        self.gates=None
+
+    def read(self):
+        _,_,doc=self.store.observe()
+        records=[json.loads(line[len(PREFIX):]) for line in doc.splitlines() if line.startswith(PREFIX)]
+        require(len(records)==1,"missing_or_ambiguous_publication_clearance")
+        r=records[0]
+        require(type(r) is dict and set(r)==FIELDS and r["candidate"]==CANDIDATE and
+                r["operation"]=="PUBLISH" and r["request"]==self.key and r["stage_run"]==STAGE_RUN,
+                "publication_clearance_scope_mismatch")
+        require(all(type(r[k]) is int for k in ("issued","expires")) and
+                r["issued"]<=int(self.clock())<r["expires"] and 0<r["expires"]-r["issued"]<=1800,
+                "publication_clearance_expired")
+        require(all(type(r[k]) is str and re.fullmatch(r"[A-Za-z0-9_-]{8,128}",r[k]) for k in ("approval","backup_ref")),
+                "invalid_publication_reference")
+        require(type(r["evidence"]) is dict and set(r["evidence"])==set(EVIDENCE),"publication_evidence_missing")
+        for item in r["evidence"].values():
+            require(type(item) is dict and set(item)=={"verified","reference"} and item["verified"] is True and
+                    type(item["reference"]) is str and re.fullmatch(r"[A-Za-z0-9_-]{8,128}",item["reference"]),
+                    "publication_evidence_not_verified")
+        clearances=[json.loads(line[len(s.PREFIX):]) for line in doc.splitlines() if line.startswith(s.PREFIX)]
+        require(len(clearances)==2 and all(r["approval"]!=c.get("approval") for c in clearances),
+                "separate_publication_approval_missing")
+        entries=[json.loads(line[len(s.journal_module.PREFIX):]) for line in doc.splitlines()
+                 if line.startswith(s.journal_module.PREFIX)]
+        require(not any(e.get("mode") in ("PUBLISH","RECOVERY") and e.get("run")!=self.store.run_key for e in entries),
+                "previous_publication_requires_reconciliation")
+        staged=[e for e in entries if e.get("run")==STAGE_RUN]
+        prior=s.journal_module.Journal(self.store.doc_id,STAGE_RUN,CANDIDATE,self.store.request,mode="STAGE")
+        require(prior.chain(doc)==(25,r["stage_digest"]) and len(staged)==25,"stage_chain_mismatch")
+        rows=staged[-1]["journal"]
+        for role,row in rows.items():
+            require(row["phase"]=="staged" and (row["backup"],row["release"])==STAGED_VERSIONS[role] and
+                    row["deployment"]==engine.TARGETS[role],"stage_version_mismatch")
+        require(self.store.chain(doc)==(self.store.seq,self.store.previous),"publication_checkpoint_changed")
+        return r,rows,clearances[-1]["approval"]
+
+    def begin(self):
+        require(self.store.seq==0,"publication_not_fresh")
+        self.record,self.staged,approval=self.read()
+        self.gates=engine.Gates(CANDIDATE,approval,self.record["backup_ref"],True,True,True,True,True,
+            publication_ref=self.record["approval"],automation_quiescent=True)
+        return self.gates
+
+    def check(self,gates):
+        try:
+            r,rows,approval=self.read()
+            return self.gates==gates and r==self.record and rows==self.staged and approval==gates.approval_ref
+        except Exception:
+            return False
+
+    def verify_progress(self,gates,rows):
+        if not self.check(gates) or set(rows)!=set(self.staged):return False
+        for role,row in rows.items():
+            if row["phase"] not in ("staged","published_verified"):return False
+            if any(row[k]!=self.staged[role][k] for k in ("backup","release","project","deployment","metadata")):return False
+        return True
+
+def run_publication(plan,sources,ids,tokens,store,key,*,request=t.stage.http,clock=time.time,sleep=time.sleep):
+    require(plan["candidateSourceCommit"]==CANDIDATE,"wrong_candidate")
+    clearance=Clearance(store,key,clock=clock)
+    gates=clearance.begin()
+    latest=None
+    def save(row):
+        nonlocal latest
+        require(clearance.check(gates),"publication_clearance_not_current")
+        require(store(copy.deepcopy(row)) is True,"publication_checkpoint_not_persisted")
+        latest=copy.deepcopy(row)
+        return True
+    def allow(role,action):
+        phase={"editor":"publish_editor_attempt","pointer":"pointer_attempt"}[action]
+        return bool(latest and latest[role]["phase"]==phase and clearance.check(gates))
+    targets={r:{"deployment":row["deployment"],"version":row["release"]} for r,row in clearance.staged.items()}
+    transport=t.PublishTransport(ids,tokens,targets,operation="PUBLISH",write_gate=allow,request=request)
+    adapter=s.adapter_module.GoogleAdapter("PROD",ids,transport,gate_check=clearance.check,
+        recovery_check=lambda _:False,publication_check=clearance.verify_progress,
+        journal_store=save,write_enabled=True,sleep=sleep)
+    result=engine.coordinated_publish(adapter,plan,sources,gates,clearance.staged)
+    require(result["status"]=="PUBLISHED_AWAITING_LIVE_CHECKS","publication_stopped_reconcile")
+    require(all(row["phase"]=="published_verified" for row in result["journal"].values()),"publication_incomplete")
+    return result
