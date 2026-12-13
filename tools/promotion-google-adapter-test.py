@@ -25,6 +25,7 @@ class Api:
         self.role="admin"
         self.calls=[]
         self.gate=True
+        self.publication=True
         self.saved=[]
         self.fail_store=False
         self.duplicate=False
@@ -77,7 +78,7 @@ class Api:
     def adapter(self,writable=False):
         return a.GoogleAdapter("PROD",self.ids,self.request,write_enabled=writable,
             gate_check=lambda _:self.gate,recovery_check=lambda _:self.gate,
-            journal_store=self.store,sleep=lambda _:None)
+            journal_store=self.store,publication_check=lambda _g,_j:self.publication,sleep=lambda _:None)
 
 class Tests(unittest.TestCase):
     def setUp(self):
@@ -142,7 +143,15 @@ class Tests(unittest.TestCase):
         release=x.create_version("admin","reviewed candidate")
         self.assertEqual(x.read_version("admin",release),candidate)
         s=x.observe("admin")
+        staged={"admin":{"phase":"staged","release":release}}
         self.checkpoint(x,s,"pointer_attempt")
+        with self.assertRaisesRegex(ValueError,"publication_not_authorized"):
+            x.point_deployment("admin",release)
+        self.assertTrue(x.verify_publication(x._verified_gates,staged))
+        self.api.publication=False
+        with self.assertRaisesRegex(ValueError,"publication_not_authorized"):
+            x.point_deployment("admin",release)
+        self.api.publication=True
         x.point_deployment("admin",release)
         end=x.observe("admin")
         self.assertEqual(end.published,candidate)
