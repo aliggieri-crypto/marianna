@@ -188,6 +188,7 @@ jobs:
                   expect(page.locator('#auditPanel')).to_be_visible(timeout=12000)
                   expect(page.locator('#auditRecent')).to_contain_text('Un lavoro di Sara è stato aggiornato')
                   expect(page.locator('#auditRecent')).not_to_contain_text('03:20')
+                  expect(page.locator('#auditStatus')).to_contain_text('C’è una novità.')
                   expect(page.locator('#auditFullResults')).not_to_be_visible()
                   page.screenshot(path='ui-screenshots/'+label+'-marianna-simple-history.png',full_page=True)
                   page.locator('#auditFullHistory summary').click()

@@ -1807,7 +1807,8 @@ function auditLoad(){const from=$('#auditFrom'),to=$('#auditTo'),status=$('#audi
   r.entries.forEach(e=>{const card=document.createElement('article');card.className='audit-entry';const title=document.createElement('strong');title.textContent=labels[e.operation]||String(e.operation||'').replace(/_TEST$/,'').replace(/_/g,' ').toLowerCase();card.append(title);auditActorUi_(card,'Autore',{name:e.name,at:e.at});const detail=document.createElement('p');detail.textContent=e.detail||'';card.append(detail);all.append(card);});
   full.append(all);out.append(full);
  }
- status.textContent=r.total===0?'Non ci sono novità in questo periodo.':'Mostrate le ultime '+Math.min(10,r.entries.length)+' novità. '+(r.total>r.entries.length?'Lo storico mostra '+r.entries.length+' di '+r.total+' operazioni. Scegli un periodo più breve per vedere le altre.':'Puoi consultare tutte le '+r.entries.length+' operazioni nello storico.');
+ const shown=Math.min(10,r.entries.length);
+ status.textContent=r.total===0?'Non ci sono novità in questo periodo.':(shown===1?'C’è una novità.':'Novità mostrate: '+shown+'.')+' '+(r.total>r.entries.length?'Lo storico mostra '+r.entries.length+' di '+r.total+' operazioni. Scegli un periodo più breve per vedere le altre.':'Se vuoi, puoi leggere tutti i dettagli nello storico.');
  }).withFailureHandler(()=>{if(seq!==auditSeq)return;btn.disabled=false;status.textContent='Registro non disponibile. Controlla le date e riprova.';}).auditMariannaTest(from.value,to.value);
 }
 $('#auditRefresh').addEventListener('click',auditLoad);
