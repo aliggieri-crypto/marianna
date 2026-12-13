@@ -33,3 +33,29 @@ test('all staged files parse; notification trigger name retained and preview rem
  const n=read('central/NotifichePonteTest.gs');assert.ok(n.includes('function inviaNotificheProgrammateTest_()'));assert.ok(n.includes("getHandlerFunction()==='inviaNotificheProgrammateTest_'"));assert.ok(!n.includes('[Marianna TEST]'));assert.ok(!n.includes('function inviaNotificheProgrammateTest()'));
  const a=read('central/ArchivioCorrezioniTest.gs');assert.ok(a.includes("getProperty('CORRECTIONS_ENABLED_PROD')!=='true'"));assert.ok(a.includes("getProperty('ENVIRONMENT')!=='PROD'"));
 });
+
+
+test('recovered economic validator matches published source and validates real admin expense wrapper',()=>{
+ const source=read('admin/ValidazioneEconomica.gs');
+ const digest=crypto.createHash('sha256').update(source.replace(/\r\n/g,'\n').replace(/\n+$/,'')).digest('hex');
+ assert.equal(digest,'a67233e02a884b95a2cdf42764247adff7fe6ae4c7cd7b742f9353dfe7b383b5');
+ const calls=[];
+ let authorized=true;
+ const c=vm.createContext({
+  checkAdmin_(){if(!authorized)throw Error('Accesso non autorizzato');},
+  chiamaPonteAdminTest_:(action,data)=>{calls.push({action,data});return {id:data.requestId,duplicate:false};}
+ });
+ for(const n of ['PagamentiTest.gs','ValidazioneEconomica.gs','EconomiaTest.gs'])vm.runInContext(read('admin/'+n),c,{filename:n});
+ const id='mexp-10000000-0000-4000-8000-000000000001';
+ const ok=c.registraSpesaTest(id,'2026-01-02','category-a','Voce sintetica','12,34','Nota','Contanti');
+ assert.equal(ok.id,id);assert.equal(calls.length,1);assert.equal(calls[0].action,'adminRegistraSpesaTest');assert.equal(calls[0].data.amountCents,1234);
+ for(const args of [
+ [id,'2026-02-30','category-a','Voce','12,34','','Contanti'],
+ [id,'2026-01-02','category-a','=FORMULA()','12,34','','Contanti'],
+ [id,'2026-01-02','category-a','Voce','-1','','Contanti'],
+ [id,'2026-01-02','category-a','Voce','0','','Contanti'],
+ [id,'2026-01-02','category-a','Voce','1.999','','Contanti'],
+ [id,'2026-01-02','category-a','Voce','1000001','','Contanti']
+ ])assert.throws(()=>c.registraSpesaTest(...args));
+ authorized=false;assert.throws(()=>c.registraSpesaTest(id,'2026-01-02','category-a','Voce','12,34','','Contanti'));assert.equal(calls.length,1);
+});

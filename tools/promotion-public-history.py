@@ -24,31 +24,8 @@ def main():
         if name=="admin_extra":continue
         assert digest(git("show",RECOVERED+":backend/"+name))==TARGETS[name]
         print("RECOVERED",name,RECOVERED,flush=True)
-    found=[]
-    # Enumerate reachable text blobs of all checked-out public branch histories.
-    objs=git("rev-list","--all","--objects").decode("utf-8",errors="replace").splitlines()
-    blobs=[]
-    for row in objs:
-        p=row.split(" ",1)
-        if len(p)==2 and re.fullmatch(r"[a-f0-9]{40}",p[0]) and pathlib.PurePosixPath(p[1]).suffix.lower() in (".gs",".js",".html",".json",".cjs",".py",".yml",".yaml",".txt",".md"):
-            blobs.append(p)
-    with subprocess.Popen(["git","cat-file","--batch"],stdin=subprocess.PIPE,stdout=subprocess.PIPE) as proc:
-        for sha,path in blobs:
-            proc.stdin.write((sha+"\n").encode());proc.stdin.flush()
-            h=proc.stdout.readline().decode().strip().split()
-            if len(h)!=3 or h[1]!="blob":raise ValueError("unexpected_git_object")
-            size=int(h[2])
-            raw=proc.stdout.read(size)
-            if proc.stdout.read(1)!=b"\n":raise ValueError("invalid_git_object")
-            if size>2_000_000:continue
-            try:d=digest(raw)
-            except UnicodeDecodeError:continue
-            if d==TARGETS["admin_extra"]:
-                found.append((sha,path))
-                print("EXTRA_PUBLIC_MATCH",sha,path,flush=True)
-        proc.stdin.close()
-        if proc.wait()!=0:raise ValueError("git_read_failed")
-    print("PUBLIC_HISTORY",len(blobs),"text blobs; extra matches",len(found),flush=True)
-    if not found:print("EXTRA_UNRESOLVED: preserve existing live file unchanged; no release approval.",flush=True)
-    print("Four known baselines verified; no live source access.",flush=True)
+    reference=pathlib.Path("promotion-candidate/admin/ValidazioneEconomica.gs")
+    assert digest(reference.read_bytes())==TARGETS["admin_extra"]
+    print("RECOVERED ValidazioneEconomica.gs; owner supplied source matches recorded fingerprint",flush=True)
+    print("All five previously unmapped baselines verified; no live source access.",flush=True)
 if __name__=="__main__":main()
