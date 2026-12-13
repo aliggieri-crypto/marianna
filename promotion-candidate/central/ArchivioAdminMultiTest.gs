@@ -387,6 +387,7 @@ function budgetTraceMeasureTest_(trace,phase,fn){
   finally{budgetTraceLogTest_(trace,phase,Date.now()-start,status);}
 }
 function budgetAdminCompletoTest_(from,to,trace){
+  if(trace===undefined)trace='b-'+Utilities.getUuid().toLowerCase();
   if(typeof trace!=='string'||!/^b-[a-z0-9-]{8,64}$/.test(trace))throw Error('Identificativo diagnostico non valido.');
   return budgetTraceMeasureTest_(trace,'ponte_totale',()=>{
   from=String(from||'');to=String(to||'');

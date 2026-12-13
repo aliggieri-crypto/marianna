@@ -1,5 +1,5 @@
 /**
- * Correzioni economiche: adattatore archivio DEV. Solo ponte privato autenticato.
+ * Correzioni economiche: adattatore archivio operativo. Solo ponte privato autenticato.
  * Richiede servizio avanzato Sheets e configurazione esplicita, disabilitato di default.
  * Nessun deployment o attivazione automatica.
  */
@@ -29,9 +29,11 @@ function correzioniContestoTest_(identity){
   const props=PropertiesService.getScriptProperties();
   if(!adminEmailConsentitaMulti_(props,identity)||props.getProperty('CORRECTIONS_ENABLED_PROD')!=='true'||
      props.getProperty('ENVIRONMENT')!=='PROD')throw Error('Correzioni operative non abilitate.');
+  // archivioPonte_ verifica anche ambiente, ID operativo e separazione da DEV.
   const book=archivioPonte_();
-  if(!props.getProperty('PROD_ARCHIVE_ID')||book.getId()!==props.getProperty('PROD_ARCHIVE_ID')||
-     book.getName()!=='Marianna – archivio operativo')throw Error('Archivio operativo non autorizzato.');
+  const expected=String(props.getProperty('PROD_ARCHIVE_ID')||'');
+  if(!expected||book.getId()!==expected||book.getName()!=='Marianna – archivio operativo')
+    throw Error('Archivio operativo non autorizzato.');
   return book;
 }
 function correzioneDigestTest_(data){
