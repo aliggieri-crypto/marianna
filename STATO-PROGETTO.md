@@ -7,7 +7,7 @@ Ramo: dev-ottimizzazione. Ultimo commit di rilascio: 521efe41841f5b02c04c0014e33
 | Componente | Versione TEST | Evidenza |
 |---|---|---|
 | Amministratori | 81 | Readback stabile del rilascio |
-| Portale titolare | 72 | Readback stabile del rilascio |
+| Portale titolare | 74 | Readback stabile del rilascio 49102977216 |
 | Collaboratrici | 35 | Versione precedente riportata; non modificata dal rilascio |
 | Ponte archivio | 55 | Versione precedente riportata; non modificata dal rilascio |
 
@@ -75,3 +75,6 @@ Test del commit 104ba7e98fbae98c808d66de5ca22e75de62c3d7: regressione 97/97 (run
 
 ## Verifica finale semplificazione e rilascio mirato
 Commit collaudato 4d856cf3f581115e57a17acf1ec35e13044b95d3: regressione 97/97 (49102774663) e browser Chromium riuscito alle tre risoluzioni (49102774661). Scaricato artifact 16671631359 ed esaminate le sei schermate definitive del portale titolare: vista sintetica, storico chiuso e aperto, testo corretto. Indicatore di caricamento transitorio ancora visibile negli screenshot; non dichiarato miglioramento prestazionale. Avviata procedura di rilascio esclusivamente del file PonteMarianna.html sul progetto TEST titolare, con verifica versione 72, impronta esatta del candidato, server/manifest invariati rispetto alla baseline, backup nativo e conferma ripetuta del deployment. Non aggiornare la versione attiva in documentazione fino all'esito dei log; nessuna modifica a PROD o altri portali autorizzata. Resta necessario collaudo autenticato della nuova interfaccia.
+
+## Rilascio TEST portale titolare — 13 dicembre 2026, 12:19 CET
+Esecuzione https://github.com/aliggieri-crypto/marianna/actions/runs/49102977216, job 151045091179: successo. Commit procedura 69befed366fdd42fa12d7ab641ba1bac78a4a86d, candidato collaudato 4d856cf3f581115e57a17acf1ec35e13044b95d3. Versione titolare 72 → 74, backup nativo 73 verificato; 97/97 test superati e osservazioni ripetute concordi della versione pubblicata, sorgenti e server preservati. Nuova baseline titolare 74; amministratori 81, collaboratrici 35 e ponte 55 non interessati dal rilascio. Nessuna modifica archivio, proprietà o PROD prevista dalla procedura. Prossimo passo: collaudo autenticato titolare dopo nuova navigazione con parametro innocuo, verificando Cosa è cambiato, storico espandibile e notifica semplificata. Restano aperti riconciliazione delle ulteriori viste economiche, collaudo collaboratrici e misurazioni di navigazione autenticata. Non dichiarare completato il collaudo live prima delle evidenze.

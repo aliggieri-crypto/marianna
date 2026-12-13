@@ -10,3 +10,10 @@
 - Collaudo economico e autorizzazioni live e misure prestazionali ancora da completare.
 
 La cronologia parte da questo rilascio verificato; non costituisce una ricostruzione esaustiva delle pubblicazioni precedenti.
+
+## 2026-12-13 — TEST, semplificazione portale titolare
+- Titolare 72 → 74, backup 73 verificato.
+- Vista Cosa è cambiato con ultime dieci novità sintetiche e storico completo espandibile; linguaggio delle notifiche di correzione e dei pagamenti semplificato.
+- Solo HTML del titolare; nessuna modifica a calcoli, autorizzazioni, altri portali o PROD.
+- 97/97 test; Chromium desktop, tablet e smartphone riuscito; esaminate schermate finali prima del rilascio.
+- [Rilascio verificato](https://github.com/aliggieri-crypto/marianna/actions/runs/49102977216); collaudo autenticato della nuova interfaccia ancora necessario.
