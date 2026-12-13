@@ -1,0 +1,229 @@
+name: Marianna DEV - verified admin and Marianna usability release
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-corrections-usability-release.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: b852bc8430e3d24a7032dbc510a26d1323611c29
+          persist-credentials: false
+      - run: node --test tests/*.test.cjs
+      - name: Verify baselines, stage native backups and publish only two tested HTML files
+        env:
+          CENTRAL_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ADMIN_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          PERSONAL_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ASSISTANTS_ID: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          GOOGLE_DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+        run: |
+          python3 - <<'PY'
+          import os,json,hashlib,time,urllib.request,urllib.parse,urllib.error,pathlib,re,subprocess,tempfile
+          def call(url,token,method='GET',body=None):
+              # Retry transient READ failures only. A deployment PUT is never retried.
+              delays=(0,4,8,16) if method=='GET' else (0,)
+              for i,delay in enumerate(delays):
+                  if delay:time.sleep(delay)
+                  try:
+                      req=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},data=None if body is None else json.dumps(body).encode())
+                      with urllib.request.urlopen(req,timeout=30) as res:return json.load(res)
+                  except (urllib.error.URLError,TimeoutError) as e:
+                      if method!='GET' or i==len(delays)-1 or isinstance(e,urllib.error.HTTPError) and e.code not in (429,500,502,503,504):raise
+                      print('Transient API read failure; bounded backoff:',getattr(e,'code',type(e).__name__),flush=True)
+          def token(key,scope):
+              data=urllib.parse.urlencode({'client_id':os.environ['GOOGLE_CLIENT_ID'],'client_secret':os.environ['GOOGLE_CLIENT_SECRET'],'refresh_token':os.environ[key],'grant_type':'refresh_token'}).encode()
+              with urllib.request.urlopen(urllib.request.Request('https://oauth2.googleapis.com/token',data=data),timeout=30) as res:d=json.load(res)
+              scopes=set(d.get('scope','').split())
+              if scope not in scopes or not scopes.issubset({scope,scope+'.readonly'}):raise ValueError('Unexpected OAuth scope')
+              return d['access_token']
+          def digest(rows):
+              return hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
+          # portal, secret selector, exact title, deployment hash, old version, backup, new version, old hash, new hash, editor hash, backup hash
+          specs=[
+            ('central','CENTRAL_ID','marianna - ponte archivio test','76605ad0ba895b5738bf6fcb0c06c8400015d3ffc2060e94310e4899ed538d93',52,54,55,'11792d6f11225c2a80b439e4d22bb2d75bc0f5b624892d2b6b0641bc5927900d','5f01c93663520bcbd61eca145f934a4d21c2c4a205a97f3a478dce224e85c7ae','3663f136f956d7a927bcc47bf9001a0dcdc8394800d4b1b57c937dc83565e7df','e220ce5887561f2ee3be22acccb88d3864a37310c1073f552777ceb4b2063694'),
+            ('admin','ADMIN_ID','marianna - approvazioni test','dc999d434ed622523171af8b787d8eec3f45179d1fbaf5bb1cf08c7caf8faf19',75,76,77,'0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554','ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554'),
+            ('personal','PERSONAL_ID','marianna - portale autenticato test','3579d4702be89056975c4aae532e92f8c5f4791477ad4f6285ea964acf51a04e',68,69,70,'082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e','3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e'),
+            ('assistants','ASSISTANTS_ID','marianna - gestione prestazioni test','e34d754cd34c471e53dc2afcac3fcddf706466bd3cac8489334bbae5d6123620',32,34,35,'09917a5d386534cf245d6b4d95d3071b5d39abe0d37e5bbe9245d0746fbfca53','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','a297203571d90307f3cb786ed2805fb0d81912229942962df34cd7a75a1cf185')
+          ]
+          states=[]
+          attempted=[]
+          def content(s,v=None):
+              doc=call(s['base']+'/content'+('' if v is None else '?'+urllib.parse.urlencode({'versionNumber':v})),project_token)
+              if doc.get('scriptId')!=s['id']:raise ValueError('Project mismatch')
+              return sorted((f['name'],f['type'],f['source']) for f in doc['files'])
+          def listing(s):
+              page=None;found=[]
+              for _ in range(100):
+                  doc=call(s['base']+'/deployments'+('' if not page else '?'+urllib.parse.urlencode({'pageToken':page})),deployment_token)
+                  for item in doc.get('deployments',[]):
+                      cfg=item.get('deploymentConfig',{})
+                      if cfg.get('scriptId')!=s['id']:raise ValueError('Deployment project mismatch')
+                      if type(cfg.get('versionNumber')) is int and cfg['versionNumber']>0 and any(e.get('entryPointType')=='WEB_APP' for e in item.get('entryPoints',[])):found.append(item)
+                  page=doc.get('nextPageToken')
+                  if not page:break
+              else:raise ValueError('Pagination limit')
+              if len(found)!=1 or hashlib.sha256(found[0]['deploymentId'].encode()).hexdigest()!=s['fingerprint']:raise ValueError('Unique target mismatch')
+              return found[0]
+          def cfg(s,v):
+              old=s['target']['deploymentConfig']
+              return dict({k:old[k] for k in ('scriptId','manifestFileName','description') if k in old},versionNumber=v)
+          def matches(s,item,v):
+              expected=cfg(s,v)
+              actual=item.get('deploymentConfig',{})
+              return item.get('deploymentId')==s['target']['deploymentId'] and all(actual.get(k)==val for k,val in expected.items()) and item.get('entryPoints')==s['target'].get('entryPoints')
+          def classify(s,direct,listed):
+              # Compare only the immutable target, configuration, access and versions.
+              # Google may return different update timestamps or stale list results.
+              for v in (s['old'],s['new']):
+                  if matches(s,direct,v) and matches(s,listed,v):return v
+              if not all(any(matches(s,item,v) for v in (s['old'],s['new'])) for item in (direct,listed)):
+                  raise ValueError('Unexpected deployment configuration')
+              return None
+          def observed(s):
+              direct=call(s['url'],deployment_token);listed=listing(s)
+              v=classify(s,direct,listed)
+              print('Deployment observation:',s['name'],'direct',direct.get('deploymentConfig',{}).get('versionNumber'),'listed',listed.get('deploymentConfig',{}).get('versionNumber'),flush=True)
+              return v
+          def stable(s,v=None,limit=15):
+              streak=0;prior=None
+              for i in range(limit):
+                  actual=observed(s)
+                  if actual is not None and (v is None or actual==v):
+                      streak=streak+1 if prior==actual else 1
+                      prior=actual
+                  else:streak=0;prior=None
+                  if streak>=3:
+                      if digest(content(s,actual))!=s['hashes'][actual] or digest(content(s))!=s['head']:raise ValueError('Source changed')
+                      return actual
+                  if i+1<limit:time.sleep(5)
+              raise ValueError('Deployment propagation not verified')
+          # Exercise the classification used during live propagation without API access.
+          fake={'name':'self-test','old':1,'new':2,'target':{'deploymentId':'test','deploymentConfig':{'scriptId':'test','manifestFileName':'appsscript','description':'test','versionNumber':1},'entryPoints':[{'entryPointType':'WEB_APP'}]}}
+          def mock(v,stamp):return {'deploymentId':'test','deploymentConfig':cfg(fake,v),'entryPoints':fake['target']['entryPoints'],'updateTime':stamp}
+          assert classify(fake,mock(1,'a'),mock(1,'b'))==1
+          assert classify(fake,mock(2,'a'),mock(1,'b')) is None
+          assert classify(fake,mock(2,'a'),mock(2,'b'))==2
+          try:classify(fake,mock(3,'a'),mock(2,'b'))
+          except ValueError:pass
+          else:raise ValueError('Unexpected version not rejected')
+          print('Propagation classifier self-test passed.',flush=True)
+          try:
+              project_token=token('GOOGLE_REFRESH_TOKEN','https://www.googleapis.com/auth/script.projects')
+              deployment_token=token('GOOGLE_DEPLOY_TOKEN','https://www.googleapis.com/auth/script.deployments')
+              expected_commit='b852bc8430e3d24a7032dbc510a26d1323611c29'
+              if subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()!=expected_commit:raise ValueError('Unverified checkout')
+              def blob(v):
+                  return hashlib.sha1(('blob '+str(len(v.encode('utf-8')))+'\0').encode()+v.encode('utf-8')).hexdigest()
+              # Exact verified browser run 49098150669; only Admin.html and PonteMarianna.html are candidates.
+              targets=[
+                (specs[1],79,'Admin','backend/Admin.html','e351a89fc809e38d7a62838660c767d3e4a23cac','710aa1f485d689ae25e462f2792f5548d1da8cb9'),
+                (specs[2],70,'PonteMarianna','backend/PonteMarianna.html','b56da9bc3fe7574942afc60c3d74c623e7741c05','5df1591383a69e3efffb72c63819866ec57f4ed5')
+              ]
+              prepared=[]
+              for spec,version,html_name,file,baseline_blob,candidate_blob in targets:
+                  name,selector,title,fingerprint,old,backup,new,oldhash,newhash,headhash,backuphash=spec
+                  script_id=os.environ[selector].strip()
+                  s={'name':name,'id':script_id,'base':'https://script.googleapis.com/v1/projects/'+urllib.parse.quote(script_id,safe=''),'fingerprint':fingerprint,'old':version,'new':None}
+                  p=call(s['base'],project_token)
+                  if p.get('scriptId')!=script_id or p.get('title','').strip().casefold().replace('–','-').replace('—','-')!=title:raise ValueError('TEST project mismatch')
+                  s['target']=listing(s)
+                  s['url']=s['base']+'/deployments/'+urllib.parse.quote(s['target']['deploymentId'],safe='')
+                  current=content(s)
+                  reference=content(s,new)
+                  if digest(reference)!=newhash:raise ValueError('Known historical reference mismatch')
+                  if current!=content(s,version):raise ValueError('Editor differs from active baseline')
+                  htmls=[v for n,t,v in current if n==html_name and t=='HTML']
+                  if len(htmls)!=1 or blob(htmls[0])!=baseline_blob:raise ValueError('Published HTML baseline mismatch')
+                  if [(n,t,v) for n,t,v in current if n!=html_name]!=[(n,t,v) for n,t,v in reference if n!=html_name]:raise ValueError('Unexpected server or manifest differences')
+                  if name=='personal' and digest(current)!=newhash:raise ValueError('Personal baseline mismatch')
+                  fixed=pathlib.Path(file).read_text()
+                  if blob(fixed)!=candidate_blob:raise ValueError('Candidate differs from browser-tested source')
+                  candidate=sorted((n,t,fixed if n==html_name and t=='HTML' else v) for n,t,v in current)
+                  if [(n,t) for n,t,v in candidate if (n,t,v) not in current]!=[(html_name,'HTML')]:raise ValueError('Non-HTML change or missing repair')
+                  with tempfile.TemporaryDirectory() as d:
+                      js=pathlib.Path(d,'combined.js')
+                      js.write_text('\n;\n'.join(v for n,t,v in candidate if t=='SERVER_JS'))
+                      if subprocess.run(['node','--check',str(js)],capture_output=True).returncode:raise ValueError('Server syntax invalid')
+                      for n,t,v in candidate:
+                          if t=='HTML':
+                              for script in re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',v,flags=re.I):
+                                  js.write_text(script)
+                                  if subprocess.run(['node','--check',str(js)],capture_output=True).returncode:raise ValueError('HTML syntax invalid')
+                  s['hashes']={version:digest(current)};s['head']=digest(current)
+                  stable(s,version)
+                  s['original']=current;s['candidate']=candidate
+                  prepared.append(s)
+                  print('Verified live baseline, browser-tested HTML and unchanged server:',name,version,flush=True)
+              # Back up both before modifying either editor; no changes to other projects or script properties.
+              def put(s,rows):
+                  try:
+                      call(s['base']+'/content',project_token,'PUT',{'files':[{'name':n,'type':t,'source':v} for n,t,v in rows]})
+                  except Exception:
+                      if content(s)!=rows:raise
+                  if content(s)!=rows:raise ValueError('Editor write not verified')
+              def snapshot(s,rows,label):
+                  d=call(s['base']+'/versions',project_token,'POST',{'description':label+' '+os.environ['GITHUB_RUN_ID']})
+                  v=d.get('versionNumber')
+                  if d.get('scriptId')!=s['id'] or type(v) is not int or content(s,v)!=rows:raise ValueError('Snapshot mismatch')
+                  return v
+              for s in prepared:
+                  if content(s)!=s['original']:raise ValueError('Concurrent editor change')
+                  s['backup']=snapshot(s,s['original'],'TEST before usability release '+s['name'])
+                  print('Verified native backup:',s['name'],s['backup'],flush=True)
+              staged=[]
+              try:
+                  for s in prepared:
+                      if content(s)!=s['original']:raise ValueError('Concurrent editor change')
+                      staged.append(s)
+                      put(s,s['candidate'])
+                      v=snapshot(s,s['candidate'],'TEST verified usability HTML '+s['name'])
+                      s['new']=v;s['hashes'][v]=digest(s['candidate']);s['head']=digest(s['candidate'])
+                      print('Verified native candidate:',s['name'],v,flush=True)
+                      stable(s,s['old'])
+              except Exception:
+                  for s in reversed(staged):
+                      current=content(s)
+                      if current==s['candidate']:
+                          if not matches(s,call(s['url'],deployment_token),s['old']) or not matches(s,listing(s),s['old']):raise ValueError('Unexpected active version; stop staging rollback')
+                          put(s,s['original']);s['head']=digest(s['original'])
+                      elif current!=s['original']:raise ValueError('Unresolved editor state; no overwrite')
+                  raise
+              # Independent UI-only updates, verified one by one. Do not retry an ambiguous deployment write.
+              published=[]
+              for s in prepared:
+                  stable(s,s['old'])
+                  try:
+                      call(s['url'],deployment_token,'PUT',{'deploymentConfig':cfg(s,s['new'])})
+                      stable(s,s['new'],limit=24)
+                  except Exception:
+                      actual=stable(s,None,limit=24)
+                      if actual==s['old']:
+                          if content(s)!=s['candidate']:raise ValueError('Unexpected editor state')
+                          put(s,s['original']);s['head']=digest(s['original'])
+                          stable(s,s['old'])
+                          print('Prior version retained and editor restored:',s['name'],s['old'],flush=True)
+                          raise ValueError('Publication not confirmed for '+s['name'])
+                      if actual!=s['new']:raise ValueError('Unknown publication state')
+                      print('Published version confirmed after ambiguous response:',s['name'],s['new'],flush=True)
+                  published.append(s)
+                  print('TEST published and verified:',s['name'],s['new'],flush=True)
+              for s in published:stable(s,s['new'])
+              print('Both tested HTML releases verified; archive, central, staff, properties and PROD unchanged. Live authenticated economic and role checks remain required.',flush=True)
+          except Exception as e:
+              print('Usability release stopped:',type(e).__name__,getattr(e,'code',''),str(e) if isinstance(e,ValueError) else '',flush=True)
+              raise SystemExit(1)
+          PY
