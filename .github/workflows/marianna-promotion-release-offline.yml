@@ -7,6 +7,7 @@ on:
       - 'tools/promotion-release-engine*.py'
       - 'tools/promotion-release-journal*.py'
       - 'tools/promotion-stage-*.py'
+      - 'tools/promotion-publish-*.py'
       - 'tools/promotion-google-adapter*.py'
       - 'promotion-release-plan.json'
       - 'tools/promotion-legacy-compatibility.test.cjs'
@@ -49,3 +50,8 @@ jobs:
         run: |
           python3 -m py_compile tools/promotion-stage-command.py tools/promotion-stage-command-test.py
           python3 tools/promotion-stage-command-test.py
+
+      - name: Verify coordinated publication with synthetic projects only
+        run: |
+          python3 -m py_compile tools/promotion-publish-transport.py tools/promotion-publish-command.py tools/promotion-publish-command-test.py
+          python3 tools/promotion-publish-command-test.py
