@@ -1,0 +1,30 @@
+name: Marianna DEV - extended authenticated staff TEST reads
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['tools/staff-live-extended-request.txt']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  extended:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    environment: marianna-dev
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/staff-remote-test.py tools/staff-live-link-check.py tools/staff-live-extended.py
+          python3 tools/staff-live-link-check.py
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - name: Extended read-only checks with approved existing TEST links
+        env:
+          STAFF_A_TEST_LINK: ${{ secrets.MARIANNA_STAFF_A_TEST_LINK }}
+          STAFF_B_TEST_LINK: ${{ secrets.MARIANNA_STAFF_B_TEST_LINK }}
+        run: python3 tools/staff-live-extended.py
