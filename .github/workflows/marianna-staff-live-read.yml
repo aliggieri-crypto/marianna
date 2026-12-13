@@ -1,0 +1,57 @@
+name: Marianna DEV - authorized live staff read-only
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['tools/staff-live-request.txt']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  live-read:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: marianna-dev
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: python3 -m py_compile tools/staff-remote-test.py
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 -m playwright install --with-deps chromium
+      - name: Validate approved existing TEST links and run read-only checks
+        env:
+          STAFF_A_TEST_LINK: ${{ secrets.MARIANNA_STAFF_A_TEST_LINK }}
+          STAFF_B_TEST_LINK: ${{ secrets.MARIANNA_STAFF_B_TEST_LINK }}
+        run: |
+          python3 - <<'PY'
+          import os, re, runpy, sys
+          try:
+              runner = runpy.run_path('tools/staff-remote-test.py')
+              prefix = runner['base_url']() + '#accesso='
+              tokens = []
+              for key in ('STAFF_A_TEST_LINK', 'STAFF_B_TEST_LINK'):
+                  value = os.environ.pop(key, '').strip()
+                  if not value.startswith(prefix):
+                      raise ValueError('missing or wrong TEST link')
+                  token = value[len(prefix):]
+                  if not re.fullmatch(r'[a-f0-9]{64}', token):
+                      raise ValueError('invalid link')
+                  tokens.append(token)
+              if tokens[0] == tokens[1]:
+                  raise ValueError('duplicate link')
+              # No URL, token, private DOM, trace or screenshot in logs/artifacts.
+              os.environ['STAFF_A_TEST_TOKEN'] = tokens[0]
+              os.environ['STAFF_B_TEST_TOKEN'] = tokens[1]
+              sys.argv = ['staff-remote-test.py', 'authenticated']
+              result = runner['main']()
+          except Exception:
+              print('BLOCKED: two distinct valid-format links for the pinned TEST deployment are required, or runner unavailable.', flush=True)
+              sys.exit(2)
+          finally:
+              for key in ('STAFF_A_TEST_TOKEN', 'STAFF_B_TEST_TOKEN'):
+                  os.environ.pop(key, None)
+          sys.exit(result)
+          PY
