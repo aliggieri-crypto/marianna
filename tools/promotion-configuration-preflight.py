@@ -131,6 +131,9 @@ def historical_sources():
             if not re.fullmatch(r"backend/[A-Za-z0-9_.-]+\.(gs|html|json)",path):continue
             raw=git("show",ref+":"+path).decode("utf-8")
             out[sha(offline.norm(raw))]=raw
+    # Exact historical blob already identified and verified in run 49115868170.
+    raw=git("cat-file","blob","acafa80bf85f402720f904ced32db6a5e9745d77").decode("utf-8")
+    out[sha(offline.norm(raw))]=raw
     return out
 
 def compare_service_references(plan):
