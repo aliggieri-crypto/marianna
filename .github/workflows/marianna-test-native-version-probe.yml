@@ -1,0 +1,77 @@
+name: Marianna TEST - native version creation probe
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-test-native-version-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 5
+    concurrency:
+      group: marianna-test-native-version
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Create one native snapshot of existing TEST bridge, no editor or deployment changes
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+        run: |
+          python3 - <<'PY'
+          import importlib.util,os,re,sys,urllib.parse,urllib.error
+          def load(name,path):
+              spec=importlib.util.spec_from_file_location(name,path)
+              m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m);return m
+          i=load('inventory','tools/promotion-source-inventory.py')
+          t=load('transport','tools/promotion-stage-transport.py')
+          def require(ok,code):
+              if not ok: raise ValueError(code)
+          step='authentication'
+          try:
+              token=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              sid=os.environ['ID_CENTRAL'].strip()
+              require(re.fullmatch(r'[A-Za-z0-9_-]+',sid),'invalid_test_id')
+              base='https://script.googleapis.com/v1/projects/'+sid
+              title,version,pin=i.SPECS['TEST']['central']
+              step='identity'
+              meta=i.api_get(base,token)
+              require(meta.get('scriptId')==sid and meta.get('title','').strip().casefold().replace('–','-').replace('—','-')==title,'wrong_test_project')
+              def active():
+                  result=[];seen=set();page=''
+                  while True:
+                      obj=i.api_get(base+'/deployments'+('?' + urllib.parse.urlencode({'pageToken':page}) if page else ''),deploy)
+                      result.extend(d for d in obj.get('deployments',[]) if i.hashtext(d.get('deploymentId',''))==pin)
+                      page=obj.get('nextPageToken','')
+                      if not page:break
+                      require(page not in seen and len(seen)<100,'pagination_limit')
+                      seen.add(page)
+                  require(len(result)==1 and result[0]['deploymentConfig']['versionNumber']==version,'test_deployment_changed')
+                  return result[0]
+              step='preflight'
+              before=active()
+              step='native_version_create'
+              # One POST, only the positively identified TEST bridge. No retry.
+              result=t.http('POST',base+'/versions',token,{'description':'Marianna TEST native snapshot probe'})
+              v=result.get('versionNumber')
+              require(type(v) is int and v>version,'version_number_invalid')
+              print('Native version response: number',v,'script_identity_present',bool(result.get('scriptId')),'script_identity_matches',result.get('scriptId')==sid,flush=True)
+              step='version_readback'
+              read=i.api_get(base+'/versions/'+str(v),token)
+              require(read.get('versionNumber')==v and read.get('description')=='Marianna TEST native snapshot probe','version_metadata_mismatch')
+              require(active()==before,'deployment_changed')
+              print('TEST snapshot created and read back; active version',version,'unchanged. No editor writes.',flush=True)
+          except urllib.error.HTTPError as exc:
+              print('TEST probe stopped:',step,'HTTP',exc.code,flush=True);sys.exit(1)
+          except Exception as exc:
+              print('TEST probe stopped:',step,type(exc).__name__,str(exc) if isinstance(exc,ValueError) and re.fullmatch(r'[a-z_]+',str(exc)) else '',flush=True);sys.exit(1)
+          PY
