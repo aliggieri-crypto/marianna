@@ -139,7 +139,7 @@
           "baselineSha256": "567ea72ebad3a66669538fa3169aa54df52a86e7733b2e312637580ed4e7626c",
           "action": "compare_and_replace_if_changed",
           "candidatePath": "promotion-candidate/personal/PonteMarianna.html",
-          "candidateGitBlob": "28bec3b6629a9bb2c5ec296bda5bb77b9379dfb7"
+          "candidateGitBlob": "8d418ab59d631824d3d25f2c7ef283dfe0e68f3e"
         },
         {
           "name": "appsscript",
@@ -337,7 +337,7 @@
   },
   "blockers": [
     "Manifest and authorization scope compatibility",
-    "Coordinated configuration and schema preflight",
+    "Configuration preflight and fresh schema validation before migration; six existing headers previously checked",
     "Functional browser verification and release backup",
     "Explicit production release authorization"
   ]

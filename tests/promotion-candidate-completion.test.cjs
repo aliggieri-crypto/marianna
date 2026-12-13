@@ -59,3 +59,10 @@ test('recovered economic validator matches published source and validates real a
  ])assert.throws(()=>c.registraSpesaTest(...args));
  authorized=false;assert.throws(()=>c.registraSpesaTest(id,'2026-01-02','category-a','Voce','12,34','','Contanti'));assert.equal(calls.length,1);
 });
+
+test('personal operational UI never tells the holder to enter fictitious values',()=>{
+ const html=read('personal/PonteMarianna.html');
+ assert.ok(!/È una prova\.|Inserisci solo valori inventati|Il portale non sposta soldi veri/.test(html));
+ assert.ok(html.includes('Il portale registra i dati reali. Non trasferisce denaro.'));
+ assert.ok(html.includes('Inserisci i valori che hai misurato. I dati sono riservati.'));
+});

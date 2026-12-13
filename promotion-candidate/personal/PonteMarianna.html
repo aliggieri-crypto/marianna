@@ -305,7 +305,7 @@ body[data-preview="phone"] .simple-grid{grid-template-columns:minmax(0,1fr)}
 <main id="appMain">
  <button type="button" id="simpleHomeBack" class="simple-back" hidden>⌂ Torna alla pagina iniziale</button><h1 class="page-title" id="heading" tabindex="-1">Ciao Marianna!</h1>
  <p id="simplePageHelp" class="simple-help">Qui trovi quello che devi fare e i soldi che puoi ancora spendere.</p>
- <div class="simple-test">È una prova. Il portale non sposta soldi veri.</div><p id="simpleFeedback" class="simple-note" role="status" aria-live="polite" hidden></p>
+ <div class="simple-test">Il portale registra i dati reali. Non trasferisce denaro.</div><p id="simpleFeedback" class="simple-note" role="status" aria-live="polite" hidden></p>
 <section id="simpleHome" aria-label="Pagina iniziale">
 <div class="simple-home-top"><p id="simpleToday"></p><button type="button" id="simpleReload">↻ Aggiorna</button></div>
 <p id="simpleHomeStatus" class="simple-help" role="status" aria-live="polite">Carico le informazioni…</p>
@@ -825,7 +825,7 @@ function changeTab(next,options){
  document.querySelectorAll('[data-simple-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.simpleTab===tab)));
  const titles={home:'Ciao Marianna!',review:'Controlla Sara e Sonia',newwork:'Aggiungi ore o accompagnamenti',newexpense:'Segna una spesa',newincome:'Segna soldi ricevuti',movemoney:'Sposta o preleva soldi',report:'Riepiloghi da inviare',budget:'La tua pensione',spese:'Le mie spese',turni:'Tutti i lavori',pagamenti:'Paga Sara e Sonia',monte:'Le ore di Sara e Sonia',pressione:'La tua pressione',audit:'Cosa è cambiato'};
  const help={home:'Qui trovi quello che devi fare e i soldi che puoi ancora spendere.',review:'Controlla le ore fatte e gli accompagnamenti. Approva solo se è tutto giusto.',newwork:'Scegli chi ha lavorato, quando e che cosa ha fatto. Poi salva.',newexpense:'Scrivi i soldi che hai già speso. Non è un pagamento dal portale.',newincome:'Scrivi i soldi che qualcuno ti ha dato o versato sulla Postepay.',movemoney:'Segna quello che hai già fatto. Non sposti denaro da qui.',report:'Scegli una persona e un periodo. Prepara il documento da inviare.',budget:'Vedi quanto hai speso e quanto ti rimane.',spese:'Qui trovi le spese e i soldi già dati a Sara e Sonia.',turni:'Qui trovi tutti i lavori registrati. Per approvare usa la pagina Approva i lavori.',pagamenti:'Guarda a chi devi dare dei soldi. Registra il pagamento solo dopo aver pagato.',monte:'Controlla quante ore hanno lavorato Sara e Sonia. Le ore di accompagnamento non contano qui.',pressione:'Copia i numeri che vedi sul misuratore della pressione.',audit:'Qui vedi le novità. I dettagli sono disponibili se vuoi leggerli.'};
- $('#heading').textContent=titles[tab];$('#simplePageHelp').textContent=help[tab];document.querySelector('.simple-test').textContent=tab==='pressione'?'È una prova. Inserisci solo valori inventati.':'È una prova. Il portale non sposta soldi veri.';$('#simpleHomeBack').hidden=tab==='home';
+ $('#heading').textContent=titles[tab];$('#simplePageHelp').textContent=help[tab];document.querySelector('.simple-test').textContent=tab==='pressione'?'Inserisci i valori che hai misurato. I dati sono riservati.':'Il portale registra i dati reali. Non trasferisce denaro.';$('#simpleHomeBack').hidden=tab==='home';
  $('#simpleHome').hidden=tab!=='home';$('#simpleReview').hidden=tab!=='review';
  $('#archiveDataPanel').hidden=true;$('#archiveFilters').hidden=tab==='review';$('#simpleAllPayments').hidden=true;$('#auditPanel').hidden=tab!=='audit';$('#montePanel').hidden=tab!=='monte';$('#pressPanel').hidden=tab!=='pressione';$('#personLabel').hidden=tab!=='pagamenti';
  $('#expenseFormSection').hidden=tab!=='newexpense';$('#externalIncomeSection').hidden=tab!=='newincome';$('#moveMoneySection').hidden=tab!=='movemoney';$('#manualShiftSection').hidden=tab!=='newwork';$('#reportSection').hidden=tab!=='report';$('#budgetPanel').hidden=tab!=='budget';
@@ -1176,7 +1176,7 @@ function refresh(embedded){
         b.disabled=opt[0]==='Approvato'&&!breakdown.valid;
         b.addEventListener('click',async function(){
           const buttons=Array.from(actions.querySelectorAll('button')),states=buttons.map(x=>x.disabled);buttons.forEach(x=>x.disabled=true);
-          const ok=await chiediConfermaPagamento('Vuoi '+opt[1].toLowerCase()+' il lavoro di '+r.person+' del '+displayDate(r.date)+'?'+(opt[0]==='Approvato'?' '+breakdown.total:'')+(r.date>periodoMeseCorrenteRoma(new Date()).today?' Attenzione: la data è futura.':'')+' È una prova.');
+          const ok=await chiediConfermaPagamento('Vuoi '+opt[1].toLowerCase()+' il lavoro di '+r.person+' del '+displayDate(r.date)+'?'+(opt[0]==='Approvato'?' '+breakdown.total:'')+(r.date>periodoMeseCorrenteRoma(new Date()).today?' Attenzione: la data è futura.':'')+' La scelta verrà registrata.');
           if(!ok||tab!=='turni'||currentRequest!==requestSequence){buttons.forEach((x,i)=>x.disabled=states[i]);return;}
           $('#status').textContent='Registrazione della decisione in corso…';
           mariannaWriteRunner_().withSuccessHandler(function(result){

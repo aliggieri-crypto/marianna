@@ -83,7 +83,7 @@ jobs:
           with sync_playwright() as pw:
               browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox'])
               for label,width,height in [('desktop',1440,1000),('tablet',820,1180),('phone',390,844)]:
-                  context=browser.new_context(viewport={'width':width,'height':height})
+                  context=browser.new_context(viewport={'width':width,'height':height},locale='it-IT',timezone_id='Europe/Rome')
                   page=context.new_page()
                   errors=[]
                   page.on('pageerror',lambda e:errors.append(str(e)))
@@ -101,6 +101,7 @@ jobs:
                   expect(card.get_by_role('button',name='Accogli e modifica')).to_be_visible()
                   assert card.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2"),label+' report card overflow'
                   assert card.locator('textarea').evaluate("(e)=>e.getBoundingClientRect().width>=e.closest('.shift-report-secondary').clientWidth*.85"),label+' reason too narrow'
+                  expect(page.locator('#portalLoadingFeedback')).to_be_hidden(timeout=15000)
                   page.screenshot(path='ui-screenshots/'+label+'-reports.png',full_page=True)
                   card.get_by_role('button',name='Accogli e modifica').click()
                   dialog=page.locator('#shiftCorrDialog')
@@ -113,6 +114,7 @@ jobs:
                   expect(dialog.get_by_role('button',name='Conferma e salva')).to_be_visible(timeout=12000)
                   expect(dialog.locator('#shiftCorrResult')).to_contain_text('03:20')
                   assert dialog.evaluate("(e)=>e.scrollWidth<=e.clientWidth+2"),label+' modal overflow'
+                  expect(page.locator('#portalLoadingFeedback')).to_be_hidden(timeout=15000)
                   page.screenshot(path='ui-screenshots/'+label+'-preview.png')
                   dialog.get_by_role('button',name='Conferma e salva').click()
                   page.locator('#portalConfirmDialog').get_by_role('button',name='Conferma',exact=True).click()
@@ -139,6 +141,7 @@ jobs:
                   page.locator('#shiftFindFrom').fill('2020-01-01')
                   page.locator('#shiftFindTo').fill('2020-01-31')
                   expect(page.locator('#items>article')).to_have_count(1)
+                  expect(page.locator('#portalLoadingFeedback')).to_be_hidden(timeout=15000)
                   page.screenshot(path='ui-screenshots/'+label+'-search.png',full_page=True)
                   page.locator('#shiftFindClear').click()
                   expect(page.locator('#shiftFindCount')).to_contain_text('25 risultati')
@@ -158,6 +161,7 @@ jobs:
                   form.get_by_role('button',name='Controlla i dati del pagamento').click()
                   expect(form).to_contain_text('Inserisci una data compresa')
                   form.locator('input[type="date"]').fill('2026-01-02')
+                  expect(page.locator('#portalLoadingFeedback')).to_be_hidden(timeout=15000)
                   page.screenshot(path='ui-screenshots/'+label+'-settlement.png',full_page=True)
                   form.get_by_role('button',name='Controlla i dati del pagamento').click()
                   confirm=page.locator('#portalConfirmDialog')
@@ -170,7 +174,7 @@ jobs:
                   assert not errors,errors
                   print('Browser UI verified:',label,flush=True)
                   context.close()
-                  context=browser.new_context(viewport={'width':width,'height':height})
+                  context=browser.new_context(viewport={'width':width,'height':height},locale='it-IT',timezone_id='Europe/Rome')
                   page=context.new_page()
                   errors=[]
                   page.on('pageerror',lambda e:errors.append(str(e)))
@@ -188,6 +192,7 @@ jobs:
                   expect(page.locator('#auditRecent')).not_to_contain_text('03:20')
                   expect(page.locator('#auditStatus')).to_contain_text('C’è una novità.')
                   expect(page.locator('#auditFullResults')).not_to_be_visible()
+                  expect(page.locator('#portalLoadingFeedback')).to_be_hidden(timeout=15000)
                   page.screenshot(path='ui-screenshots/'+label+'-marianna-simple-history.png',full_page=True)
                   page.locator('#auditFullHistory summary').click()
                   expect(page.locator('#auditFullResults')).to_be_visible()
@@ -195,6 +200,7 @@ jobs:
                   expect(page.locator('#auditFrom')).to_have_value('2026-01-01')
                   expect(page.locator('#auditTo')).to_have_value('2026-01-02')
                   expect(page.locator('#simpleHome')).not_to_be_visible()
+                  expect(page.locator('#portalLoadingFeedback')).to_be_hidden(timeout=15000)
                   page.screenshot(path='ui-screenshots/'+label+'-marianna-history.png',full_page=True)
                   assert not errors,errors
                   print('Marianna notification navigation verified:',label,flush=True)
