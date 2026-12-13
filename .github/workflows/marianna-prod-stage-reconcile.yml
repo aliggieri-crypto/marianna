@@ -33,8 +33,8 @@ jobs:
           import importlib.util,os,re,sys,urllib.parse,urllib.error,datetime
           spec=importlib.util.spec_from_file_location('inventory','tools/promotion-source-inventory.py')
           i=importlib.util.module_from_spec(spec);spec.loader.exec_module(i)
-          def req(ok):
-              if not ok: raise ValueError('metadata_mismatch')
+          def req(ok,reason='metadata_mismatch'):
+              if not ok: raise ValueError(reason)
           def pages(base,field,token):
               result=[];seen=set();page=''
               while True:
@@ -53,9 +53,9 @@ jobs:
                   base='https://script.googleapis.com/v1/projects/'+sid
                   title,expected,pin=i.SPECS['PROD'][role]
                   meta=i.api_get(base,read)
-                  req(meta.get('scriptId')==sid and meta.get('title','').lower()==title)
+                  req(meta.get('scriptId')==sid and meta.get('title','').strip().casefold().replace('–','-').replace('—','-')==title,'identity_mismatch')
                   targets=[d for d in pages(base+'/deployments','deployments',deploy) if i.hashtext(d.get('deploymentId',''))==pin]
-                  req(len(targets)==1 and targets[0]['deploymentConfig']['versionNumber']==expected)
+                  req(len(targets)==1 and targets[0]['deploymentConfig']['versionNumber']==expected,'active_deployment_mismatch')
                   versions=pages(base+'/versions','versions',read)
                   req(all(type(v.get('versionNumber')) is int for v in versions))
                   recent=[v for v in versions if v.get('description')=='Marianna coordinated pre-release backup' and str(v.get('createTime',''))>='2026-12-13T16:09:00']
@@ -65,5 +65,5 @@ jobs:
           except urllib.error.HTTPError as exc:
               print('Reconciliation blocked: HTTP',exc.code,flush=True);sys.exit(1)
           except Exception as exc:
-              print('Reconciliation blocked:',type(exc).__name__,flush=True);sys.exit(1)
+              print('Reconciliation blocked:',type(exc).__name__,str(exc) if isinstance(exc,ValueError) and re.fullmatch(r'[a-z_]+',str(exc)) else '',flush=True);sys.exit(1)
           PY
