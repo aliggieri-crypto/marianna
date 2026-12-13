@@ -1,0 +1,26 @@
+# Collaudo autenticato locale — solo TEST
+
+## Scopo e stato
+Esecutore Playwright per Chrome sul Mac autorizzato. Non è un login cloud, non è un runner GitHub self-hosted e non trasferisce sessioni. La CI pubblica verifica sintassi e guardia degli URL con dati sintetici; il collaudo effettivo richiede l'esecuzione locale. Non usare dati o link PROD. Non usare un profilo Chrome personale già aperto: il programma crea profili separati dedicati al TEST. Google può richiedere nuovamente accesso o MFA oppure rifiutare l'accesso tramite browser automatizzato: non aggirare il blocco.
+
+## Installazione una tantum
+Da una copia locale aggiornata del ramo dev-ottimizzazione, con Python 3 e Chrome già installati:
+```sh
+python3 -m venv "$HOME/.marianna-test-venv"
+"$HOME/.marianna-test-venv/bin/python" -m pip install playwright==1.51.0
+"$HOME/.marianna-test-venv/bin/python" tools/live-test.py setup
+```
+Incollare esclusivamente gli indirizzi TEST nella richiesta locale non visibile, mai in chat, nel repository o negli argomenti da riga di comando. Accedere nel browser con l'account legittimo quando richiesto. Per le collaboratrici usare solo collegamenti personali TEST già autorizzati. Invio senza indirizzo permette di mantenere/saltare una configurazione. Il programma controlla l'impronta del deployment prima di aprirlo e il marcatore dell'interfaccia, inclusa l'identità delle collaboratrici. I profili sono distinti; non prova automaticamente il rifiuto di identità non autorizzate.
+
+## Esecuzione
+```sh
+"$HOME/.marianna-test-venv/bin/python" tools/live-test.py run
+```
+Opzionale: aggiungere --role admin, --role personal, --role staff_a o --role staff_b. Tutte le sessioni devono essere valide; in caso di scadenza rieseguire setup per il ruolo necessario. Non inserire credenziali nel terminale. Nessuna automazione di login o MFA, nessuna condivisione di cookie.
+
+Il risultato è stampato a terminale e salvato in ~/.marianna-test-browser/report.json. Contiene soltanto nomi tecnici dei controlli, esiti e tempi, non valori, URL, screenshot o contenuti delle pagine. È sufficiente condividere questo unico report in chat dopo l'esecuzione; non condividere links.json o profili. La sessione resta sul Mac, pertanto ChatGPT non può avviare direttamente il runner senza un ulteriore canale autorizzato. Non impostare un runner self-hosted sul repository pubblico per accedere a sessioni personali.
+
+## Copertura
+Amministratori: ricerca, rettifiche, ritorno e refresh. Titolare: home, novità, storico espandibile se presente, ritorno, refresh e lettura delle notifiche senza marcarle come lette. Collaboratrici: identità visibile, riepilogo, storico, ritorno e refresh. Controlli in sola lettura (a parte normali richieste e sessione browser), nessuna scrittura economica. Una notifica può essere assente: in tal caso la relativa verifica è esplicitamente non esercitata. Non sono incluse prove negative tra ruoli, scritture, verifica API delle versioni attive, riconciliazione economica indipendente o misure a 1/5/15/30 minuti. Tempi singoli iniziali, non un confronto prima/dopo.
+
+Conservare il controllo GitHub delle versioni e il collaudo sintetico Chromium con screenshot, separati dal runner autenticato. Non archiviare screenshot live o dati privati su GitHub. Il report locale non sostituisce le verifiche di sicurezza server.

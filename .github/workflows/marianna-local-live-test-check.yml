@@ -1,0 +1,17 @@
+name: Marianna DEV - local authenticated runner safety checks
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['tools/live-test.py', '.github/workflows/marianna-local-live-test-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: python3 -m py_compile tools/live-test.py
+      - run: python3 tools/live-test.py self-test

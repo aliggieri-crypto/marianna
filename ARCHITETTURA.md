@@ -26,3 +26,6 @@ La tabella è una mappa dei file presenti, non un inventario certificato dei mod
 
 ## Documentazione
 AGENTS.md è la procedura vincolante; STATO-PROGETTO.md è la baseline corrente; CHANGELOG.md è la cronologia verificata. README.md contiene anche informazioni storiche di avvio e non è una fonte affidabile per le versioni attive.
+
+## Collaudo autenticato locale (predisposto)
+Playwright su Chrome con profili dedicati e separati sul dispositivo del proprietario, senza trasferimento delle sessioni a GitHub Actions. tools/live-test.py verifica l'impronta del deployment TEST prima di navigare, usa marcatori del ruolo e genera un report locale sintetico senza dati delle pagine. La CI pubblica verifica soltanto sintassi e guardie URL; setup e collaudo live ancora da eseguire. Vedere COLLAUDO-AUTENTICATO.md. Nessun nuovo endpoint, ruolo o bypass di autenticazione; il runner non è raggiungibile direttamente dalla chat. Nessun cambiamento architetturale dei portali.
