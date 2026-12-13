@@ -52,12 +52,13 @@ jobs:
           def digest(rows):
               return hashlib.sha256(json.dumps(rows,ensure_ascii=False,separators=(',',':')).encode()).hexdigest()
           # Central editor baseline from successful owner-only helper staging run 49013914630; deployed version remains 55.
+          # Staff editor baseline from successful runtime helper staging run 49013136786; deployed version remains 35.
           # portal, secret selector, exact title, deployment hash, old version, backup, new version, old hash, new hash, editor hash, backup hash
           specs=[
             ('central','CENTRAL_ID','marianna - ponte archivio test','76605ad0ba895b5738bf6fcb0c06c8400015d3ffc2060e94310e4899ed538d93',52,54,55,'11792d6f11225c2a80b439e4d22bb2d75bc0f5b624892d2b6b0641bc5927900d','5f01c93663520bcbd61eca145f934a4d21c2c4a205a97f3a478dce224e85c7ae','11c194bed0242dfc3fb21e0cc01f8848706297bdc96fa73d5cc5361a25e93206','e220ce5887561f2ee3be22acccb88d3864a37310c1073f552777ceb4b2063694'),
             ('admin','ADMIN_ID','marianna - approvazioni test','dc999d434ed622523171af8b787d8eec3f45179d1fbaf5bb1cf08c7caf8faf19',75,76,77,'0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554','ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','ff217526afbac1e6bdeee803fdd27d503c94aba51b66594ba0a3f44b31e02cfe','0226555af944c86b988b68aa2bd86b1531eef6ac5f00bb11eb894b82fa634554'),
             ('personal','PERSONAL_ID','marianna - portale autenticato test','3579d4702be89056975c4aae532e92f8c5f4791477ad4f6285ea964acf51a04e',68,69,70,'082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e','3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','3652df5cfdc9128c7e179f619ee94e691982b6f5e224903a9c67e10286dadc0d','082d5a706eab453f473f1ee3fca552f7fa0070cbca25c2a4782dd63ccf0a531e'),
-            ('assistants','ASSISTANTS_ID','marianna - gestione prestazioni test','e34d754cd34c471e53dc2afcac3fcddf706466bd3cac8489334bbae5d6123620',32,34,35,'09917a5d386534cf245d6b4d95d3071b5d39abe0d37e5bbe9245d0746fbfca53','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','a297203571d90307f3cb786ed2805fb0d81912229942962df34cd7a75a1cf185')
+            ('assistants','ASSISTANTS_ID','marianna - gestione prestazioni test','e34d754cd34c471e53dc2afcac3fcddf706466bd3cac8489334bbae5d6123620',32,34,35,'09917a5d386534cf245d6b4d95d3071b5d39abe0d37e5bbe9245d0746fbfca53','6bdff32c06d055459db9f56ecb2180b55ff4f3e061b174f52e3d0eeea6b1a5eb','1adf4a80984a3b22faa8e29ad51647d89c72c10075e9180affa4e36a55bfc7ab','a297203571d90307f3cb786ed2805fb0d81912229942962df34cd7a75a1cf185')
           ]
           # Current HTML-only releases; pin the previously verified source and server baseline.
           html_releases={
