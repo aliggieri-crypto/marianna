@@ -1,0 +1,19 @@
+name: Marianna DEV - offline promotion merge preparation
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['tools/promotion-merge-request.txt']
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/promotion-merge-preparation.py
+          python3 tools/promotion-merge-preparation.py
