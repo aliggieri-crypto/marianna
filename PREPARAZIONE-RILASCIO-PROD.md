@@ -28,3 +28,6 @@ Confronto dei file backend nei due rami: 20 file comuni differenti e 9 aggiunti 
 7. In caso di errore fermare la promozione, identificare stato effettivo e ripristinare versioni/configurazioni verificate secondo piano. Non sovrascrivere l'archivio operativo con backup obsoleto o perdere scritture reali intervenute dopo il backup. Ripristino dati solo dopo riconciliazione e decisione specifica.
 
 Priorità: completare il candidato e i controlli mancanti, poi richiesta di autorizzazione. Modulo calendario differito a dopo il primo rilascio PROD; futuro trasferimento in Effinge resta obiettivo di portabilità, non attività corrente.
+
+### Avanzamento mappa sorgenti
+Aggiunto inventario automatico su DEV, con due job separati TEST e PROD, esclusivamente lettura di versioni fissate e confronto dei singoli file con i due commit Git già verificati. Output ammesso: impronte, nomi tecnici noti, corrispondenze, conteggi, modalità manifest. Nessun sorgente privato esportato; nessun cambio delle regole di accesso all'ambiente PROD. In caso di blocco del job PROD, non modificare protezioni per farlo partire. Prima del candidato interpretare gli esiti e identificare eventuali file senza corrispondenza. Non trattare i sorgenti editor TEST non pubblicati come baseline.
