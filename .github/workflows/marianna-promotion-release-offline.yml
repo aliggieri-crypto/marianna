@@ -5,6 +5,7 @@ on:
     paths:
       - 'tools/promotion-release-offline.py'
       - 'tools/promotion-release-engine*.py'
+      - 'tools/promotion-release-journal*.py'
       - 'tools/promotion-google-adapter*.py'
       - 'promotion-release-plan.json'
       - 'tools/promotion-legacy-compatibility.test.cjs'
@@ -35,3 +36,7 @@ jobs:
         run: |
           python3 -m py_compile tools/promotion-google-adapter.py tools/promotion-google-adapter-test.py
           python3 tools/promotion-google-adapter-test.py
+      - name: Verify durable private journal callback without credentials
+        run: |
+          python3 -m py_compile tools/promotion-release-journal.py tools/promotion-release-journal-test.py
+          python3 tools/promotion-release-journal-test.py
