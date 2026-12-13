@@ -4,6 +4,7 @@ on:
     branches: [dev-ottimizzazione]
     paths:
       - 'tools/promotion-release-offline.py'
+      - 'tools/promotion-release-engine*.py'
       - 'promotion-release-plan.json'
       - 'tools/promotion-legacy-compatibility.test.cjs'
       - 'promotion-candidate/**'
@@ -25,3 +26,7 @@ jobs:
           python3 tools/promotion-release-offline.py
       - name: Verify published legacy clients with synthetic candidate bridge
         run: node --test tools/promotion-legacy-compatibility.test.cjs
+      - name: Test coordinated release engine against synthetic snapshots
+        run: |
+          python3 -m py_compile tools/promotion-release-engine.py tools/promotion-release-engine-test.py
+          python3 tools/promotion-release-engine-test.py
