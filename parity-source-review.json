@@ -53,8 +53,16 @@
       "candidatePath": "promotion-candidate/central/ArchivioAdminMultiTest.gs",
       "candidateBlob": "514b9f198a5ad7e88e2fca975d51cdec04dab40d",
       "category": "functional_reconciliation",
-      "review": "Oltre alle guardie ambiente e diagnostica privata, compatibilità argomento trace e firma budget 2/3 argomenti; verificare entrambi i contratti.",
-      "status": "OPEN"
+      "review": "Guardie ambiente e diagnostica privata da preservare; funzione budget identica salvo generazione trace opzionale per compatibilità con client precedenti nel riferimento hotfix. Stessa proiezione economica su fixture con tre argomenti; hotfix ammette due argomenti, DEV richiede trace. Argomenti invalidi, identità non autorizzata e ambiente operativo errato respinti nelle prove. Nessuna modifica applicativa richiesta per questa compatibilità; verifica live e altre operazioni ancora aperte.",
+      "status": "OPEN",
+      "evidence": {
+        "suite": "tests/budget-trace-parity.test.cjs",
+        "run": "49278838516",
+        "devCommit": "f02f3b08d4dce4d24b3f346b8e8313c8fa1404b9",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "result": "PASS",
+        "scope": "Exact budget function and operation-specific branch, synthetic accounting dependencies; full dispatcher denial tests."
+      }
     },
     {
       "key": "central/ArchivioCorrezioniPrestazioniTest.gs",
@@ -92,16 +100,16 @@
       "devBlob": "cf733a1d5bb69be165b741761b6cddde2f3d887e",
       "candidatePath": "promotion-candidate/central/NotificheComuniTest.gs",
       "candidateBlob": "8b4be212bdc31a066fb8e5b36fd5fc5b6dc32e1b",
-      "category": "functional_reconciliation",
-      "review": "Ottimizzazione multischeda DEV limitata a campanella admin/titolare, esclusa per staff; il riferimento hotfix usa letture legacy. Risultati sintetici identici, 8→5 chiamate di lettura conteggiate; preservare etichetta operativa e diagnostica privata, verificare candidato e prestazioni live. Non abilitare API avanzata staff.",
+      "category": "environment_guard",
+      "review": "Correzione della precedente classificazione: il sorgente del commit hotfix contiene già lo stesso batch e la stessa condizione di attivazione DEV. Identità esatta del modulo salvo etichetta fonte prestazione e visibilità privata diagnostica. Prove identiche per flag true/false e tre ruoli; configurazione effettiva, manifest e tempi live ancora da verificare.",
       "status": "OPEN",
       "evidence": {
-        "run": "49278030503",
         "suite": "tests/notification-role-parity.test.cjs",
-        "scope": "Synthetic exact Git source comparison; no deployment readback",
+        "run": "49278737494",
+        "devCommit": "4842f9dd5aaa80632ce39eebe5b26e29bbdf67f6",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
         "result": "PASS",
-        "devCommit": "e08ca87049ae8eb5c62eef53226e370972053324",
-        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485"
+        "scope": "Exact source equivalence and synthetic flag/read comparison; no live check."
       }
     },
     {
