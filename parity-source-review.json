@@ -1,0 +1,300 @@
+{
+  "schemaVersion": 1,
+  "baselineDevCommit": "a4dd793da4867f37b7901da0b1b328efc6a8602e",
+  "referenceCandidateCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+  "referenceRun": "49149127839",
+  "status": "NOT_CERTIFIED",
+  "scope": "Preliminary classification of Git source differences; reference is the exact hotfix source commit, not a fresh live readback. No exception approved.",
+  "rows": [
+    {
+      "key": "admin/Admin.html",
+      "devPath": "backend/Admin.html",
+      "devBlob": "710aa1f485d689ae25e462f2792f5548d1da8cb9",
+      "candidatePath": "promotion-candidate/admin/Admin.html",
+      "candidateBlob": "c0cfad533fd69897779e925597453c6439ceccb7",
+      "category": "presentation_and_export",
+      "review": "Dicitura ambiente, messaggi, conferme e convenzioni PDF; verificare che i controlli funzionali rimangano invariati.",
+      "status": "OPEN"
+    },
+    {
+      "key": "admin/AdminTest.gs",
+      "devPath": "backend/AdminTest.gs",
+      "devBlob": "b20b98e0505515194cd8031e381d374ce53af7d5",
+      "candidatePath": "promotion-candidate/admin/AdminTest.gs",
+      "candidateBlob": "fcf771cb54560552e983027f25b4345d1c0371ca",
+      "category": "environment_guard",
+      "review": "Identità, controllo ENVIRONMENT, esclusione diagnostica TEST, titoli e favicon; preservare le protezioni PROD.",
+      "status": "OPEN"
+    },
+    {
+      "key": "admin/PonteAdminClientTest.gs",
+      "devPath": "backend/PonteAdminClientTest.gs",
+      "devBlob": "f418b557ad58e246561178c0bc8e7c38eaacda6a",
+      "candidatePath": "promotion-candidate/admin/PonteAdminClientTest.gs",
+      "candidateBlob": "1dd2b56d21fb85eeb57c407b341556675abe90da",
+      "category": "environment_guard",
+      "review": "Protocollo firmato, isolamento risposta, diagnostica e riparazione TEST escluse, documenti e invii; non sostituire il client operativo.",
+      "status": "OPEN"
+    },
+    {
+      "key": "admin/ValidazioneEconomica.gs",
+      "devPath": null,
+      "devBlob": null,
+      "candidatePath": "promotion-candidate/admin/ValidazioneEconomica.gs",
+      "candidateBlob": "ee915483b9b758e619ce7d5a89dfc58b839f70a1",
+      "category": "preserve_candidate_unit",
+      "review": "Validatore economico recuperato dalla baseline pubblicata; preservare, verificare dipendenze e mappatura live.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/ArchivioAdminMultiTest.gs",
+      "devPath": "backend/ArchivioAdminMultiTest.gs",
+      "devBlob": "02453068c0092f94615037fda35792165b0091f5",
+      "candidatePath": "promotion-candidate/central/ArchivioAdminMultiTest.gs",
+      "candidateBlob": "514b9f198a5ad7e88e2fca975d51cdec04dab40d",
+      "category": "functional_reconciliation",
+      "review": "Oltre alle guardie ambiente e diagnostica privata, compatibilità argomento trace e firma budget 2/3 argomenti; verificare entrambi i contratti.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/ArchivioCorrezioniPrestazioniTest.gs",
+      "devPath": "backend/ArchivioCorrezioniPrestazioniTest.gs",
+      "devBlob": "ae80ec3cec13b9e60943babd2745a3e3cdd98b06",
+      "candidatePath": "promotion-candidate/central/ArchivioCorrezioniPrestazioniTest.gs",
+      "candidateBlob": "3e3b58fc0db24daf9415bacb1bef71771b4bc36e",
+      "category": "environment_guard",
+      "review": "Identità, archivio, flag di attivazione e stato incerto distinti per ambiente.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/ArchivioCorrezioniTest.gs",
+      "devPath": "backend/ArchivioCorrezioniTest.gs",
+      "devBlob": "5eec99faea9c3d03c2aa762d5440e0c8218d5286",
+      "candidatePath": "promotion-candidate/central/ArchivioCorrezioniTest.gs",
+      "candidateBlob": "602fa496f5ed4cdaa725c877f854cac4b0e2f7ff",
+      "category": "environment_guard",
+      "review": "Guardie scritture economiche, ambiente e archivio; non abilitare flag.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/BudgetMensilePonteTest.gs",
+      "devPath": "backend/BudgetMensilePonteTest.gs",
+      "devBlob": "11b3641af329abe66d0a47af63421a26c1bb0ce9",
+      "candidatePath": "promotion-candidate/central/BudgetMensilePonteTest.gs",
+      "candidateBlob": "68110a408d85fbd2ea5f8199322c0c668d6a86ea",
+      "category": "diagnostic_boundary",
+      "review": "Visibilità privata diagnostica nel candidato; verificare chiamate e contratto budget.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/NotificheComuniTest.gs",
+      "devPath": "backend/NotificheComuniTest.gs",
+      "devBlob": "cf733a1d5bb69be165b741761b6cddde2f3d887e",
+      "candidatePath": "promotion-candidate/central/NotificheComuniTest.gs",
+      "candidateBlob": "8b4be212bdc31a066fb8e5b36fd5fc5b6dc32e1b",
+      "category": "environment_guard",
+      "review": "Etichetta fonte prestazione e visibilità diagnostica; riconciliare con letture e ottimizzazioni.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/NotifichePonteTest.gs",
+      "devPath": "backend/NotifichePonteTest.gs",
+      "devBlob": "1b9787c455294c319857470433a0c4d384d52b3e",
+      "candidatePath": "promotion-candidate/central/NotifichePonteTest.gs",
+      "candidateBlob": "17665a345d7e96852b34fa234236df8979df59fc",
+      "category": "functional_reconciliation",
+      "review": "Handler operativo distinto; nel DEV nuova guardia manutenzione. Non sostituire il trigger né attivare il controller in PROD.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/PagamentiCentraliPonteTest.gs",
+      "devPath": "backend/PagamentiCentraliPonteTest.gs",
+      "devBlob": "e9f9029549dd222057e2485938d45adb154ba6d9",
+      "candidatePath": "promotion-candidate/central/PagamentiCentraliPonteTest.gs",
+      "candidateBlob": "595a96d3770debecbf25c87bfdf9e3915268ce30",
+      "category": "diagnostic_boundary",
+      "review": "Visibilità privata della procedura di verifica e dicitura archivio; preservare scritture e vincoli.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/PonteArchivioPrivatoTest.gs",
+      "devPath": "backend/PonteArchivioPrivatoTest.gs",
+      "devBlob": "769b3241960dd531dcb2ca4f8c10a49ca0cb2119",
+      "candidatePath": "promotion-candidate/central/PonteArchivioPrivatoTest.gs",
+      "candidateBlob": "f3712de77c7aab42b6a89fe4b22ab602b434bd3f",
+      "category": "functional_reconciliation",
+      "review": "Dispatcher, protocollo firmato, replay, guardie archivio, diagnostica DEV e nuova manutenzione. Preservare protezioni operative, non trasferire handler TEST.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/PressionePonteTest.gs",
+      "devPath": "backend/PressionePonteTest.gs",
+      "devBlob": "9dca89d00899671ddd0e65c2016cb4db57b8873b",
+      "candidatePath": "promotion-candidate/central/PressionePonteTest.gs",
+      "candidateBlob": "c06068403844fa209b56c97162fcc5701c25814c",
+      "category": "presentation_and_export",
+      "review": "Dicitura e convenzione PDF, mantenere riservatezza e risultati.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/RegistrazionePrestazioniPonteTest.gs",
+      "devPath": "backend/RegistrazionePrestazioniPonteTest.gs",
+      "devBlob": "4159e306d7ae71c89da9ecd88ab734e769d3b70f",
+      "candidatePath": "promotion-candidate/central/RegistrazionePrestazioniPonteTest.gs",
+      "candidateBlob": "86d883f6a5fc5b75c05d3e24faec19f085178ea5",
+      "category": "environment_guard",
+      "review": "Fonte e audit, guardia ambiente/archivio, flag scritture e diagnostica; preservare i controlli.",
+      "status": "OPEN"
+    },
+    {
+      "key": "central/ReportPrestazioniPonteTest.gs",
+      "devPath": "backend/ReportPrestazioniPonteTest.gs",
+      "devBlob": "509ae7c662e64e7cc2cca552bc37eca5c4bb68b1",
+      "candidatePath": "promotion-candidate/central/ReportPrestazioniPonteTest.gs",
+      "candidateBlob": "3f6e4f07147424dbd17e7de130bbe3c45760bf3d",
+      "category": "presentation_and_export",
+      "review": "Dicitura, PDF, riepilogo testuale, diagnostica privata; verificare identità risultati.",
+      "status": "OPEN"
+    },
+    {
+      "key": "DEV_ONLY/ControlloManutenzioneTest.gs",
+      "devPath": "backend/ControlloManutenzioneTest.gs",
+      "devBlob": "d3b51008b0a30dc4ac3c1d204bfe5d7d46c17668",
+      "candidatePath": null,
+      "candidateBlob": null,
+      "category": "new_test_only",
+      "review": "Controller TEST disabilitato senza configurazione dedicata; candidato operativo separato da progettare.",
+      "status": "OPEN"
+    },
+    {
+      "key": "DEV_ONLY/DiagnosticaIdentitaTest.gs",
+      "devPath": "backend/DiagnosticaIdentitaTest.gs",
+      "devBlob": "c2e19c66817a6af54a0a50b0be6c90606dbfb172",
+      "candidatePath": null,
+      "candidateBlob": null,
+      "category": "separate_project",
+      "review": "Sorgente documentato come progetto autonomo senza archivio; non includere nei portali.",
+      "status": "OPEN"
+    },
+    {
+      "key": "DEV_ONLY/ManutenzioneNotificheTest.gs",
+      "devPath": "backend/ManutenzioneNotificheTest.gs",
+      "devBlob": "512f96f1701a03e080f9a1f8fe82c99704651a06",
+      "candidatePath": null,
+      "candidateBlob": null,
+      "category": "new_test_only",
+      "review": "Guardia TEST nuova; installazione e prova live ancora aperte.",
+      "status": "OPEN"
+    },
+    {
+      "key": "DEV_ONLY/Marianna.html",
+      "devPath": "backend/Marianna.html",
+      "devBlob": "0a97b490eaf0bd3c154388eaa067b7cb64a78896",
+      "candidatePath": null,
+      "candidateBlob": null,
+      "category": "legacy_review",
+      "review": "Interfaccia distinta dal portale autenticato PonteMarianna.html; verificare uso corrente e perimetro prima di escludere.",
+      "status": "OPEN"
+    },
+    {
+      "key": "DEV_ONLY/MariannaPortalTest.gs",
+      "devPath": "backend/MariannaPortalTest.gs",
+      "devBlob": "1d268334c615673552a0a86a42d5ae611f22a1c2",
+      "candidatePath": null,
+      "candidateBlob": null,
+      "category": "legacy_review",
+      "review": "Progetto autonomo del portale limitato TEST; verificare se ancora in uso, non includere alla cieca.",
+      "status": "OPEN"
+    },
+    {
+      "key": "DEV_ONLY/MariannaTurniTest.gs",
+      "devPath": "backend/MariannaTurniTest.gs",
+      "devBlob": "f69e3740a5dcb87a3528d08a3725bc525e1738aa",
+      "candidatePath": null,
+      "candidateBlob": null,
+      "category": "legacy_review",
+      "review": "Dipende dal portale limitato separato; verificare uso prima di escludere.",
+      "status": "OPEN"
+    },
+    {
+      "key": "DEV_ONLY/ModuloAssistenti232.html",
+      "devPath": "backend/ModuloAssistenti232.html",
+      "devBlob": "da1eb49034a91904d7c6fba776a051e843e8c765",
+      "candidatePath": null,
+      "candidateBlob": null,
+      "category": "legacy_review",
+      "review": "Modulo distinto dall'area personale; verificare uso effettivo e instradamento.",
+      "status": "OPEN"
+    },
+    {
+      "key": "DEV_ONLY/NotificheAssistentiTest.gs",
+      "devPath": "backend/NotificheAssistentiTest.gs",
+      "devBlob": "f3551a637cfa30acc910f0c80b197b314d4d8834",
+      "candidatePath": null,
+      "candidateBlob": null,
+      "category": "module_layout",
+      "review": "Modulo notifiche distinto con funzioni comuni; verificare versione effettivamente installata e collisioni, non unire alla cieca.",
+      "status": "OPEN"
+    },
+    {
+      "key": "personal/PonteIdentitaMariannaTest.gs",
+      "devPath": "backend/PonteIdentitaMariannaTest.gs",
+      "devBlob": "1c94e3d502e7a863b7c00bdb880b851b181c19af",
+      "candidatePath": "promotion-candidate/personal/PonteIdentitaMariannaTest.gs",
+      "candidateBlob": "add6d3a44b73ecbcbe47c75eea16fbf1684837bb",
+      "category": "environment_guard",
+      "review": "Identità, protocollo firmato, risposta ambiente, documenti e invii, favicon hotfix; verificare con il ponte.",
+      "status": "OPEN"
+    },
+    {
+      "key": "personal/PonteMarianna.html",
+      "devPath": "backend/PonteMarianna.html",
+      "devBlob": "c57e075a88fbbabc0959d37619b0c8232f4872d1",
+      "candidatePath": "promotion-candidate/personal/PonteMarianna.html",
+      "candidateBlob": "3c07c00879a92698bd40140c047691e3dd0b7352",
+      "category": "presentation_and_hotfix",
+      "review": "Dicitura ambiente e convenzioni documento; preservare anche il riuso audit del candidato hotfix, verificare stessa suite.",
+      "status": "OPEN"
+    },
+    {
+      "key": "staff/AreaPersonale.html",
+      "devPath": "backend/AreaPersonale.html",
+      "devBlob": "f50401d0447e45b8af381cfbfb1361695811b81f",
+      "candidatePath": "promotion-candidate/staff/AreaPersonale.html",
+      "candidateBlob": "8527be86412717303d99b35b2d26516f2b8b057d",
+      "category": "presentation_and_export",
+      "review": "Dicitura ambiente, nome PDF, titolo e avvertenze di condivisione.",
+      "status": "OPEN"
+    },
+    {
+      "key": "staff/NotificheComuniTest.gs",
+      "devPath": "backend/NotificheComuniTest.gs",
+      "devBlob": "cf733a1d5bb69be165b741761b6cddde2f3d887e",
+      "candidatePath": "promotion-candidate/staff/NotificheComuniTest.gs",
+      "candidateBlob": "f6a3ba1749451e94cd4e1eaa57549cff336a88c6",
+      "category": "functional_reconciliation",
+      "review": "Nel candidato storico non sono presenti le stesse ottimizzazioni di lettura notifiche DEV; preservare etichette operative e verificare conteggio richieste, risultato e isolamento.",
+      "status": "OPEN"
+    },
+    {
+      "key": "staff/Prestazioni.gs",
+      "devPath": "backend/Prestazioni.gs",
+      "devBlob": "d2cd3b67a397beb2b95a67f84294901d009ad7d2",
+      "candidatePath": "promotion-candidate/staff/Prestazioni.gs",
+      "candidateBlob": "81772ec2962f983604108edf61241fed4c7f80ab",
+      "category": "environment_guard",
+      "review": "Archivio e identità, flag scritture, routing, documenti, favicon hotfix; verificare prestazioni e contratto con notifiche/report.",
+      "status": "OPEN"
+    },
+    {
+      "key": "staff/ReportPrestazioniPonteTest.gs",
+      "devPath": "backend/ReportPrestazioniPonteTest.gs",
+      "devBlob": "509ae7c662e64e7cc2cca552bc37eca5c4bb68b1",
+      "candidatePath": "promotion-candidate/staff/ReportPrestazioniPonteTest.gs",
+      "candidateBlob": "a6bff98dbbc94d10d179f57d697d9a09b0c92a95",
+      "category": "module_layout",
+      "review": "Il candidato conserva un modulo ridotto; funzioni condivise in Prestazioni.gs. Verificare assenza collisioni e copertura completa per ruolo.",
+      "status": "OPEN"
+    }
+  ]
+}
