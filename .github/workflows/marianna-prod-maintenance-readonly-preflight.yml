@@ -46,3 +46,5 @@ jobs:
           JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_RELEASE_JOURNAL_CREDENTIALS }}
           JOURNAL_DOC_ID: ${{ secrets.GOOGLE_RELEASE_JOURNAL_DOC_ID }}
         run: python3 tools/prod-maintenance-final-preflight.py --observe
+
+# Reconcile restored editor and archived unused clearance after Docs quota stop, 2026-12-14.
