@@ -1,0 +1,24 @@
+name: Marianna DEV - private TEST approval verification
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'tools/test-release-private-approval*.py'
+      - 'tools/test-release-clearance.py'
+      - 'tools/notification-maintenance-bootstrap-plan.py'
+      - '.github/workflows/marianna-test-release-private-approval.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/test-release-private-approval*.py
+          python3 tools/test-release-private-approval-test.py
