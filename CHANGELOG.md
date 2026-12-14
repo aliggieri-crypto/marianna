@@ -27,3 +27,10 @@ La cronologia parte da questo rilascio verificato; non costituisce una ricostruz
 - Candidato f1da2a0db1e3fbb886fab6edbbc8e1fafb60de11. Corretto conflitto checkpoint dell'installatore; continuazione dopo riconciliazione read-only, senza replay della prima scrittura.
 - [Rilascio verificato](https://github.com/aliggieri-crypto/marianna/actions/runs/49287003365), readback completo. 8/8 test installatore e 156/156 regressioni generali prima della continuazione.
 - Chiave, ripristino attivatore e collaudo effettivo pausa/ripresa ancora aperti. Nessuna modifica PROD.
+
+
+## 2026-12-14 — PROD, installazione controllo manutenzione notifiche
+- Solo ponte centrale: versione 7 → 8, versione nativa 7 integra e conservata; candidato 7ae34f4660a7e2cb5a68184145c49462b6df9ac4. Due unità modificate e due aggiunte, manifest invariato.
+- Installazione [49325919062](https://github.com/aliggieri-crypto/marianna/actions/runs/49325919062) interrotta durante verifica deployment per letture discordanti; [riconciliazione indipendente](https://github.com/aliggieri-crypto/marianna/actions/runs/49327714418) SUCCESS, codice HEAD e pubblicato identici al candidato, versioni native 7 e 8 verificate. Nessun replay.
+- Trigger unico e prima esecuzione automatica completata secondo conferma operatore; wrapper temporaneo rimosso. Nessuna prova consegna specifica email. Registro privato chiuso con autorizzazione consumata, checkpoint preservati.
+- Chiave dedicata PROD e collaudo operativo remoto ancora da autorizzare. Nessuna nuova scrittura centralizzata o correzione prestazioni attivata. Nessun nuovo deployment degli altri portali.
