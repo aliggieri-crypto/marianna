@@ -1,0 +1,24 @@
+name: Marianna DEV - punto di ingresso rilascio protetto
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'tools/prod-release-protected-entrypoint*.py'
+      - 'tools/prod-release-budget.py'
+      - '.github/workflows/marianna-prod-release-protected-entrypoint.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/prod-release-protected-entrypoint*.py tools/prod-release-budget.py tools/prod-release-maintenance-integration.py
+          python3 tools/prod-release-protected-entrypoint-test.py
+          python3 tools/prod-release-bound-transport-test.py
