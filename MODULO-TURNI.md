@@ -1,6 +1,6 @@
-# Modulo calendario e turni — proposta funzionale v0.1
+# Modulo calendario e turni — proposta funzionale v0.2
 
-Stato: BOZZA DA APPROVARE. 14 dicembre 2026.
+Stato: BOZZA DA APPROVARE (v0.2, requisiti integrativi richiesti il 14 dicembre 2026).
 Riferimenti: AGENTS.md §§ 2–5, 11–13; STATO-PROGETTO.md, decisione del 13 dicembre sul calendario. Il primo rilascio PROD è avvenuto; parità funzionale integrale e attivazione live del nuovo percorso incrementale rimangono aperte. Questa bozza non li considera conclusi e non autorizza modifiche ai portali, agli archivi o ai calendari reali.
 
 ## 1. Obiettivi e confini
@@ -17,7 +17,7 @@ Riferimenti: AGENTS.md §§ 2–5, 11–13; STATO-PROGETTO.md, decisione del 13 
 3. Amministratore o titolare visualizza le risposte e prepara una proposta. La verifica di sovrapposizione è applicata sul server, non soltanto nell'interfaccia.
 4. La destinataria accetta, rifiuta o chiede una variazione. Solo conferma esplicita del gestore rende il turno definitivo. Questi passaggi sono una proposta da approvare; nessun consenso implicito.
 5. Le modifiche a un turno confermato mantengono lo storico; un cambio sostanziale di assegnazione/data/orari richiede nuova accettazione. La sostituzione non trasferisce il consenso precedente. Annullamenti e variazioni producono notifiche tracciabili.
-6. Dopo l'attività la collaboratrice registra la prestazione tramite il flusso esistente. Eventuale precompilazione da turno è una fase successiva e richiede conferma esplicita; non modifica approvazione, tariffe, pagamenti, saldi o procedure già autorizzate.
+6. Dopo l'attività la collaboratrice conferma la conclusione e gli orari effettivi: su richiesta del proprietario, questa azione deve generare la prestazione attraverso il flusso esistente, una sola volta e senza approvazione o liquidazione automatica. Vedere § 8.
 
 ## 3. Visibilità e autorizzazioni proposte
 | Operazione | Amministratore | Titolare | Collaboratrice |
@@ -32,7 +32,7 @@ I ruoli effettivi saranno derivati dalle identità già autenticate lato server,
 ## 4. Modello logico preliminare
 Tre archivi logici proposti (implementazione fisica da definire, nessuna scheda creata):
 - Disponibilità: richieste, destinatari, periodo, scadenza, stato della risposta, fasce, revisioni. Relazione uno-a-molti richiesta/destinatari/fasce; valutare schede normalizzate distinte per non concentrare record eterogenei.
-- Turni programmati: ID stabile, ID persona, data e orario di inizio/fine, stato, revisione, riferimento richiesta facoltativo, riferimento sostituzione facoltativo, metadati creazione/aggiornamento. Collegamento a prestazione effettiva solo nella fase successiva.
+- Turni programmati: ID stabile, ID persona, data e orario di inizio/fine, stato, revisione, riferimento richiesta facoltativo, riferimento sostituzione facoltativo, metadati creazione/aggiornamento. Collegamento univoco a prestazione effettiva alla timbratura conclusiva confermata, tramite il flusso esistente (§ 8).
 - Registro variazioni: ID evento, entità/ID, revisione, operazione, attore autenticato, timestamp UTC, stato precedente/successivo, esito notifica o riferimento ad evento notificabile, senza duplicare dati riservati inutilmente.
 Intervalli locali in Europe/Rome con date ISO, gestione esplicita cambio giorno e ora legale; durata in minuti interi. Nessun indice di riga come identificativo. Stime economiche eventuali in centesimi e separate dalla contabilità.
 
@@ -42,7 +42,7 @@ Controlli lato server, revisione attesa per evitare modifiche concorrenti, ID ri
 
 ## 6. Interfacce e integrazione
 Admin/titolare: nuova sezione Calendario e turni con settimana/mese, filtri per collaboratrice e stato, richieste e risposte, proposte e conferme, storico. Collaboratrice: le mie disponibilità, i miei turni, risposte e variazioni. Caricamento per periodo su richiesta, aggiornamento manuale e invalidazione a seguito di cambiamenti; non appesantire avvio o sezioni esistenti.
-Google Calendar: proposta successiva al nucleo, portale come fonte principale, sincronizzazione dei soli turni confermati; ID evento stabile, aggiornamento/annullamento senza duplicati, gestione errori e retry idempotente. Calendario, permessi, privacy, direzione e modalità di sincronizzazione da approvare separatamente; nessun accesso o modifica ora.
+Google Calendar: integrazione richiesta con il calendario condiviso esistente del proprietario e della titolare, portale come fonte principale (direzione proposta), sincronizzazione dei soli turni confermati; ID evento stabile, aggiornamento/annullamento senza duplicati, gestione errori e retry idempotente. Calendario, permessi, privacy, direzione e modalità di sincronizzazione da approvare separatamente; nessun accesso o modifica ora.
 Notifiche: usare il meccanismo esistente ove compatibile, con destinatari autorizzati, revisione evento e deduplicazione. Nessuna modifica al trigger/manutenzione in questa fase.
 
 ## 7. Sequenza di lavoro e gate
@@ -50,6 +50,24 @@ T01 — specifica e inventario delle funzioni esistenti (questa bozza). Approvar
 T02 — dominio isolato e fixture sintetiche: stati, intervalli, regole, ruoli, revisioni, conflitti, idempotenza; nessuna connessione Google.
 T03 — adattatore TEST e schema, letture e scritture controllate; nessuna creazione/modifica di schede senza il relativo consenso.
 T04 — UI dei tre ruoli e collaudo Chromium con fixture sintetiche, desktop/tablet/smartphone; verifica visuale e regressioni pertinenti.
-T05 — notifiche, eventuale Google Calendar e collegamento opzionale alle prestazioni, separati e subordinati alle approvazioni.
+T05 — timbratura e collegamento alle prestazioni, avviso mancata conclusione, Google Calendar condiviso; integrazioni distinte, testate e subordinate alle approvazioni e ai permessi necessari.
 T06 — collaudo TEST reale autorizzato, backup e ripristino, matrice parità aggiornata, misure pertinenti, verifica autorizzazioni; pubblicazione PROD solo dopo consenso specifico.
 Classificazione: funzionale per il dominio; approfondito per eventuali cambiamenti condivisi a sicurezza, sessioni o caricamento. Prima di integrazione o rilascio verificare le priorità tecniche ancora aperte secondo AGENTS.md. Nessun test eseguibile o deployment creato da questa bozza.
+
+## 8. Requisiti integrativi del proprietario — 14 dicembre 2026
+Richiesti nella conversazione: sincronizzare i turni con il calendario Google già condiviso con la titolare; mostrare chi è di turno prossimamente; inviare mail e notifica agli amministratori se il turno non viene timbrato a conclusione; quando viene timbrato, aggiungerlo alle prestazioni. Le modalità seguenti sono proposte tecniche da validare, non funzionalità già operative.
+
+### 8.1 Calendario condiviso
+Portale fonte autorevole proposta: crea l'evento alla conferma, aggiorna su variazione confermata, rimuove/annulla su annullamento, mantiene correlazione ID turno/evento e riconcilia esiti incerti. Non tocca eventi estranei. Accesso e calendario di destinazione da verificare privatamente, con minimo privilegio; collaudo con calendario TEST dedicato e dati sintetici prima di toccare quello condiviso. Nessun identificativo del calendario o credenziale nel repository. Modifiche manuali dirette sul calendario: politica da approvare; prima fase senza import automatico di modifiche o eventi preesistenti. Separare sincronizzazione da scrittura del turno e rendere eventuale errore visibile, ritentabile senza duplicazioni. Non inserire dati sanitari, economici o note private negli eventi.
+
+### 8.2 Box prossimo turno
+Dashboard amministratori/titolare: turno in corso, prossimo turno confermato e successivo, collaboratrice, data, fascia, stato; indicare assenza di turni e copertura mancante senza attribuzioni fittizie. Collaboratrice: solo propri turni, con stato e azioni consentite. Calcolo lato server con data/ora Europe/Rome, lettura per periodo e aggiornamento dopo modifica, senza impattare caricamento delle altre sezioni. Interfaccia da approvare e collaudare.
+
+### 8.3 Timbratura e prestazione effettiva
+Proposta: pulsante Inizia turno e pulsante Termina turno / conferma prestazione. Conservare orari reali e orari programmati separati; rilevare orario server, confermare i dati richiesti dal flusso prestazioni (attività, eventuali note/rimborsi secondo regole vigenti), consentire correzione motivata dell'orario effettivo o ingresso omesso secondo i permessi esistenti. Non imporre geolocalizzazione. Nessun accredito automatico. Solo conclusione esplicita e validata per turno confermato della persona autenticata crea una prestazione con stato iniziale previsto dal flusso esistente, soggetta alla normale verifica, rettifica e liquidazione. Non aggirare controlli, flag o autorizzazioni centrali già vigenti; usare un adattatore alla procedura effettivamente approvata. ID turno correlato univocamente a ID prestazione; nuova richiesta dopo timeout o doppio clic non deve duplicare la prestazione. Gestire concorrenza, revisione, cancellazione e sostituzione, eventuale prestazione già registrata manualmente, e riconciliazione se una scrittura ha esito incerto. Modificare prestazioni già esistenti solo attraverso i percorsi approvati. Nessuna prestazione generata da timer, calendario o semplice scadenza del turno.
+
+### 8.4 Mancata timbratura
+Proposta di tolleranza configurabile: 30 minuti dopo la fine prevista. Per turno confermato non concluso e non collegato a una prestazione verificata come già registrata, emettere un solo evento di avviso per revisione pertinente, recapitato agli amministratori autorizzati tramite email e notifica nel portale, con link al dettaglio da verificare. Registro persistente di stato e consegna per canale, distinzione fra invio confermato e stato incerto, nessun reinvio cieco. Escludere turni cancellati/sostituiti e revisioni superate; ricalcolare scadenza se cambia il turno. Risoluzione dopo registrazione tardiva o chiusura amministrativa motivata e tracciata; conservare storico, non creare prestazioni d'ufficio. Riutilizzare scheduler e guardia manutenzione esistenti solo dopo verifica compatibilità; evitare nuovo trigger se non necessario. L'invio avviene alla prima esecuzione utile, non è garantito al secondo esatto. Decisione da approvare: tolleranza, eventuali promemoria alla collaboratrice, gestione degli avvisi già inviati, regole di correzione e collegamento alle prestazioni manuali.
+
+### 8.5 Test di accettazione aggiuntivi
+Fixture sintetiche: calendario crea/aggiorna/annulla e non duplica su timeout; nessun evento estraneo modificato; box corretto a cambio turno e cambio giorno; isolamento per ruolo; timbratura idempotente e autorizzata, prestazione unica e in verifica, rilevamento ingresso omesso, rifiuto turni annullati e revisioni obsolete, concorrenza con registrazione manuale; nessuna notifica prima della scadenza, una per canale dopo tolleranza, risoluzione e deduplica dopo timbratura tardiva, cambio orario, annullamento, manutenzione, errore di consegna e ripartenza. Test temporali deterministici con orologio virtuale e smoke reale; integrazione autorizzata in TEST prima di ogni eventuale PROD. Nessun accesso al calendario condiviso, scheda, trigger o deployment effettuato in questa fase.
