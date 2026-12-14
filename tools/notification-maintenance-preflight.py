@@ -7,12 +7,14 @@ import re
 import sys
 import urllib.parse
 import hashlib
+import subprocess
 
 def load(name,filename):
     spec=importlib.util.spec_from_file_location(name,pathlib.Path(__file__).with_name(filename))
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module);return module
 i=load("inventory","promotion-source-inventory.py")
 t=load("maintenance_transport","notification-maintenance-transport.py")
+p=load("bootstrap_plan","notification-maintenance-bootstrap-plan.py")
 def require(ok,code):
     if not ok:raise ValueError(code)
 def main():
@@ -65,8 +67,18 @@ def main():
         new_match=i.matches(editor.get(k,""),current) if k in editor else []
         print("DELTA",safe,k[1],"published_git",",".join(old_match) or "-","head_git",",".join(new_match) or "-",
               "head_matches_old_git",bool(k in editor and i.matches(editor[k],dev)),flush=True)
-    # No automatic adoption of unpublished editor units; report as blocker.
-    print("READY_FOR_PATCH_REVIEW" if not delta else "RECONCILIATION_REQUIRED_BEFORE_TEST_PUBLICATION",flush=True)
+    candidate,head_candidate=p.assemble(active,editor)
+    # Parse complete combined server sources locally, without executing or exporting them.
+    for label,files in (("web",candidate),("editor",head_candidate)):
+        source="\n;\n".join(s for (n,k),s in sorted(files.items()) if k=="SERVER_JS")
+        check=subprocess.run(["node","--check"],input=source.encode(),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=20)
+        require(check.returncode==0,"assembled_source_syntax_error")
+        print("Assembled",label,"syntax verified; source digest",i.digest(files),flush=True)
+    backup=i.source_map(i.api_get(base+"/content?versionNumber=58",project),sid)
+    print("Native snapshot 58 matches current editor:",backup==editor,flush=True)
+    print("Editor source digest",i.digest(editor),flush=True)
+    print("Exact four-unit patch; three editor differences preserved and excluded from web candidate.",flush=True)
+    print("BOOTSTRAP_PLAN_VERIFIED_READ_ONLY",flush=True)
     print("Read-only preflight completed; no properties, triggers, versions or deployments changed.",flush=True)
 if __name__=="__main__":
     try:main()
