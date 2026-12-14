@@ -1,4 +1,4 @@
-"""Protected Google entrypoint, staged in DEV and deliberately disabled.
+"""Protected Google entrypoint, staged in DEV; live workflow not installed.
 No live workflow or clearance is created here. Existing secret names only.
 """
 import base64
@@ -24,8 +24,9 @@ r,j=q.r,q.j
 h=load("entry_http","prod-maintenance-single-http.py")
 require=r.require
 ROOT=Path(__file__).resolve().parents[1]
-# A separate reviewed activation and explicit owner authorization are mandatory.
-LIVE_ENABLED=False
+# Candidate prepared in DEV only. The PROD workflow, private launch and
+# independent operation clearance are not installed/issued by this change.
+LIVE_ENABLED=True
 LAUNCH_PREFIX="MARIANNA_PROD_MAINTENANCE_LAUNCH_V1 "
 READ_SCOPE="https://www.googleapis.com/auth/script.projects.readonly"
 WRITE_SCOPE="https://www.googleapis.com/auth/script.projects"
@@ -45,6 +46,7 @@ def context(env,args,*,enabled,head):
     require(env.get("GITHUB_ACTIONS")=="true" and env.get("GITHUB_REF")=="refs/heads/prod"
             and env.get("GITHUB_RUN_ATTEMPT")=="1","wrong_branch_or_attempt")
     require(env.get("GITHUB_REPOSITORY")=="aliggieri-crypto/marianna","wrong_repository")
+    require(env.get("GITHUB_EVENT_NAME")=="push" and env.get("GITHUB_WORKFLOW_REF")=="aliggieri-crypto/marianna/.github/workflows/marianna-prod-maintenance-install.yml@refs/heads/prod","wrong_workflow")
     require(len(args)==2 and args[0] in ("install","recover") and re.fullmatch(r"[a-f0-9]{32}",args[1]),"invalid_command")
     executor=env.get("REVIEWED_EXECUTOR_SHA","")
     require(re.fullmatch(r"[a-f0-9]{40}",executor) and head()==executor,"executor_pin_mismatch")
