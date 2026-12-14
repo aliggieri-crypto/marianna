@@ -55,6 +55,16 @@ def main():
     print("HEAD differences from published:",len(delta),flush=True)
     for k in (("Codice","SERVER_JS"),("NotifichePonteTest","SERVER_JS")):
         print("Maintenance touched unit",k[0],"present",k in active and k in editor,"HEAD differs",k in delta,flush=True)
+    # Reconcile only the known TEST source units against Git, in memory.
+    dev=i.git_sources("e029e326cabf073aef7b922f4e4760fc2197a744")
+    current=i.git_sources("f1da2a0db1e3fbb886fab6edbbc8e1fafb60de11")
+    known={pathlib.Path(p).stem for p in dev}|{"Codice","appsscript"}
+    for index,k in enumerate(sorted(delta)):
+        safe=k[0] if k[0] in known else "unmapped_"+str(index)
+        old_match=i.matches(active.get(k,""),dev) if k in active else []
+        new_match=i.matches(editor.get(k,""),current) if k in editor else []
+        print("DELTA",safe,k[1],"published_git",",".join(old_match) or "-","head_git",",".join(new_match) or "-",
+              "head_matches_old_git",bool(k in editor and i.matches(editor[k],dev)),flush=True)
     # No automatic adoption of unpublished editor units; report as blocker.
     print("READY_FOR_PATCH_REVIEW" if not delta else "RECONCILIATION_REQUIRED_BEFORE_TEST_PUBLICATION",flush=True)
     print("Read-only preflight completed; no properties, triggers, versions or deployments changed.",flush=True)
