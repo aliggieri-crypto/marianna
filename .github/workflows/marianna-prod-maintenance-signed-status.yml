@@ -1,0 +1,39 @@
+name: Marianna PROD - verifica stato firmato
+on:
+  push:
+    branches: [prod]
+    paths: ['.github/workflows/marianna-prod-maintenance-signed-status.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-prod-release
+  cancel-in-progress: false
+jobs:
+  signed-status:
+    if: github.ref == 'refs/heads/prod' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-prod
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 44869691f0516fabb88cd0184347dda365294041
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Offline status checks without credentials
+        run: |
+          python3 -m py_compile tools/prod-maintenance-signed-status.py
+          python3 tools/prod-maintenance-signed-status.py --self-test
+      - name: Verify PROD v8 and authenticated status only
+        env:
+          REVIEWED_STATUS_SHA: 44869691f0516fabb88cd0184347dda365294041
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_PROD }}
+        run: python3 tools/prod-maintenance-signed-status.py --observe
