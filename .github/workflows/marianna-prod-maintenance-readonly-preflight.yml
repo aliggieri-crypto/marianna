@@ -1,0 +1,43 @@
+name: Marianna - preflight manutenzione PROD in sola lettura
+on:
+  push:
+    branches: [dev-ottimizzazione, prod]
+    paths: ['.github/workflows/marianna-prod-maintenance-readonly-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: b9b05ed93b17ae438a9ca5bfe0d08d546d121c37
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/prod-maintenance-readonly-preflight.py
+          python3 tools/prod-maintenance-readonly-preflight.py --test
+  observe:
+    if: github.ref == 'refs/heads/prod' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-prod
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: b9b05ed93b17ae438a9ca5bfe0d08d546d121c37
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Observe exact existing production baseline without mutation
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+        run: python3 tools/prod-maintenance-readonly-preflight.py --observe
