@@ -13,24 +13,27 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: c564aa6e00b9009e40ca3c6be404975bf7cb83cc
+          ref: 4700764b9cc84efe1e37d7dd2c3d0e889b916042
           fetch-depth: 0
           persist-credentials: false
       - run: |
-          python3 -m py_compile tools/prod-maintenance-readonly-preflight.py
-          python3 tools/prod-maintenance-readonly-preflight.py --test
+          python3 -m py_compile tools/prod-maintenance-final-preflight.py tools/prod-maintenance-final-preflight-test.py
+          python3 tools/prod-maintenance-final-preflight-test.py
   observe:
     if: github.ref == 'refs/heads/prod' && github.run_attempt == 1
     runs-on: ubuntu-24.04
     environment: marianna-prod
-    timeout-minutes: 12
+    timeout-minutes: 10
+    concurrency:
+      group: marianna-prod-release
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: c564aa6e00b9009e40ca3c6be404975bf7cb83cc
+          ref: 4700764b9cc84efe1e37d7dd2c3d0e889b916042
           fetch-depth: 0
           persist-credentials: false
-      - name: Observe exact existing production baseline without mutation
+      - name: Verify central candidate and prior journal without mutation
         env:
           CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
@@ -40,4 +43,6 @@ jobs:
           ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
           ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
           ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
-        run: python3 tools/prod-maintenance-readonly-preflight.py --observe-remaining
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_RELEASE_JOURNAL_CREDENTIALS }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_RELEASE_JOURNAL_DOC_ID }}
+        run: python3 tools/prod-maintenance-final-preflight.py --observe
