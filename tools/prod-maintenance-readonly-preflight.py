@@ -26,8 +26,9 @@ def check_snapshot(role,snap,expected):
     require(snap.published==expected,"published_source_drift")
     require(snap.editor==expected,"editor_delta_requires_reconciliation")
 
-def compare(adapter,plan,sources,patches):
-    for role in e.ROLES:
+def compare(adapter,plan,sources,patches,roles=e.ROLES):
+    require(tuple(roles) in (e.ROLES,('personal','staff')),'invalid_scope')
+    for role in roles:
         snap=adapter.observe(role)
         old=plan["projects"][role]
         native=adapter.read_version(role,old["version"])
@@ -37,10 +38,10 @@ def compare(adapter,plan,sources,patches):
         require(adapter.read_version(role,VERSIONS[role])==expected,"native_backup_mismatch")
         require(adapter.observe(role)==snap,"state_changed")
         print("PROD_READ_ONLY_VERIFIED",role,snap.version,"units",len(expected),"digest",i.digest(expected),"HEAD identical",flush=True)
-    print("PROD_PREFLIGHT_COMPLETE; source and native rollback versions verified; trigger and private configuration not certified",flush=True)
+    print("PROD_PREFLIGHT_SCOPE_COMPLETE",",".join(roles),"source and native rollback versions verified; trigger and private configuration not certified",flush=True)
 
 def main():
-    require(sys.argv[1:]==["--observe"],"invalid_command")
+    require(sys.argv[1:] in (["--observe"],["--observe-remaining"]),"invalid_command")
     require(os.environ.get("GITHUB_REF")=="refs/heads/prod" and os.environ.get("GITHUB_RUN_ATTEMPT")=="1","wrong_branch_or_attempt")
     plan,sources,patches=h.inputs()
     ids={role:os.environ["ID_"+role.upper()].strip() for role in e.ROLES}
@@ -49,7 +50,7 @@ def main():
     def request(kind,method,url,body):
         require(kind in ("project","deployment") and method=="GET" and body is None,"read_only")
         return i.api_get(url,deploy if kind=="deployment" else read)
-    compare(h.s.adapter_module.GoogleAdapter("PROD",ids,request),plan,sources,patches)
+    compare(h.s.adapter_module.GoogleAdapter("PROD",ids,request),plan,sources,patches,("personal","staff") if sys.argv[1:]==["--observe-remaining"] else e.ROLES)
 
 class Tests(unittest.TestCase):
     def test_exact_git_input(self):
