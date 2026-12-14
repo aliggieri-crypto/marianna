@@ -1,0 +1,21 @@
+name: Marianna DEV - integrazione manutenzione e registro privato simulati
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-prod-maintenance-bootstrap-binding.yml']
+permissions:
+  contents: read
+jobs:
+  integration:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 7ae34f4660a7e2cb5a68184145c49462b6df9ac4
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/prod-maintenance-bootstrap-binding.py tools/prod-maintenance-bootstrap-binding-test.py
+          python3 tools/prod-maintenance-bootstrap-binding-test.py
