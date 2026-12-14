@@ -20,6 +20,7 @@ c=load("prod_bound_core","incremental-release-core.py")
 i=load("prod_bound_integration","prod-release-maintenance-integration.py")
 q=load("prod_bound_prior","prod-maintenance-reconcile-attempt.py")
 p=load("prod_bound_publish","promotion-publish-transport.py")
+budget_module=load("prod_bound_budget","prod-release-budget.py")
 j=q.j
 require=i.require
 ROLES=i.ROLES
@@ -88,7 +89,7 @@ class BoundTransport:
         targets={r:{"deployment":s.deployment_fingerprint,"version":self.rows[r]["release"] or s.version} for r,s in self.initial.items()}
         return p.PublishTransport(self.ids,self.tokens,targets,operation="PUBLISH",write_gate=self.permit,request=self.send)(kind,method,url,body)
 
-def factory(*,ids,tokens,initial,updated,approved,rows,authorize,http,sleep,fresh=lambda:True):
+def factory(*,ids,tokens,initial,updated,approved,rows,authorize,http,sleep,fresh):
     def make(checkpoint,transport_gate,claim):
         def final_claim(role,action):
             # One fresh private document read after all payload/target checks,
@@ -200,15 +201,31 @@ class ReleaseRecord:
             raise
 
 def run(*,ids,tokens,initial,updated,approved,order,rows,gates,request,expires,candidate,
-        controller,store,http,verify_live,clock=lambda:int(time.time()*1000),sleep=time.sleep):
-    # All credentials and observations are supplied by a future, independently
-    # reviewed protected entrypoint. This module has no environment bootstrap.
-    record=ReleaseRecord(store,clock=clock)
-    require(rows==record.prior,"prior_rows_mismatch")
-    return i.integrate(core=c,controller=controller,request=request,expires=expires,candidate=candidate,
-        adapter_factory=factory(ids=ids,tokens=tokens,initial=initial,updated=updated,approved=approved,rows=rows,
-                                authorize=record.authorize,http=http,sleep=sleep,
-                                fresh=lambda:record.authorize(fresh=True)),
-        initial=initial,updated=updated,approved=approved,order=order,rows=rows,gates=gates,metadata_digest=metadata_digest,
-        verify_authorization=record.authorize,store=record.append,read_store=record.read,verify_live=verify_live,
-        verify_fresh=lambda:record.authorize(fresh=True),clock=clock,sleep=sleep)
+        controller,store,http,verify_live,clock=lambda:int(time.time()*1000),sleep=time.sleep,budget=None):
+    # The protected caller supplies exact reviewed inputs and one-attempt HTTP.
+    # A shared budget includes the preflight when supplied by that caller.
+    require(type(approved) is dict and 1<=len(approved)<=3 and "central" not in approved,"invalid_scope")
+    budget=budget if budget is not None else budget_module.Budget(len(approved),sleep=sleep)
+    require(not budget.failed and not budget.readonly and
+            not any(budget.count[k] for k in ("script_write","docs_write","signed_write")),"fresh_writer_required")
+    raw_docs=store.request
+    store.request=budget.docs(raw_docs)
+    try:
+        record=ReleaseRecord(store,clock=clock)
+        require(rows==record.prior,"prior_rows_mismatch")
+        result=i.integrate(core=c,controller=budget.controller(controller),request=request,expires=expires,candidate=candidate,
+            adapter_factory=factory(ids=ids,tokens=tokens,initial=initial,updated=updated,approved=approved,rows=rows,
+                                    authorize=record.authorize,http=budget.script(http),sleep=sleep,
+                                    fresh=lambda:record.authorize(fresh=True)),
+            initial=initial,updated=updated,approved=approved,order=order,rows=rows,gates=gates,metadata_digest=metadata_digest,
+            verify_authorization=record.authorize,store=record.append,read_store=record.read,verify_live=verify_live,
+            verify_fresh=lambda:record.authorize(fresh=True),clock=clock,sleep=sleep)
+        require(budget.count["script_write"]==3*len(approved) and budget.count["signed_write"]==2
+                and budget.count["docs_write"]==6+5*len(approved),"unexpected_mutation_count")
+        result["api_counts"]=dict(budget.count)
+        return result
+    except Exception:
+        budget.failed=True
+        raise
+    finally:
+        store.request=raw_docs
