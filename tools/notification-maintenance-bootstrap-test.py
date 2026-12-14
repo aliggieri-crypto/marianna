@@ -1,6 +1,10 @@
 import copy
 import importlib.util
 import pathlib
+import tempfile
+import os
+import sys
+import json
 import unittest
 from unittest.mock import patch
 
@@ -72,5 +76,20 @@ class Tests(unittest.TestCase):
         self.assertEqual(b.validate_request(r,101),r)
         for bad in ({**r,"quiescent":False},{**r,"expires":2000},{**r,"candidate":"other"}):
             with self.assertRaises(ValueError):b.validate_request(bad,101)
+
+    def test_cli_checkpoints_and_version_result_are_distinct(self):
+        f=Fixture()
+        req=dict(operation="TEST_MAINTENANCE_BOOTSTRAP",candidate=b.p.PATCH_REF,approval="a"*32,issued=100,expires=300,quiescent=True)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{"RUNNER_TEMP":tmp,"GITHUB_RUN_ID":"1","ID_CENTRAL":"synthetic"}), patch.object(b,"read_request",return_value=req), patch.object(b.i,"oauth",return_value="synthetic"), patch.object(b,"Api",return_value=f), patch.object(b,"execute",side_effect=lambda api,phase,version,permit: f.run(phase,version,permit)):
+            for phase in b.PHASES:
+                with patch.object(sys,"argv",["bootstrap","checkpoint",phase]): b.main()
+                root,result=b.paths()
+                self.assertNotEqual(root/"version.json",result)
+                self.assertEqual(json.loads((root/(phase+".json")).read_text())["phase"],phase)
+                with patch.object(sys,"argv",["bootstrap","execute",phase]): b.main()
+            self.assertEqual(json.loads(result.read_text()),59)
+            self.assertEqual(json.loads((root/"version.json").read_text())["version"],None)
+            self.assertEqual(f.calls,["editor","version","editor","publish"])
+            self.assertEqual(f.editor(),f.head)
 
 if __name__=="__main__":unittest.main(verbosity=2)
