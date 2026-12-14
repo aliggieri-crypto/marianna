@@ -19,7 +19,21 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m py_compile tools/test-editor-delta-review.py
-      - name: Review only known TEST differences and existing backups
+      - name: Check static classifiers on synthetic data
+        run: |
+          python3 - <<'PY'
+          import runpy
+          m=runpy.run_path('tools/test-editor-delta-review.py')
+          k=('appsscript','JSON')
+          a={k:'{"webapp":{"access":"ANYONE","executeAs":"USER_ACCESSING"}}',('Old','SERVER_JS'):'function old(){extra();}'}
+          b={**a,('Added','SERVER_JS'):'function extra(){ Logger.log("synthetic"); SpreadsheetApp.getActive().getRange("A1").setValue(1); }'}
+          r=m['describe_additions'](a,b)[0]
+          assert r['named_functions']==1 and r['literal_references_from_baseline']==1
+          assert {'diagnostics','spreadsheet','possible_write'} <= set(r['indicators'])
+          assert m['describe_manifest'](a,b)['semantic_equal']
+          print('STATIC_CLASSIFIER_SMOKE_PASS')
+          PY
+      - name: Review known TEST additions and manifest without executing code
         env:
           CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
