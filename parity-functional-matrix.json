@@ -1,0 +1,176 @@
+{
+  "schemaVersion": 1,
+  "scope": "Initial coverage index; references indicate relevant suites, not complete coverage or test outcomes",
+  "historicalCandidate": "promotion-candidate",
+  "sourceAuditRun": "49276361198",
+  "status": "NOT_CERTIFIED",
+  "rows": [
+    {
+      "role": "admin",
+      "id": "session",
+      "feature": "Navigazione, riuso, filtri, aggiornamento manuale e invalidazione",
+      "dev": [
+        "tests/admin-session-navigation.test.cjs",
+        "tools/session-virtual-clock.py"
+      ],
+      "candidate": [
+        "tools/hotfix-audit-browser.py"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "admin",
+      "id": "corrections",
+      "feature": "Prestazioni, rettifiche, ricerca e storico",
+      "dev": [
+        "tests/shift-corrections.test.cjs"
+      ],
+      "candidate": [
+        "tests/promotion-candidate-writes.test.cjs",
+        "tests/promotion-candidate-completion.test.cjs"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "admin",
+      "id": "economics",
+      "feature": "Quadro, budget, liquidità, spese, pensioni, monte ore e riconciliazione",
+      "dev": [
+        "tests/admin-session-navigation.test.cjs",
+        "tests/quadro-ottimizzazione12.test.cjs",
+        "tests/correzioni-economiche.test.cjs"
+      ],
+      "candidate": [
+        "tests/promotion-candidate-completion.test.cjs",
+        "tests/promotion-candidate-integration.test.cjs"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "personal",
+      "id": "session",
+      "feature": "Riuso delle sezioni e controlli preventivi sulle transazioni",
+      "dev": [
+        "tests/marianna-section-reuse.test.cjs",
+        "tools/session-virtual-clock.py"
+      ],
+      "candidate": [
+        "tools/hotfix-audit-browser.py"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "personal",
+      "id": "pressure",
+      "feature": "Diario pressione, aggiornamento e invalidazione",
+      "dev": [
+        "tests/pressure-session-reuse.test.cjs",
+        "tools/session-virtual-clock.py"
+      ],
+      "candidate": [],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "personal",
+      "id": "identity",
+      "feature": "Identità, accesso e letture del ponte",
+      "dev": [
+        "tests/audit-identita.test.cjs"
+      ],
+      "candidate": [
+        "tests/promotion-candidate-integration.test.cjs"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "staff",
+      "id": "session",
+      "feature": "Riepilogo, monte ore, filtri, aggiornamento e isolamento",
+      "dev": [
+        "tests/assistant-section-reuse.test.cjs",
+        "tools/session-virtual-clock.py"
+      ],
+      "candidate": [
+        "tools/hotfix-audit-browser.py",
+        "tests/promotion-candidate-integration.test.cjs"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "staff",
+      "id": "scope",
+      "feature": "Identità, accesso ai propri turni e segnalazioni",
+      "dev": [
+        "tests/staff-isolated-auth.test.cjs",
+        "tests/shift-corrections.test.cjs"
+      ],
+      "candidate": [
+        "tests/promotion-candidate-integration.test.cjs",
+        "tests/promotion-candidate-server.test.cjs",
+        "tests/promotion-candidate-writes.test.cjs"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "central",
+      "id": "transactions",
+      "feature": "Scritture, pagamenti, correzioni, audit e riconciliazione",
+      "dev": [
+        "tests/shift-corrections.test.cjs",
+        "tests/correzioni-economiche.test.cjs",
+        "tests/audit-registro.test.cjs"
+      ],
+      "candidate": [
+        "tests/promotion-candidate-writes.test.cjs",
+        "tests/promotion-candidate-server.test.cjs"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "central",
+      "id": "maintenance",
+      "feature": "Guardia notifiche, pausa, quiescenza, ripresa e isolamento ambiente",
+      "dev": [
+        "tests/notification-maintenance.test.cjs",
+        "tests/notification-maintenance-remote.test.cjs",
+        "tools/notification-maintenance-test.py"
+      ],
+      "candidate": [],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "automation",
+      "id": "release",
+      "feature": "Motore incrementale, registro, errori incerti e autorizzazioni",
+      "dev": [
+        "tools/incremental-release-core-test.py",
+        "tools/test-release-maintenance-integration-test.py",
+        "tools/test-release-journal-test.py"
+      ],
+      "candidate": [],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "automation",
+      "id": "timing",
+      "feature": "Collaudi virtuali e misure effettive separate",
+      "dev": [
+        "tools/session-virtual-clock.py"
+      ],
+      "candidate": [],
+      "status": "OPEN",
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    }
+  ]
+}
