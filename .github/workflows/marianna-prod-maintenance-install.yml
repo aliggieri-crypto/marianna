@@ -1,0 +1,66 @@
+# Candidate only: NOT installed in .github/workflows.
+# Requires explicit publication authorization and independent private clearance.
+name: Marianna PROD - manutenzione ponte
+on:
+  push:
+    branches: [prod]
+    paths: ['tools/prod-maintenance-install-request.json']
+permissions:
+  contents: read
+jobs:
+  maintenance:
+    if: github.ref == 'refs/heads/prod' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-prod
+    timeout-minutes: 20
+    concurrency:
+      group: marianna-prod-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.sha }}
+          path: request-source
+          persist-credentials: false
+      - name: Validate non-sensitive request
+        id: request
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          def unique(pairs):
+              out={}
+              for k,v in pairs:
+                  if k in out: raise ValueError("duplicate_request_field")
+                  out[k]=v
+              return out
+          data=json.loads(Path("request-source/tools/prod-maintenance-install-request.json").read_text(),object_pairs_hook=unique)
+          if type(data) is not dict or set(data)!={"operation","request"} or data["operation"] not in ("install","recover") or type(data["request"]) is not str or not re.fullmatch(r"[a-f0-9]{32}",data["request"]):
+              raise ValueError("invalid_request")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              out.write("operation="+data["operation"]+"\nrequest="+data["request"]+"\n")
+          PY
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 0c2e14ded5f8561f48625cb77128ea05f88a78e3
+          path: executor
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Execute reviewed private maintenance request
+        working-directory: executor
+        env:
+          REVIEWED_EXECUTOR_SHA: 0c2e14ded5f8561f48625cb77128ea05f88a78e3
+          OPERATION: ${{ steps.request.outputs.operation }}
+          REQUEST_ID: ${{ steps.request.outputs.request }}
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          WRITE_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_RELEASE_JOURNAL_CREDENTIALS }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_RELEASE_JOURNAL_DOC_ID }}
+        run: python3 tools/prod-maintenance-protected-entrypoint.py "$OPERATION" "$REQUEST_ID"
