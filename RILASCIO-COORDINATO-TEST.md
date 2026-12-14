@@ -1,0 +1,18 @@
+# Attivazione coordinata del rilascio TEST
+
+Stato: preparazione DEV, nessun rilascio autorizzato da questo documento. Nessun intervento PROD.
+
+## Sequenza e condizioni di arresto
+
+1. Confermare in sola lettura progetti TEST, versioni, manifest, configurazione, schema, identità e backup. Usare le prove già valide solo per sorgenti e dipendenze invariate. Baseline documentata: admin 81, titolare 74, staff 35, ponte 55; non assumere che sia ancora attiva.
+2. Installazione iniziale della guardia: procedura separata già predisposta in notification-maintenance-bootstrap. Prima di ogni scrittura ottenere conferma della quiescenza reale con il proprietario (la guardia non esiste ancora nel servizio). Conservare la versione web distinta da HEAD, verificare backup nativo 58 e tutte e tre le unità divergenti; nessuna pubblicazione di HEAD non revisionato.
+3. Solo dopo consenso specifico: configurare la chiave dedicata del controller TEST e il registro privato separato (titolo e intestazione previsti da test-release-journal.py); verificare accesso, identità di servizio e destinazioni senza esporre link, identificativi o segreti. Non riutilizzare il registro PROD. Verificare la guardia pubblicata e quella eseguita dal trigger: stato firmato, quiescenza, conservazione del trigger, assenza di invii indebiti. Nessuna nuova autorizzazione, proprietà o flag senza consenso.
+4. Riconciliare esplicitamente le tre differenze HEAD con la versione pubblicata. Conservare il backup e non eliminare le modifiche. Un editor divergente blocca il motore incrementale ordinario; non aggirare il controllo. Preparare separatamente il piano di riconciliazione se necessario.
+5. Individuare il candidato esatto del rilascio coordinato e il suo ambito per ruolo. Confrontare i sorgenti e i manifest con la baseline effettiva, verificare le differenze approvate, i test pertinenti e le dipendenze. Il candidato non deve sostituire i quattro moduli della guardia/dispatcher/trigger centrale durante un rilascio protetto da tale guardia.
+6. Predisporre la fonte privata indipendente dell'autorizzazione, con record conforme a test-release-clearance.py, legato a commit, versione, sorgenti, impronte, ambito, ordine, registro, singola esecuzione e riferimenti delle verifiche. La durata massima è 30 minuti; non rinnovare o ripetere automaticamente. Non inserire il record effettivo in Git. Mancano ancora il lettore privato operativo, il materializzatore del candidato reale e i verificatori delle evidenze/guardia/collaudo; il componente DEV non è un entrypoint live.
+7. Solo con tutti i prerequisiti e la specifica autorizzazione TEST: eseguire il rilascio coordinato, sospendere notifiche, confermare quiescenza, registrare ogni tentativo, verificare rilettura e comportamento prima della ripresa. Su esito incerto interrompere, non ripetere operazioni, non riprendere alla cieca; riconciliare stato e registro con procedura separatamente autorizzata.
+8. Collaudo autenticato per ruolo con dati sintetici, misure reali dei percorsi interessati, confronto della matrice, verifica del trigger e dell'effettiva versione. Registrare risultati e limiti. Nessun rilascio PROD implicito.
+
+## Intervento del proprietario da raggruppare
+
+Un'unica finestra coordinata per confermare la quiescenza iniziale e le configurazioni strettamente necessarie (chiave TEST, registro privato e accessi eventualmente mancanti). Prima della richiesta verificare gli strumenti già disponibili e indicare esattamente quali configurazioni mancano. Nessuna richiesta di incollare segreti in chat. La finestra non è ancora avviabile: gli elementi operativi indicati ai punti 4–6 devono essere predisposti e verificati. Non considerare la simulazione una conferma del servizio reale.
