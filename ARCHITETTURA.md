@@ -7,7 +7,8 @@ DEV: ramo dev-ottimizzazione, sorgenti e test. TEST: progetti Apps Script e arch
 | Area | Sorgenti principali |
 |---|---|
 | Amministratori | backend/Admin.html, AdminTest.gs, PonteAdminClientTest.gs |
-| Portale titolare | backend/PonteMarianna.html, PonteIdentitaMariannaTest.gs, MariannaPortalTest.gs, MariannaTurniTest.gs |
+| Portale titolare attuale | backend/PonteMarianna.html, PonteIdentitaMariannaTest.gs |
+| Prototipi e diagnostica separati (non installare nei quattro progetti attuali) | backend/Marianna.html, MariannaPortalTest.gs, MariannaTurniTest.gs, DiagnosticaIdentitaTest.gs, ModuloAssistenti232.html |
 | Collaboratrici | backend/AreaPersonale.html, Prestazioni.gs, NotificheAssistentiTest.gs |
 | Ponte e archivio | backend/PonteArchivioPrivatoTest.gs, ArchivioAdminMultiTest.gs, ArchivioCorrezioniPrestazioniTest.gs |
 | Prestazioni e rettifiche | backend/CorrezioniPrestazioniTest.gs, FlussoCorrezioniPrestazioniTest.gs, RettificheSaldateTest.gs, PagamentiCentraliPonteTest.gs, ReportPrestazioniPonteTest.gs |
@@ -74,3 +75,6 @@ Il workflow marianna-parity-source-inventory.yml esegue un confronto in sola let
 
 ## Fonte privata TEST e controllo guardia (DEV)
 `tools/test-release-private-approval.py` introduce un lettore esclusivamente GET del documento autorizzativo separato, legato a impronta, contenuto esatto, piano e clearance. Supporta utenti con sola lettura e revisionId assente, verificando digest e confronto del testo; richiede una sola scheda. Il verificatore guardia confronta le quattro unità installate su editor/pubblicato e lo stato firmato del controller. Run 49281738541: 9/9 test sintetici. Il documento e le identità effettive non sono ancora configurati; stato firmato e sorgenti non certificano la pianificazione o gli invii del trigger. Nessun entrypoint live, nessuna modifica TEST/PROD.
+
+## Stato operativo della manutenzione TEST — 14 dicembre 2026
+Aggiorna le sezioni storiche DEV sopra: ponte 59 pubblicato, HEAD distinto con helper/manifest conservati, chiave dedicata configurata dal proprietario, stato firmato verificato (49290588909), pausa e ripresa effettive verificate (49291708874), osservazione quiescente 75 secondi e RUNNING_IDLE finale. Non prova diretta di consegna email. Motore incrementale e registro privato tecnico restano componenti da integrare al prossimo reale candidato; nessun ulteriore rilascio applicativo necessario per l'inventario odierno. Nessuna modifica PROD.
