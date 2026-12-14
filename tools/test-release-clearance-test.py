@@ -40,7 +40,7 @@ class Tests(unittest.TestCase):
             materialize=lambda commit,initial:(self.x.updated,self.x.approved),
             verify_evidence=lambda *_:self.verified,verify_guard=lambda _:self.guard,
             verify_live=lambda *_:self.live,controller=self.x.f.controller,clock=lambda:self.x.f.now,
-            sleep=lambda _:None,http=self.x.http)
+            sleep=self.x.f.sleep,http=self.x.http)
         args.update(kwargs);return q.run(**args)
     def test_exact_approval_and_revocation(self):
         c=self.clearance();c.begin();self.assertTrue(c.check())
