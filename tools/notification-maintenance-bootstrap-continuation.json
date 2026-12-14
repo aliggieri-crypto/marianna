@@ -1,0 +1,8 @@
+{
+  "operation": "TEST_MAINTENANCE_BOOTSTRAP",
+  "candidate": "f1da2a0db1e3fbb886fab6edbbc8e1fafb60de11",
+  "approval": "157cfb5884b4426b34aecf004ff3f65d",
+  "issued": 1797250950,
+  "expires": 1797252750,
+  "quiescent": true
+}
