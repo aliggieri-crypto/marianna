@@ -1,0 +1,26 @@
+name: Marianna DEV - TEST release clearance
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'tools/test-release-clearance*.py'
+      - 'tools/test-release-bound-transport*.py'
+      - 'tools/test-release-maintenance-integration*.py'
+      - 'tools/test-release-journal*.py'
+      - 'tools/incremental-release-core.py'
+      - 'tools/notification-maintenance.py'
+      - '.github/workflows/marianna-test-release-clearance.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/test-release-clearance*.py
+          python3 tools/test-release-clearance-test.py
