@@ -1,0 +1,94 @@
+name: Marianna TEST - completamento inventario collaboratrici
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-test-staff-candidate-inventory.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  read-only:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ce2546dd5b031d500bbb75d3fd6f2768f0097d00
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read exact TEST sources and compare DEV mapping without exporting private content
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, sys, json
+          try:
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              m=runpy.run_path('tools/test-release-materializer.py')
+              boot=m['boot']; q=m['q']
+              ref='ce2546dd5b031d500bbb75d3fd6f2768f0097d00'
+              dev=i.git_sources(ref)
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              expected={'admin':81,'personal':74,'central':59,'staff':35}
+              prior={'central':{('AttivaCorrezioniTest','SERVER_JS'),('VerificaCanaleCorrezioniTest','SERVER_JS'),('appsscript','JSON')},'staff':{('VerificaCanaleCorrezioniTest','SERVER_JS')},'admin':set(),'personal':set()}
+              total=0
+              for role in ('staff',):
+                  s=adapter.observe(role)
+                  digest=boot.WEB_DIGEST if role=='central' else a.TEST_DIGESTS[role]
+                  require(s.version==expected[role] and i.digest(s.published)==digest,'baseline_drift')
+                  delta={k for k in s.published.keys()|s.editor.keys() if s.published.get(k)!=s.editor.get(k)}
+                  require(delta==prior[role],'unexpected_editor_delta')
+                  if role=='central':
+                      evidence=m['reconciliation'](adapter.read_version(role,55),adapter.read_version(role,58),s.published,s.editor)
+                      require(evidence['ordinary_release_allowed'] is False,'unexpected_reconciliation')
+                  print('BASELINE',role,s.version,'editor_delta',len(delta),'head_digest',i.digest(s.editor),flush=True)
+                  for k in sorted(delta):
+                      if k==('appsscript','JSON'):
+                          print('EDITOR_ONLY',role,'manifest',json.dumps(b['describe_manifest'](s.published,s.editor),sort_keys=True),flush=True)
+                      else:
+                          require(k not in s.published,'unexpected_replacement')
+                          print('EDITOR_ONLY',role,k[0],'preserve_owner_helper','sha256',i.hashtext(s.editor[k]),flush=True)
+                  counts={'exact':0,'format_only':0,'different':0,'unmapped':0,'ambiguous':0,'manifest_preserved':0,'guard_different':0}
+                  for k,old in sorted(s.published.items()):
+                      if k[1]=='JSON':
+                          counts['manifest_preserved']+=1
+                          continue
+                      paths=[p for p in i.expected_paths(role,k) if p in dev]
+                      if len(paths)>1:
+                          equal=[p for p in paths if i.norm(dev[p])==i.norm(old)]
+                          if len(equal)==1:paths=equal
+                      if not paths:counts['unmapped']+=1;continue
+                      if len(paths)!=1:
+                          counts['ambiguous']+=1;continue
+                      p=paths[0]; new=dev[p]
+                      if new==old:counts['exact']+=1;continue
+                      if i.norm(new)==i.norm(old):counts['format_only']+=1;continue
+                      category='guard_different' if role=='central' and k in q.GUARD_UNITS else 'different'
+                      counts[category]+=1;total+=1
+                      print('DEV_DIFF',role,p,category,'published',i.hashtext(old),'dev',i.hashtext(new),flush=True)
+                  print('MAPPING',role,json.dumps(counts,sort_keys=True),flush=True)
+                  require(adapter.observe(role)==s,'state_changed')
+              print('READ_ONLY_STAFF_CANDIDATE_INVENTORY_COMPLETE',total,'mapped differences; not approved release scope; no writes',flush=True)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else ''
+              print('INVENTORY_BLOCKED',type(e).__name__,getattr(e,'code',''),code,flush=True)
+              sys.exit(1)
+          PY
