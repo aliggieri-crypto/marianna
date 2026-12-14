@@ -17,7 +17,15 @@
         "tools/hotfix-audit-browser.py"
       ],
       "status": "OPEN",
-      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+      "remaining": "Verify reviewed final candidate, missing role paths, exact live versions and applicable authenticated evidence; keep OPEN.",
+      "sharedReferenceEvidence": {
+        "suite": "tests/admin-session-navigation.test.cjs",
+        "run": "49277213357",
+        "devCommit": "ebfd0c8ca9140bbc8ad70f972b4797b393152515",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "result": "PASS",
+        "scope": "Common synthetic session tests; not full coverage, actual live deployment or acceptance."
+      }
     },
     {
       "role": "admin",
@@ -61,7 +69,15 @@
         "tools/hotfix-audit-browser.py"
       ],
       "status": "OPEN",
-      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+      "remaining": "Verify reviewed final candidate, missing role paths, exact live versions and applicable authenticated evidence; keep OPEN.",
+      "sharedReferenceEvidence": {
+        "suite": "tests/marianna-section-reuse.test.cjs",
+        "run": "49277213357",
+        "devCommit": "ebfd0c8ca9140bbc8ad70f972b4797b393152515",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "result": "PASS",
+        "scope": "Common synthetic session tests; not full coverage, actual live deployment or acceptance."
+      }
     },
     {
       "role": "personal",
@@ -73,7 +89,15 @@
       ],
       "candidate": [],
       "status": "OPEN",
-      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+      "remaining": "Verify reviewed final candidate, missing role paths, exact live versions and applicable authenticated evidence; keep OPEN.",
+      "sharedReferenceEvidence": {
+        "suite": "tests/pressure-session-reuse.test.cjs",
+        "run": "49277213357",
+        "devCommit": "ebfd0c8ca9140bbc8ad70f972b4797b393152515",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "result": "PASS",
+        "scope": "Common synthetic session tests; not full coverage, actual live deployment or acceptance."
+      }
     },
     {
       "role": "personal",
@@ -101,7 +125,15 @@
         "tests/promotion-candidate-integration.test.cjs"
       ],
       "status": "OPEN",
-      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+      "remaining": "Verify reviewed final candidate, missing role paths, exact live versions and applicable authenticated evidence; keep OPEN.",
+      "sharedReferenceEvidence": {
+        "suite": "tests/assistant-section-reuse.test.cjs",
+        "run": "49277213357",
+        "devCommit": "ebfd0c8ca9140bbc8ad70f972b4797b393152515",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "result": "PASS",
+        "scope": "Common synthetic session tests; not full coverage, actual live deployment or acceptance."
+      }
     },
     {
       "role": "staff",
