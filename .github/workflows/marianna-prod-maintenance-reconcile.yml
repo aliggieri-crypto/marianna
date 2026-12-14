@@ -1,0 +1,37 @@
+name: Marianna PROD - riconciliazione sola lettura
+on:
+  push:
+    branches: [prod]
+    paths: ['.github/workflows/marianna-prod-maintenance-reconcile.yml']
+permissions:
+  contents: read
+jobs:
+  observe:
+    if: github.ref == 'refs/heads/prod' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-prod
+    timeout-minutes: 10
+    concurrency:
+      group: marianna-prod-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 46fe3e8019cdf75a9beceeed7fc8063b5f7492d4
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -m py_compile tools/prod-maintenance-reconcile-attempt.py
+      - name: Observe interrupted attempt, without write credentials
+        env:
+          REVIEWED_RECONCILE_SHA: 46fe3e8019cdf75a9beceeed7fc8063b5f7492d4
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_RELEASE_JOURNAL_CREDENTIALS }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_RELEASE_JOURNAL_DOC_ID }}
+        run: python3 tools/prod-maintenance-reconcile-attempt.py --observe
