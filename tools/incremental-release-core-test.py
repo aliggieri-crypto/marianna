@@ -30,7 +30,6 @@ class Fixture:
     def run(self,*,scope=None,inject=None):
         f=self.f;x=self.x
         clearance=h.Clearance(x.store,fmod.KEY,lambda:NOW)
-        gates=clearance.begin();rows=copy.deepcopy(clearance.prior)
         latest=None
         def maintenance():
             self.check_count+=1
@@ -56,6 +55,7 @@ class Fixture:
                 staged[r]["backup"]==rows[r]["backup"] and staged[r]["release"]==rows[r]["release"] and
                 all(staged[r][k]==clearance.prior[r][k] for k in ("project","deployment","metadata")) for r in rows)
         with patch.object(h.s.inventory,"SPECS",f.specs),patch.object(h.e,"TARGETS",f.pins),patch.object(h.s.inventory,"STAFF_PROD_PARENT",h.o.sha(f.parent)):
+            gates=clearance.begin();rows=copy.deepcopy(clearance.prior)
             adapter=c.optimized_adapter(h.s.adapter_module.GoogleAdapter)("PROD",f.ids,transport,
                 gate_check=clearance.check,recovery_check=lambda _:False,journal_store=save,
                 publication_check=publication_check,write_enabled=True,sleep=lambda _:None)
