@@ -37,6 +37,47 @@ def classify(published,editor):
         result.append(row)
     return result
 
+def describe_additions(published,editor):
+    """Conservative static indicators, not an execution or proof of reachability."""
+    old="\n".join(v for k,v in published.items() if k[1] in ("HTML","SERVER_JS"))
+    declared=lambda s:set(re.findall(r"\bfunction\s+([A-Za-z_$][\w$]*)\s*\(",s))
+    baseline_names=declared(old)
+    added=[(k,v) for k,v in sorted(editor.items()) if k not in published and k[1]=="SERVER_JS"]
+    categories={
+        "diagnostics":r"\b(?:diagnos\w*|debug\w*|smoke\w*|console|Logger)\b",
+        "identity_or_configuration":r"\b(?:Session|PropertiesService|ScriptApp|getOAuthToken)\b",
+        "spreadsheet":r"\b(?:SpreadsheetApp|Sheets)\b",
+        "mail":r"\b(?:MailApp|GmailApp)\b",
+        "external_network":r"\bUrlFetchApp\b",
+        "drive_or_docs":r"\b(?:DriveApp|Drive|DocumentApp)\b",
+        "calendar":r"\bCalendarApp\b",
+        "possible_write":r"\b(?:setValue|setValues|appendRow|deleteRow|setProperty|deleteProperty|sendEmail|newTrigger|deleteTrigger|createFile|setSharing|setTrashed)\s*\(",
+        "dynamic_execution":r"\b(?:eval|Function)\s*\(",
+    }
+    out=[]
+    for index,(key,source) in enumerate(added,1):
+        names=declared(source)
+        other="\n".join(v for k,v in added if k!=key)
+        out.append({"index":index,"lines":len(source.splitlines()),"named_functions":len(names),
+            "baseline_name_collisions":len(names&baseline_names),
+            "other_added_name_collisions":len(names&declared(other)),
+            "literal_references_from_baseline":sum(bool(re.search(r"(?<![\w$])"+re.escape(n)+r"(?![\w$])",old)) for n in names),
+            "literal_references_from_other_additions":sum(bool(re.search(r"(?<![\w$])"+re.escape(n)+r"(?![\w$])",other)) for n in names),
+            "entrypoint_names_present":sorted(names&{"doGet","doPost","onOpen","onEdit","onInstall","inviaNotificheProgrammateTest"}),
+            "indicators":sorted(k for k,pattern in categories.items() if re.search(pattern,source,re.I))})
+    return out
+
+def describe_manifest(published,editor):
+    a1,b1=(json.loads(v[MANIFEST]) for v in (published,editor))
+    def enum(v,allowed):return v if isinstance(v,str) and v in allowed else ("ABSENT" if v is None else "OTHER")
+    def fields(m):
+        web=m.get("webapp",{});execution=m.get("executionApi",{})
+        return {"web_access":enum(web.get("access"),{"MYSELF","DOMAIN","ANYONE","ANYONE_ANONYMOUS"}),
+            "web_execute_as":enum(web.get("executeAs"),{"USER_ACCESSING","USER_DEPLOYING"}),
+            "execution_api_access":enum(execution.get("access"),{"MYSELF","DOMAIN","ANYONE","ANYONE_ANONYMOUS"}),
+            "execution_api_present":"executionApi" in m}
+    return {"published":fields(a1),"editor":fields(b1),"semantic_equal":a1==b1}
+
 def main():
     require(os.environ.get("GITHUB_REF")=="refs/heads/dev-ottimizzazione","wrong_branch")
     project=i.oauth("PROJECT_TOKEN",i.SCOPES["TEST"])
@@ -51,27 +92,16 @@ def main():
         require(s.version==i.SPECS["TEST"][role][1] and i.digest(s.published)==a.TEST_DIGESTS[role],"baseline_drift")
         rows=classify(s.published,s.editor)
         require(len(rows)==expected,"editor_delta_changed")
-        # Only the known bridge backup and latest staff versions are examined.
+        # No repeated native-version search: prior backup evidence retained.
         if role=="central":
-            versions=[58]
-        else:
-            seen=set();page=None;versions=[]
-            for _ in range(100):
-                suffix="/versions"+("?" + urllib.parse.urlencode({"pageToken":page}) if page else "")
-                data=adapter._get(role,"project",suffix)
-                for v in data.get("versions",[]):
-                    require(v.get("scriptId")==ids[role] and type(v.get("versionNumber")) is int,"version_identity_mismatch")
-                    versions.append(v["versionNumber"])
-                page=data.get("nextPageToken")
-                if not page:break
-                require(page not in seen,"pagination_cycle");seen.add(page)
-            else:raise ValueError("pagination_limit")
-            versions=sorted(set(versions),reverse=True)[:3]
-        backup=next((v for v in versions if adapter.read_version(role,v)==s.editor),None)
+            require(adapter.read_version(role,58)==s.editor,"known_backup_drift")
+        findings=describe_additions(s.published,s.editor)
+        require(len(findings)==(2 if role=="central" else 1),"unexpected_addition_count")
+        manifest=describe_manifest(s.published,s.editor)
         require(adapter.observe(role)==s,"editor_changed_during_review")
-        print("EDITOR_REVIEW",role,"version",s.version,"delta",len(rows),"matching_native_backup",backup if backup else "not_found_in_checked_versions",flush=True)
-        for n,row in enumerate(rows,1):print("EDITOR_DELTA",role,n,json.dumps(row,sort_keys=True),flush=True)
-        if role=="central":require(backup==58,"known_backup_drift")
+        for row in findings:print("ADDED_MODULE",role,json.dumps(row,sort_keys=True),flush=True)
+        print("MANIFEST_CONTRACT",role,json.dumps(manifest,sort_keys=True),flush=True)
+        print("STATIC_ONLY",role,"no functions executed; no reachability or safety proof",flush=True)
     print("READ_ONLY_REVIEW_COMPLETE; no writes; no approval inferred",flush=True)
 
 if __name__=="__main__":
