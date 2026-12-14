@@ -203,6 +203,69 @@
       "candidate": [],
       "status": "OPEN",
       "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+    },
+    {
+      "role": "admin",
+      "id": "notifications",
+      "feature": "Campanella, isolamento, stato di lettura e prestazioni del percorso notifiche",
+      "dev": [
+        "tests/notification-role-parity.test.cjs"
+      ],
+      "candidate": [
+        "tests/notification-role-parity.test.cjs"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify actual installed source and authenticated behavior; central optimized candidate not yet prepared or measured live.",
+      "sharedReferenceEvidence": {
+        "suite": "tests/notification-role-parity.test.cjs",
+        "run": "49278030503",
+        "devCommit": "e08ca87049ae8eb5c62eef53226e370972053324",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "result": "PASS",
+        "scope": "Synthetic read-only role parity; identical events, separate staff identities, unread counts; counted reads 8→5 for admin/personal, 8→8 for staff."
+      }
+    },
+    {
+      "role": "personal",
+      "id": "notifications",
+      "feature": "Campanella, isolamento, stato di lettura e prestazioni del percorso notifiche",
+      "dev": [
+        "tests/notification-role-parity.test.cjs"
+      ],
+      "candidate": [
+        "tests/notification-role-parity.test.cjs"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify actual installed source and authenticated behavior; central optimized candidate not yet prepared or measured live.",
+      "sharedReferenceEvidence": {
+        "suite": "tests/notification-role-parity.test.cjs",
+        "run": "49278030503",
+        "devCommit": "e08ca87049ae8eb5c62eef53226e370972053324",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "result": "PASS",
+        "scope": "Synthetic read-only role parity; identical events, separate staff identities, unread counts; counted reads 8→5 for admin/personal, 8→8 for staff."
+      }
+    },
+    {
+      "role": "staff",
+      "id": "notifications",
+      "feature": "Campanella, isolamento, stato di lettura e prestazioni del percorso notifiche",
+      "dev": [
+        "tests/notification-role-parity.test.cjs"
+      ],
+      "candidate": [
+        "tests/notification-role-parity.test.cjs"
+      ],
+      "status": "OPEN",
+      "remaining": "Verify actual installed source and authenticated behavior; central optimized candidate not yet prepared or measured live.",
+      "sharedReferenceEvidence": {
+        "suite": "tests/notification-role-parity.test.cjs",
+        "run": "49278030503",
+        "devCommit": "e08ca87049ae8eb5c62eef53226e370972053324",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "result": "PASS",
+        "scope": "Synthetic read-only role parity; identical events, separate staff identities, unread counts; counted reads 8→5 for admin/personal, 8→8 for staff."
+      }
     }
   ]
 }
