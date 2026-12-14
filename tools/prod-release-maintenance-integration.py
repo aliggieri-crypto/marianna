@@ -36,6 +36,15 @@ def own_pause(s,req,clock):
             and s["expires"]==req["expires"] and not s["expired"]
             and clock()<req["expires"] and not(s["active"] and s["active"]["stale"]))
 
+def build_binding(candidate,req,initial,updated,approved,order,metadata_digest):
+    return {"candidate":candidate,**req,"order":list(order),
+             "baseline":{k:{"version":v.version,"project":v.project_fingerprint,
+                            "deployment":v.deployment_fingerprint,
+                            "metadata":metadata_digest(v.deployment_metadata),
+                            "source":source_digest(v.published)} for k,v in initial.items()},
+             "result":{k:source_digest(v) for k,v in updated.items()},
+             "units":{k:sorted([list(unit) for unit in v]) for k,v in approved.items()}}
+
 def integrate(*,core,controller,request,expires,candidate,adapter_factory,
               initial,updated,approved,order,rows,gates,metadata_digest,
               verify_authorization,store,read_store,verify_live,
@@ -54,13 +63,7 @@ def integrate(*,core,controller,request,expires,candidate,adapter_factory,
     req={"request":request,"expires":expires}
     fixed_initial=copy.deepcopy(initial);fixed_updated=copy.deepcopy(updated)
     fixed_approved=copy.deepcopy(approved);fixed_order=tuple(order)
-    binding={"candidate":candidate,**req,"order":list(order),
-             "baseline":{k:{"version":v.version,"project":v.project_fingerprint,
-                            "deployment":v.deployment_fingerprint,
-                            "metadata":metadata_digest(v.deployment_metadata),
-                            "source":source_digest(v.published)} for k,v in initial.items()},
-             "result":{k:source_digest(v) for k,v in updated.items()},
-             "units":{k:sorted([list(unit) for unit in v]) for k,v in approved.items()}}
+    binding=build_binding(candidate,req,initial,updated,approved,order,metadata_digest)
     require(read_store() is None,"existing_release_requires_reconciliation")
     last=None
     sequence=0
