@@ -92,9 +92,17 @@
       "devBlob": "cf733a1d5bb69be165b741761b6cddde2f3d887e",
       "candidatePath": "promotion-candidate/central/NotificheComuniTest.gs",
       "candidateBlob": "8b4be212bdc31a066fb8e5b36fd5fc5b6dc32e1b",
-      "category": "environment_guard",
-      "review": "Etichetta fonte prestazione e visibilità diagnostica; riconciliare con letture e ottimizzazioni.",
-      "status": "OPEN"
+      "category": "functional_reconciliation",
+      "review": "Ottimizzazione multischeda DEV limitata a campanella admin/titolare, esclusa per staff; il riferimento hotfix usa letture legacy. Risultati sintetici identici, 8→5 chiamate di lettura conteggiate; preservare etichetta operativa e diagnostica privata, verificare candidato e prestazioni live. Non abilitare API avanzata staff.",
+      "status": "OPEN",
+      "evidence": {
+        "run": "49278030503",
+        "suite": "tests/notification-role-parity.test.cjs",
+        "scope": "Synthetic exact Git source comparison; no deployment readback",
+        "result": "PASS",
+        "devCommit": "e08ca87049ae8eb5c62eef53226e370972053324",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485"
+      }
     },
     {
       "key": "central/NotifichePonteTest.gs",
@@ -233,8 +241,16 @@
       "candidatePath": null,
       "candidateBlob": null,
       "category": "module_layout",
-      "review": "Modulo notifiche distinto con funzioni comuni; verificare versione effettivamente installata e collisioni, non unire alla cieca.",
-      "status": "OPEN"
+      "review": "Sorgente DEV specifico staff, corrisponde a promotion-candidate/staff/NotificheComuniTest.gs salvo sola etichetta ambiente. Evidenza run 49278030503; non è funzionalità assente. Confermare versione realmente installata.",
+      "status": "OPEN",
+      "evidence": {
+        "run": "49278030503",
+        "suite": "tests/notification-role-parity.test.cjs",
+        "scope": "Synthetic exact Git source comparison; no deployment readback",
+        "result": "PASS",
+        "devCommit": "e08ca87049ae8eb5c62eef53226e370972053324",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485"
+      }
     },
     {
       "key": "personal/PonteIdentitaMariannaTest.gs",
@@ -272,9 +288,17 @@
       "devBlob": "cf733a1d5bb69be165b741761b6cddde2f3d887e",
       "candidatePath": "promotion-candidate/staff/NotificheComuniTest.gs",
       "candidateBlob": "f6a3ba1749451e94cd4e1eaa57549cff336a88c6",
-      "category": "functional_reconciliation",
-      "review": "Nel candidato storico non sono presenti le stesse ottimizzazioni di lettura notifiche DEV; preservare etichette operative e verificare conteggio richieste, risultato e isolamento.",
-      "status": "OPEN"
+      "category": "module_layout",
+      "review": "Mappatura per nome non rappresentativa: il modulo DEV specifico backend/NotificheAssistentiTest.gs è identico al modulo staff hotfix salvo etichetta Area personale TEST/Area personale. Test sintetici per entrambe le identità: risultati e numero di letture identici, nessuna API Sheets avanzata. Verificare mappatura effettiva e versione live.",
+      "status": "OPEN",
+      "evidence": {
+        "run": "49278030503",
+        "suite": "tests/notification-role-parity.test.cjs",
+        "scope": "Synthetic exact Git source comparison; no deployment readback",
+        "result": "PASS",
+        "devCommit": "e08ca87049ae8eb5c62eef53226e370972053324",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485"
+      }
     },
     {
       "key": "staff/Prestazioni.gs",
