@@ -1,0 +1,31 @@
+name: Marianna DEV - reviewed parity and shared session tests
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'backend/**'
+      - 'promotion-candidate/**'
+      - 'parity-source-review.json'
+      - 'tools/parity-review-check.py'
+      - 'tools/parity-source-inventory.py'
+      - 'tests/admin-session-navigation.test.cjs'
+      - 'tests/marianna-section-reuse.test.cjs'
+      - 'tests/assistant-section-reuse.test.cjs'
+      - 'tests/pressure-session-reuse.test.cjs'
+      - '.github/workflows/marianna-parity-review.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/parity-review-check.py
+          python3 tools/parity-review-check.py --test
+          python3 tools/parity-review-check.py --compare
