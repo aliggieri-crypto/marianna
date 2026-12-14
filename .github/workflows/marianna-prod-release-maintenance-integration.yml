@@ -1,0 +1,22 @@
+name: Marianna DEV - integrazione manutenzione rilascio
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'tools/prod-release-maintenance-integration*.py'
+      - '.github/workflows/marianna-prod-release-maintenance-integration.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/prod-release-maintenance-integration*.py
+          python3 tools/prod-release-maintenance-integration-test.py
+          python3 tools/incremental-release-core-test.py
