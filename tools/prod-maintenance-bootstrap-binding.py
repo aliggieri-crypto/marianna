@@ -111,10 +111,25 @@ class Binding:
 class CentralAdapter:
     """Only central, exact payload, original target, one mutation per phase."""
     def __init__(self,ids,tokens,binding,*,request=t.stage.http,sleep=time.sleep):
-        self.binding=binding;self.ids=dict(ids);self.tokens=tokens;self.request=request
+        self.binding=binding;self.ids=dict(ids);self.tokens=tokens;self.raw_request=request;self.request=self.bound_request
         self.initial=binding.initial;self.wanted=binding.wanted
-        self.stage=t.stage.StageTransport(ids,*tokens,write_gate=lambda r,act:r=="central" and binding.claim(act),request=request)
+        self.stage=t.stage.StageTransport(ids,*tokens,write_gate=lambda r,act:r=="central" and binding.claim(act),request=self.request)
         self.observer=a.GoogleAdapter("PROD",ids,self.stage,sleep=sleep)
+    def bound_request(self,method,url,token,body):
+        if method!="GET":
+            base="https://script.googleapis.com/v1/projects/"+self.ids["central"]
+            row=self.binding.latest
+            require(row is not None,"missing_checkpoint")
+            if method=="PUT" and url==base+"/content":
+                exact={"files":[{"name":n,"type":k,"source":v} for (n,k),v in sorted(self.wanted.items())]}
+                require(row["phase"]=="editor_attempt" and body==exact and "editor" in self.binding.attempted,"unapproved_editor_payload")
+            elif method=="POST" and url==base+"/versions":
+                require(row["phase"]=="version_attempt" and body=={"description":"Marianna coordinated reviewed candidate"} and "version" in self.binding.attempted,"unapproved_version_payload")
+            else:
+                old,target=self.observer._last["central"]
+                cfg=copy.deepcopy(target["deploymentConfig"]);cfg["versionNumber"]=row["release"]
+                require(method=="PUT" and url==base+"/deployments/"+urllib.parse.quote(target["deploymentId"],safe="") and row["phase"]=="pointer_attempt" and body=={"deploymentConfig":cfg} and "pointer" in self.binding.attempted,"unapproved_pointer_payload")
+        return self.raw_request(method,url,token,body)
     def observe(self,role):
         require(role=="central","only_central")
         return self.observer.observe(role)
