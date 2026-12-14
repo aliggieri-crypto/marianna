@@ -48,14 +48,24 @@
       "dev": [
         "tests/admin-session-navigation.test.cjs",
         "tests/quadro-ottimizzazione12.test.cjs",
-        "tests/correzioni-economiche.test.cjs"
+        "tests/correzioni-economiche.test.cjs",
+        "tests/budget-trace-parity.test.cjs"
       ],
       "candidate": [
         "tests/promotion-candidate-completion.test.cjs",
-        "tests/promotion-candidate-integration.test.cjs"
+        "tests/promotion-candidate-integration.test.cjs",
+        "tests/budget-trace-parity.test.cjs"
       ],
       "status": "OPEN",
-      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion",
+      "sharedReferenceEvidence": {
+        "suite": "tests/budget-trace-parity.test.cjs",
+        "run": "49278838516",
+        "devCommit": "f02f3b08d4dce4d24b3f346b8e8313c8fa1404b9",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "result": "PASS",
+        "scope": "Budget calculation and compatibility with prior two-argument client; synthetic dependencies, not full economic coverage."
+      }
     },
     {
       "role": "personal",
@@ -215,14 +225,14 @@
         "tests/notification-role-parity.test.cjs"
       ],
       "status": "OPEN",
-      "remaining": "Verify actual installed source and authenticated behavior; central optimized candidate not yet prepared or measured live.",
+      "remaining": "Verify installed sources, effective configuration and authenticated behavior; batch already present in reference source, no duplicate integration.",
       "sharedReferenceEvidence": {
         "suite": "tests/notification-role-parity.test.cjs",
-        "run": "49278030503",
-        "devCommit": "e08ca87049ae8eb5c62eef53226e370972053324",
+        "run": "49278737494",
+        "devCommit": "4842f9dd5aaa80632ce39eebe5b26e29bbdf67f6",
         "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
         "result": "PASS",
-        "scope": "Synthetic read-only role parity; identical events, separate staff identities, unread counts; counted reads 8→5 for admin/personal, 8→8 for staff."
+        "scope": "Synthetic exact source comparison, equivalent results and read counts with both flag settings; no live check."
       }
     },
     {
@@ -236,14 +246,14 @@
         "tests/notification-role-parity.test.cjs"
       ],
       "status": "OPEN",
-      "remaining": "Verify actual installed source and authenticated behavior; central optimized candidate not yet prepared or measured live.",
+      "remaining": "Verify installed sources, effective configuration and authenticated behavior; batch already present in reference source, no duplicate integration.",
       "sharedReferenceEvidence": {
         "suite": "tests/notification-role-parity.test.cjs",
-        "run": "49278030503",
-        "devCommit": "e08ca87049ae8eb5c62eef53226e370972053324",
+        "run": "49278737494",
+        "devCommit": "4842f9dd5aaa80632ce39eebe5b26e29bbdf67f6",
         "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
         "result": "PASS",
-        "scope": "Synthetic read-only role parity; identical events, separate staff identities, unread counts; counted reads 8→5 for admin/personal, 8→8 for staff."
+        "scope": "Synthetic exact source comparison, equivalent results and read counts with both flag settings; no live check."
       }
     },
     {
@@ -257,14 +267,14 @@
         "tests/notification-role-parity.test.cjs"
       ],
       "status": "OPEN",
-      "remaining": "Verify actual installed source and authenticated behavior; central optimized candidate not yet prepared or measured live.",
+      "remaining": "Verify installed sources, effective configuration and authenticated behavior; batch already present in reference source, no duplicate integration.",
       "sharedReferenceEvidence": {
         "suite": "tests/notification-role-parity.test.cjs",
-        "run": "49278030503",
-        "devCommit": "e08ca87049ae8eb5c62eef53226e370972053324",
+        "run": "49278737494",
+        "devCommit": "4842f9dd5aaa80632ce39eebe5b26e29bbdf67f6",
         "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
         "result": "PASS",
-        "scope": "Synthetic read-only role parity; identical events, separate staff identities, unread counts; counted reads 8→5 for admin/personal, 8→8 for staff."
+        "scope": "Synthetic exact source comparison, equivalent results and read counts with both flag settings; no live check."
       }
     }
   ]
