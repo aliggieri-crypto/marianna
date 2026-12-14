@@ -144,7 +144,7 @@ class Api:
 def paths():
     root=Path(os.environ["RUNNER_TEMP"])/"notification-bootstrap"
     root.mkdir(exist_ok=True)
-    return root,root/"version.json"
+    return root,root/"candidate-version.json"
 def read_request():
     require(os.environ.get("GITHUB_REF")=="refs/heads/dev-ottimizzazione" and os.environ.get("GITHUB_RUN_ATTEMPT")=="1","wrong_branch_or_attempt")
     return validate_request(json.loads(Path("tools/notification-maintenance-bootstrap-request.json").read_text()),int(time.time()))
@@ -155,6 +155,7 @@ def main():
     command,phase=sys.argv[1:];req=read_request()
     root,versionfile=paths()
     version=json.loads(versionfile.read_text()) if versionfile.exists() else None
+    require(version is None or (type(version) is int and version>BACKUP),"invalid_candidate_version_file")
     mark=root/(phase+".json")
     expected=record(phase,version,req)
     if command=="checkpoint":
