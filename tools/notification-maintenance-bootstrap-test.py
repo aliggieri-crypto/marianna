@@ -32,12 +32,12 @@ class Fixture:
     def publish(self,target,v):
         self.calls.append("publish");self.active=v
         if self.fail=="publish":raise TimeoutError()
-    def run(self,phase,version=None,permit=lambda:True):
+    def run(self,phase,version=None,permit=lambda:True,executor=None):
         with patch.object(b.p,"BASE_DIGEST",b.p.digest(self.baseline)),patch.object(b,"HEAD_DIGEST",b.p.digest(self.original)),patch.object(b,"WEB_DIGEST",b.p.digest(self.web)),patch.object(b,"NEXT_HEAD_DIGEST",b.p.digest(self.head)):
             # assemble's default was captured at import: supply synthetic digest explicitly.
             assemble=b.p.assemble
             with patch.object(b.p,"assemble",lambda a,h:assemble(a,h,expected_digest=b.p.digest(self.baseline))):
-                return b.execute(self,phase,version,permit=permit,sleep=lambda _:None)
+                return (executor or b.execute)(self,phase,version,permit=permit,sleep=lambda _:None)
 
 class Tests(unittest.TestCase):
     def test_exact_four_phases_preserve_native_backups_and_editor_delta(self):
@@ -80,7 +80,8 @@ class Tests(unittest.TestCase):
     def test_cli_checkpoints_and_version_result_are_distinct(self):
         f=Fixture()
         req=dict(operation="TEST_MAINTENANCE_BOOTSTRAP",candidate=b.p.PATCH_REF,approval="a"*32,issued=100,expires=300,quiescent=True)
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{"RUNNER_TEMP":tmp,"GITHUB_RUN_ID":"1","ID_CENTRAL":"synthetic"}), patch.object(b,"read_request",return_value=req), patch.object(b.i,"oauth",return_value="synthetic"), patch.object(b,"Api",return_value=f), patch.object(b,"execute",side_effect=lambda api,phase,version,permit: f.run(phase,version,permit)):
+        real_execute=b.execute
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{"RUNNER_TEMP":tmp,"GITHUB_RUN_ID":"1","ID_CENTRAL":"synthetic"}), patch.object(b,"read_request",return_value=req), patch.object(b.i,"oauth",return_value="synthetic"), patch.object(b,"Api",return_value=f), patch.object(b,"execute",side_effect=lambda api,phase,version,permit: f.run(phase,version,permit,executor=real_execute)):
             for phase in b.PHASES:
                 with patch.object(sys,"argv",["bootstrap","checkpoint",phase]): b.main()
                 root,result=b.paths()
