@@ -1,0 +1,21 @@
+name: Marianna DEV - budget trace parity
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'backend/ArchivioAdminMultiTest.gs'
+      - 'tests/budget-trace-parity.test.cjs'
+      - '.github/workflows/marianna-budget-trace-parity.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: node --test tests/budget-trace-parity.test.cjs
