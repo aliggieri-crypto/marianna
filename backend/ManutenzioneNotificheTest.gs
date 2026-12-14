@@ -1,7 +1,6 @@
 /** DEV/TEST: gate persistente delle notifiche, senza eliminare il trigger.
- * Nessun accesso web nuovo. Le transizioni sono interne; il comando manuale TEST
- * richiede proprietario attivo/effettivo. Il futuro controller remoto dovrà
- * avere una propria autorizzazione esplicita e un canale privato verificabile.
+ * Transizioni interne; controller remoto separato, firmato e disabilitato
+ * finché non viene configurata esplicitamente la sua chiave TEST dedicata.
  * Nessun timeout riattiva automaticamente gli invii.
  */
 const NOTIF_MAINTENANCE_TEST=Object.freeze({
@@ -15,10 +14,12 @@ function notifMaintenanceIdTest_(id){return typeof id==='string'&&/^[a-f0-9]{32}
 function notifMaintenanceTimeTest_(n){return Number.isSafeInteger(n)&&n>0;}
 function notifMaintenanceReadTest_(props){
  const raw=props.getProperty(NOTIF_MAINTENANCE_TEST.key);
- if(raw===null)return {v:1,pause:null,active:null};
+ if(raw===null)return {v:2,pause:null,active:null,lastRemote:0};
  let s;try{s=JSON.parse(raw);}catch(e){throw Error('Stato manutenzione non valido.');}
+ // Compatibilità con il formato DEV precedente, mai ancora pubblicato.
+ if(notifMaintenanceFieldsTest_(s,'active,pause,v')&&s.v===1)s={...s,v:2,lastRemote:0};
  const pause=s&&s.pause,active=s&&s.active;
- notifMaintenanceRequireTest_(notifMaintenanceFieldsTest_(s,'active,pause,v')&&s.v===1&&
+ notifMaintenanceRequireTest_(notifMaintenanceFieldsTest_(s,'active,lastRemote,pause,v')&&s.v===2&&Number.isSafeInteger(s.lastRemote)&&s.lastRemote>=0&&
    (pause===null||(notifMaintenanceFieldsTest_(pause,'expires,id,since')&&notifMaintenanceIdTest_(pause.id)&&
     notifMaintenanceTimeTest_(pause.since)&&notifMaintenanceTimeTest_(pause.expires)&&
     pause.expires>pause.since&&pause.expires-pause.since<=NOTIF_MAINTENANCE_TEST.maxPauseMs))&&
@@ -47,29 +48,34 @@ function notifMaintenanceLockTest_(wait,callback,onBusy){
  }
  try{return callback();}finally{lock.releaseLock();}
 }
-function notifMaintenanceTransitionTest_(props,command){
- // Funzione privata: chiamare esclusivamente da un controller già autenticato.
+function notifMaintenanceApplyTest_(s,command,now){
  notifMaintenanceRequireTest_(command&&typeof command==='object'&&typeof command.action==='string','Comando manutenzione non valido.');
+ if(command.action==='status'){
+  notifMaintenanceRequireTest_(notifMaintenanceFieldsTest_(command,'action'),'Comando manutenzione non valido.');
+  return false;
+ }
+ if(command.action==='pause'){
+  notifMaintenanceRequireTest_(notifMaintenanceFieldsTest_(command,'action,expires,id')&&
+   notifMaintenanceIdTest_(command.id)&&notifMaintenanceTimeTest_(command.expires),'Comando manutenzione non valido.');
+  if(s.pause){
+   notifMaintenanceRequireTest_(s.pause.id===command.id&&s.pause.expires===command.expires,'Manutenzione già attiva con altra richiesta.');
+   return false;
+  }
+  notifMaintenanceRequireTest_(command.expires>now&&command.expires-now<=NOTIF_MAINTENANCE_TEST.maxPauseMs,'Scadenza manutenzione non valida.');
+  s.pause={id:command.id,since:now,expires:command.expires};return true;
+ }
+ if(command.action==='resume'){
+  notifMaintenanceRequireTest_(notifMaintenanceFieldsTest_(command,'action,id')&&notifMaintenanceIdTest_(command.id),'Comando manutenzione non valido.');
+  notifMaintenanceRequireTest_(s.pause&&s.pause.id===command.id,'Richiesta manutenzione non corrispondente.');
+  notifMaintenanceRequireTest_(!s.active,'Esecuzione notifiche ancora attiva o incerta.');
+  s.pause=null;return true;
+ }
+ throw Error('Comando manutenzione non consentito.');
+}
+function notifMaintenanceTransitionTest_(props,command){
  return notifMaintenanceLockTest_(15000,()=>{
   const now=Date.now(),s=notifMaintenanceReadTest_(props);
-  if(command.action==='status'){
-   notifMaintenanceRequireTest_(notifMaintenanceFieldsTest_(command,'action'),'Comando manutenzione non valido.');
-  }else if(command.action==='pause'){
-   notifMaintenanceRequireTest_(notifMaintenanceFieldsTest_(command,'action,expires,id')&&
-    notifMaintenanceIdTest_(command.id)&&notifMaintenanceTimeTest_(command.expires),'Comando manutenzione non valido.');
-   if(s.pause){
-    notifMaintenanceRequireTest_(s.pause.id===command.id&&s.pause.expires===command.expires,'Manutenzione già attiva con altra richiesta.');
-   }else{
-    notifMaintenanceRequireTest_(command.expires>now&&command.expires-now<=NOTIF_MAINTENANCE_TEST.maxPauseMs,'Scadenza manutenzione non valida.');
-    s.pause={id:command.id,since:now,expires:command.expires};notifMaintenanceSaveTest_(props,s);
-   }
-  }else if(command.action==='resume'){
-   notifMaintenanceRequireTest_(notifMaintenanceFieldsTest_(command,'action,id')&&notifMaintenanceIdTest_(command.id),'Comando manutenzione non valido.');
-   notifMaintenanceRequireTest_(s.pause&&s.pause.id===command.id,'Richiesta manutenzione non corrispondente.');
-   notifMaintenanceRequireTest_(!s.active,'Esecuzione notifiche ancora attiva o incerta.');
-   // Anche una pausa scaduta richiede esplicita ripresa dopo riconciliazione.
-   s.pause=null;notifMaintenanceSaveTest_(props,s);
-  }else throw Error('Comando manutenzione non consentito.');
+  if(notifMaintenanceApplyTest_(s,command,now))notifMaintenanceSaveTest_(props,s);
   return notifMaintenanceStatusTest_(s,now);
  });
 }

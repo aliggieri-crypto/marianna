@@ -22,6 +22,8 @@ function doPost(e){
   let diag=null;
   try{
     const req=JSON.parse(String(e&&e.postData&&e.postData.contents||''));
+    // Servizio manutenzione isolato, nessun accesso alle azioni utente.
+    if(req&&req.action==='maintenanceNotificationsV1')return rispostaPonte_(notifRemoteCommandTest_(req));
     // Separate service identity and key: staff never use the administrative bridge.
     if(req&&['staffRegistraPrestazioneTest','staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'].includes(req.action)){
       const verified=verificaFirmaStaffCentraleTest_(req);
