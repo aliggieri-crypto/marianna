@@ -5,6 +5,10 @@ on:
     paths:
       - 'backend/ManutenzioneNotificheTest.gs'
       - 'backend/NotifichePonteTest.gs'
+      - 'backend/ControlloManutenzioneTest.gs'
+      - 'backend/PonteArchivioPrivatoTest.gs'
+      - 'tests/notification-maintenance-remote.test.cjs'
+      - 'tools/notification-maintenance*.py'
       - 'tests/notification-maintenance.test.cjs'
       - '.github/workflows/marianna-notification-maintenance-tests.yml'
 permissions:
@@ -20,5 +24,9 @@ jobs:
       - run: |
           node --check < backend/ManutenzioneNotificheTest.gs
           node --check < backend/NotifichePonteTest.gs
-          node --test tests/notification-maintenance.test.cjs
+          node --check < backend/ControlloManutenzioneTest.gs
+          node --check < backend/PonteArchivioPrivatoTest.gs
+          node --test tests/notification-maintenance.test.cjs tests/notification-maintenance-remote.test.cjs
+          python3 -m py_compile tools/notification-maintenance.py tools/notification-maintenance-test.py
+          python3 tools/notification-maintenance-test.py
       - run: node --test tests/*.test.cjs
