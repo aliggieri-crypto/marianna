@@ -96,8 +96,7 @@ def recover(adapter,initial,wanted,version,*,permit,checkpoint):
     Do not delete the candidate native version or touch properties/trigger/data.
     """
     base=initial.published
-    require(wanted==assemble_exact(base,generated()),"candidate_mismatch")
-    require(adapter.read_version("central",BASE)==base,"native_backup_mismatch")
+    require(wanted==materialize(initial,adapter.read_version("central",BASE)),"candidate_mismatch")
     current=adapter.observe("central")
     state=classify(initial,wanted,current,version)
     require(state in ("EDITOR_CANDIDATE","PUBLISHED_CANDIDATE"),"recovery_state_not_confirmed")
