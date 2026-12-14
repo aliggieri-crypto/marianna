@@ -1,0 +1,19 @@
+name: Marianna DEV - reusable incremental release and API call benchmark
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['tools/incremental-release-core*.py','.github/workflows/marianna-incremental-release-core-tests.yml']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          python3 -m py_compile tools/incremental-release-core.py tools/incremental-release-core-test.py
+          python3 tools/incremental-release-core-test.py
