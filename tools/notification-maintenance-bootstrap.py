@@ -52,6 +52,11 @@ def converge(read,old,wanted,*,sleep=time.sleep):
         require(actual==old,"unexpected_readback")
     raise ValueError("readback_not_confirmed")
 
+def comparable_target(target):
+    # Apps Script updates updateTime when the pointer is changed. Verify the
+    # stable contract (identity, complete configuration and entry points).
+    return {k:copy.deepcopy(target.get(k)) for k in ("deploymentId","deploymentConfig","entryPoints")}
+
 def execute(api,phase,version,*,permit,sleep=time.sleep):
     require(phase in PHASES and callable(permit),"invalid_phase")
     require(permit() is True,"bootstrap_clearance_not_current")
@@ -79,7 +84,7 @@ def execute(api,phase,version,*,permit,sleep=time.sleep):
     else:
         wanted=copy.deepcopy(target);wanted["deploymentConfig"]["versionNumber"]=version
         api.publish(target,version)
-        converge(api.target,target,wanted,sleep=sleep)
+        converge(lambda:comparable_target(api.target()),comparable_target(target),comparable_target(wanted),sleep=sleep)
         require(api.version(version)==web and api.editor()==head,"final_bootstrap_readback_failed")
         require(api.version(BASE)==api.baseline and api.version(BACKUP)==original,"native_backup_changed")
         print("TEST_BOOTSTRAP_COMPLETE; handler unchanged, key configuration and live trigger check still required.",flush=True)
