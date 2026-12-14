@@ -14,10 +14,11 @@ class Tests(unittest.TestCase):
         self.package={"clearance":{k:"synthetic" for k in p.q.FIELDS},"plan":{"environment":"TEST","candidate":"a"*40,"projects":{}}}
         self.package["clearance"].update(environment="TEST",candidate="a"*40)
         self.doc={"documentId":"synthetic","title":p.TITLE,"revisionId":"one","body":{"content":[{"sectionBreak":{}},{"paragraph":{"elements":[{"textRun":{"content":p.HEADER+"\n"}},{"textRun":{"content":json.dumps(self.package)+"\n"}}]}}]}}
+        self.doc["tabs"]=[{"documentTab":{"body":self.doc.pop("body")}}]
         self.calls=[]
     def http(self,method,url,token,body):
         self.calls.append(method)
-        self.assertEqual((method,url,token,body),("GET","https://docs.googleapis.com/v1/documents/synthetic","read-only",None))
+        self.assertEqual((method,url,token,body),("GET","https://docs.googleapis.com/v1/documents/synthetic?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS","read-only",None))
         return copy.deepcopy(self.doc)
     def reader(self):
         return p.PrivateApproval("synthetic",p.q.b.a.inventory.hashtext("synthetic"),"read-only",http=self.http)
@@ -32,20 +33,30 @@ class Tests(unittest.TestCase):
         self.doc["title"]="other"
         with self.assertRaisesRegex(ValueError,"wrong_approval_document"):self.reader().begin()
     def test_duplicate_json_and_non_text_rejected(self):
-        el=self.doc["body"]["content"][1]["paragraph"]["elements"][1]
+        el=self.doc["tabs"][0]["documentTab"]["body"]["content"][1]["paragraph"]["elements"][1]
         previous=copy.deepcopy(el)
         el["textRun"]["content"]='{"clearance":{},"clearance":{},"plan":{}}'
         with self.assertRaisesRegex(ValueError,"invalid_approval_json"):self.reader().begin()
         el.clear();el.update(previous);el.clear();el["inlineObjectElement"]={}
         with self.assertRaisesRegex(ValueError,"non_text"):self.reader().begin()
+    def test_view_only_without_revision_and_hidden_tab(self):
+        del self.doc["revisionId"]
+        r=self.reader();r.begin();self.assertEqual(r.plan(),self.package["plan"])
+        self.doc["tabs"].append({"documentTab":{"body":{"content":[]}}})
+        with self.assertRaisesRegex(ValueError,"unsupported_document_tabs"):r.current()
+    def test_view_only_content_drift(self):
+        del self.doc["revisionId"]
+        r=self.reader();r.begin()
+        self.doc["tabs"][0]["documentTab"]["body"]["content"][1]["paragraph"]["elements"][1]["textRun"]["content"]+=" "
+        with self.assertRaisesRegex(ValueError,"private_approval_changed"):r.current()
     def test_wrong_environment_plan_rejected(self):
         self.package["plan"]["environment"]="PROD"
-        self.doc["body"]["content"][1]["paragraph"]["elements"][1]["textRun"]["content"]=json.dumps(self.package)
+        self.doc["tabs"][0]["documentTab"]["body"]["content"][1]["paragraph"]["elements"][1]["textRun"]["content"]=json.dumps(self.package)
         with self.assertRaisesRegex(ValueError,"private_plan_binding_mismatch"):self.reader().begin()
     def test_changed_content_same_revision_rejected(self):
         r=self.reader();r.begin()
         self.package["plan"]["projects"]={"central":{}}
-        self.doc["body"]["content"][1]["paragraph"]["elements"][1]["textRun"]["content"]=json.dumps(self.package)
+        self.doc["tabs"][0]["documentTab"]["body"]["content"][1]["paragraph"]["elements"][1]["textRun"]["content"]=json.dumps(self.package)
         with self.assertRaisesRegex(ValueError,"private_approval_changed"):r.current()
     def guard(self):
         units={k:p.boot.source(p.boot.PATCH_REF,path) for k,path in {**p.boot.REPLACE,**p.boot.ADD}.items()}
