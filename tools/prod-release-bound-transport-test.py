@@ -45,6 +45,10 @@ class Fixture:
         suffix="/".join(parts[4:])
         assert token==("deploy" if suffix.startswith("deployments") else "read" if method=="GET" else "write")
         if method=="GET":
+            if self.fail=="revocation" and suffix=="content" and '"phase":"editor_attempt"' in self.doc:
+                self.doc=self.doc.replace(b.APPROVAL,"ARCHIVED_REVOKED_"+b.APPROVAL)
+                self.rev+=1
+                self.fail=None
             if not suffix:return {"scriptId":self.ids[r],"title":self.specs["PROD"][r][0],"parentId":"synthetic_parent"}
             if suffix=="deployments":return {"deployments":[self.target(r)]}
             if suffix.startswith("deployments/"):return self.target(r)
@@ -136,6 +140,12 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(rows),11)
         self.assertEqual(rows[-1]["phase"],"resumed_verified")
         self.assertEqual(rows[-1]["digest"],result["checkpoint_digest"])
+        self.assertLessEqual(result["api_counts"]["script_get"],130)
+        self.assertLessEqual(result["api_counts"]["docs_get"],32)
+        self.assertEqual(result["api_counts"]["script_write"],3)
+        self.assertEqual(result["api_counts"]["docs_write"],11)
+        self.assertEqual(result["api_counts"]["signed_write"],2)
+        print("OPTIMIZED_API_COUNTS",result["api_counts"],flush=True)
         print("SYNTHETIC_BOUND_CALLS",{"script_get":sum(x[0]=="GET" and "script.googleapis.com" in x[1] for x in f.calls),
               "script_write":len(f.writes()),"docs_get":sum(x[:2]==("GET","docs") for x in f.calls),
               "docs_write":sum(x[:2]==("POST","docs") for x in f.calls)},flush=True)
@@ -167,6 +177,27 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):t("project","PUT",url.replace(f.ids["admin"],f.ids["central"]),{})
         with self.assertRaises(ValueError):t("project","GET","https://example.invalid/",None)
         self.assertEqual(f.writes(),[])
+    def test_private_clearance_revoked_after_checkpoint(self):
+        f=self.f;f.permit();f.fail="revocation"
+        with self.assertRaisesRegex(ValueError,"private_record_changed"):f.run()
+        self.assertEqual(f.writes(),[])
+        self.assertEqual(f.commands,["pause"])
+    def test_budget_latch_and_readonly(self):
+        B=b.budget_module.Budget
+        ticks=[0.0];sent=[]
+        def sleep(n):ticks[0]+=n
+        budget=B(1,clock=lambda:ticks[0],sleep=sleep)
+        for n in range(3):budget.call("script_write",lambda:sent.append(ticks[0]))
+        self.assertEqual(sent,[0.0,1.5,3.0])
+        with self.assertRaisesRegex(ValueError,"request_budget_exhausted"):
+            budget.call("script_write",lambda:sent.append(99))
+        with self.assertRaisesRegex(ValueError,"request_budget_latched"):
+            budget.call("script_get",lambda:sent.append(99))
+        self.assertEqual(len(sent),3)
+        read=B(1,readonly=True,clock=lambda:ticks[0],sleep=sleep)
+        with self.assertRaisesRegex(ValueError,"request_budget_exhausted"):
+            read.call("signed_write",lambda:sent.append(99))
+        self.assertEqual(len(sent),3)
     def test_gate_revoked(self):
         f=self.f;t=f.transport();t.gate=lambda *_:False
         url="https://script.googleapis.com/v1/projects/"+f.ids["admin"]+"/versions"
