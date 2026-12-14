@@ -130,7 +130,11 @@ def execute(env,args,*,enabled,head=checkout,refresh_fn=refresh,service_fn=servi
         return http(method,url,token,body)
     def guarded_doc(method,body):
         alive()
-        return doc(method,body)
+        result=doc(method,body)
+        if method=="GET":
+            text="".join(el.get("textRun",{}).get("content","") for item in result["body"]["content"] for el in item.get("paragraph",{}).get("elements",[]))
+            require(private_launch(text,op,request,executor,int(clock()))==launch,"launch_changed")
+        return result
     store.request=guarded_doc
     budget=r.Budget() if budget is None else budget
     fn=install_fn if op=="install" else recover_fn
