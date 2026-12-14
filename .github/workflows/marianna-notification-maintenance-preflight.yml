@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: python3 -m py_compile tools/notification-maintenance-preflight.py
-      - name: Reconcile existing TEST bridge editor against pinned Git references
+      - name: Verify isolated bootstrap variants and native backup without mutations
         env:
           CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
