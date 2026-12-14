@@ -13,10 +13,37 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 9ef175d7ce74665b3b9ae5900c1dec84701cb7dc
+          ref: 8edbb72676f49ad0095134991478b51c5c60b7e7
           fetch-depth: 0
           persist-credentials: false
       - run: |
           python3 -m py_compile tools/prod-maintenance-protected-entrypoint.py tools/prod-maintenance-protected-entrypoint-test.py
           python3 tools/prod-maintenance-protected-entrypoint-test.py
           if python3 tools/prod-maintenance-protected-entrypoint.py install 11111111111111111111111111111111; then exit 1; fi
+      - name: Validate workflow template and request parser offline
+        run: |
+          ruby -ryaml -rjson -e 'puts JSON.generate(YAML.safe_load(File.read(ARGV[0])))' tools/prod-maintenance-install-workflow.template.yml > /tmp/maintenance-template.json
+          python3 - <<'PY'
+          import json, os, subprocess, tempfile
+          from pathlib import Path
+          wf=json.loads(Path('/tmp/maintenance-template.json').read_text())
+          event=wf.get("on",wf.get("true"))
+          assert event=={"push":{"branches":["prod"],"paths":["tools/prod-maintenance-install-request.json"]}}
+          job=wf["jobs"]["maintenance"]
+          assert job["environment"]=="marianna-prod" and job["if"]=="github.ref == 'refs/heads/prod' && github.run_attempt == 1"
+          steps=job["steps"]
+          assert steps[2]["with"]["ref"]==steps[3]["env"]["REVIEWED_EXECUTOR_SHA"]=="0c2e14ded5f8561f48625cb77128ea05f88a78e3"
+          with tempfile.TemporaryDirectory() as d:
+              p=Path(d)/"request-source/tools/prod-maintenance-install-request.json"
+              p.parent.mkdir(parents=True)
+              output=Path(d)/"out"
+              env={**os.environ,"GITHUB_OUTPUT":str(output)}
+              for raw,valid in [('{"operation":"install","request":"'+"1"*32+'"}',True),('{"operation":"recover","request":"'+"2"*32+'"}',True),('{"operation":"install","operation":"recover","request":"'+"1"*32+'"}',False),('{"operation":"install","request":"bad"}',False),('{"operation":"install","request":"'+"1"*32+'","extra":true}',False)]:
+                  p.write_text(raw)
+                  output.write_text("")
+                  result=subprocess.run(["bash","-e","-c",steps[1]["run"]],cwd=d,env=env,capture_output=True)
+                  assert (result.returncode==0)==valid
+                  if valid: assert len(output.read_text().splitlines())==2
+                  else: assert output.read_text()==""
+          print("PROD_WORKFLOW_TEMPLATE_VALIDATED: 5 parser cases; no secrets or live calls")
+          PY
