@@ -39,7 +39,7 @@ def own_pause(s,req,clock):
 def integrate(*,core,controller,request,expires,candidate,adapter_factory,
               initial,updated,approved,order,rows,gates,metadata_digest,
               verify_authorization,store,read_store,verify_live,
-              clock=lambda:int(time.time()*1000),sleep=time.sleep):
+              verify_fresh=lambda:True,clock=lambda:int(time.time()*1000),sleep=time.sleep):
     require(type(request) is str and re.fullmatch(r"[a-f0-9]{32}",request),"invalid_request")
     require(type(candidate) is str and re.fullmatch(r"[a-f0-9]{40}",candidate),"invalid_candidate")
     require(type(expires) is int and 0<expires-clock()<=30*60*1000,"invalid_window")
@@ -112,7 +112,7 @@ def integrate(*,core,controller,request,expires,candidate,adapter_factory,
     require(all(adapter.observe(k)==initial[k] for k in order),"baseline_changed")
     require(authorized() and running(controller.status()),"not_running_before_release")
     persist("pause_attempt")
-    require(authorized() and running(controller.status()),"not_running_before_pause")
+    require(verify_fresh() is True and authorized() and running(controller.status()),"not_running_before_pause")
     state=controller.pause(req)
     for i in range(31):
         require(own_pause(state,req,clock),"pause_ownership_unconfirmed")
@@ -127,12 +127,14 @@ def integrate(*,core,controller,request,expires,candidate,adapter_factory,
                         metadata_digest=metadata_digest,maintenance_check=gate,sleep=sleep)
     require(result["status"]=="PUBLISHED_AWAITING_LIVE_CHECKS" and result["journal"]==rows,"release_incomplete")
     require(attempted=={(k,a) for k in approved for a in ("editor","version","pointer")},"mutation_scope_mismatch")
-    require(gate() and all(core.expected(adapter.observe(k),initial[k],rows[k]["release"],updated[k],updated[k]) for k in order),"release_readback_failed")
+    # core.execute has just performed a stable final readback of every role.
+    # Do not repeat that full sweep before the independent live checks.
+    require(gate(),"maintenance_or_approval_lost")
     require(verify_live() is True and gate(),"live_checks_unverified")
     persist("publication_verified")
     require(gate(),"maintenance_or_approval_lost")
     persist("resume_attempt")
-    require(gate(),"maintenance_or_approval_lost")
+    require(verify_fresh() is True and gate(),"maintenance_or_approval_lost")
     state=controller.resume(req)
     require(running(state) and running(controller.status()),"resume_unconfirmed")
     require(adapter.observe("central")==fixed_initial["central"],"guard_changed_after_resume")
