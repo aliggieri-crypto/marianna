@@ -55,16 +55,27 @@ for(const empty of [false,true])test('report summary, HTML and email equivalent 
  assert.equal(a.filename.replace(/_TEST\.pdf$/,'.pdf'),b.filename);assert.equal(a.mime,'application/pdf');assert.equal(a.mime,b.mime);
  if(!empty){assert.ok(a.html.includes('Assistenza &lt;test&gt;'));assert.ok(a.html.includes('Rettifiche delle prestazioni saldate'));}
 });
+function chartFixture(){
+ const built=[];
+ return {built,Charts:{ColumnType:{NUMBER:'NUMBER'},Position:{BOTTOM:'BOTTOM'},
+  newDataTable(){const cols=[],rows=[];return {addColumn(t,n){cols.push([t,n]);return this;},addRow(r){rows.push(plain(r));return this;},build(){return {cols,rows};}};},
+  newLineChart(){const spec={},options={};const chart={setOption(k,v){options[k]=plain(v);return this;},build(){const record=plain({...spec,options});built.push(record);return {getAs(mime){assert.equal(mime,'image/png');return {getBytes:()=>Buffer.from(JSON.stringify(record))};}};}};
+   for(const method of ['setDataTable','setTitle','setDimensions','setColors','setLegendPosition','setYAxisTitle'])chart[method]=function(...args){spec[method]=plain(args);return this;};
+   return chart;
+  }}};
+}
 function pressure(env,mode){
- const cap=pdfCapture(),c=vm.createContext({HtmlService:cap.service,Utilities:{base64Encode:x=>Buffer.from(x).toString('base64')}});
+ const cap=pdfCapture(),chart=chartFixture(),c=vm.createContext({Charts:chart.Charts,HtmlService:cap.service,Utilities:{base64Encode:x=>Buffer.from(x).toString('base64')}});
  vm.runInContext(source(env,'PressionePonteTest.gs'),c);
  const r={date:'2026-01-02',time:'09:00',period:'Mattina',readings:[[110,70,60]],count:1,avg:[110,70,60],notes:'<fixture>'};
  c.pressioneLeggiPonteTest_=()=>({from:'2026-01-01',to:'2026-01-31',period:'all',rows:[r],daily:[{date:r.date,count:1,avg:r.avg}],count:1,avg:r.avg,min:r.avg,max:r.avg});
  const result=plain(c.pressionePdfPonteTest_({from:'2026-01-01',to:'2026-01-31',period:'all',mode}));
- return {result,...cap.read()};
+ return {result,charts:chart.built,...cap.read()};
 }
 for(const mode of ['session','daily'])test('pressure document equivalent except environment marking: '+mode,()=>{
  const a=pressure('DEV',mode),b=pressure('HOT',mode);
+ assert.equal(a.charts.length,2);assert.deepEqual(a.charts,b.charts);
+ assert.deepEqual(a.charts[0].setDataTable[0].rows,[[1,110,70]]);assert.deepEqual(a.charts[1].setDataTable[0].rows,[[1,60]]);
  assert.equal(a.html.replace('AMBIENTE DI PROVA – DATI FITTIZI · Documento riservato','Documento riservato'),b.html);
  assert.ok(a.html.includes('&lt;fixture&gt;'));assert.equal(a.filename.replace(/_TEST\.pdf$/,'.pdf'),b.filename);
  assert.equal(a.result.filename,a.filename);assert.equal(b.result.filename,b.filename);assert.equal(a.result.mimeType,b.result.mimeType);assert.equal(a.mime,'application/pdf');
