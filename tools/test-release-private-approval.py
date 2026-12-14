@@ -34,15 +34,18 @@ class PrivateApproval:
         require(q.hexstr(document_pin,64) and q.b.a.inventory.hashtext(document_id)==document_pin,"approval_document_pin_mismatch")
         require(type(token) is str and token and not any(c.isspace() for c in token),"invalid_token")
         self.id,self.token,self.http=document_id,token,http
-        self.url="https://docs.googleapis.com/v1/documents/"+document_id
+        self.url="https://docs.googleapis.com/v1/documents/"+document_id+"?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS"
         self.pinned=None
     def read(self):
         doc=self.http("GET",self.url,self.token,None)
         require(type(doc) is dict and doc.get("documentId")==self.id and doc.get("title")==TITLE,"wrong_approval_document")
         revision=doc.get("revisionId")
-        require(type(revision) is str and bool(revision),"missing_revision")
-        require(not doc.get("tabs"),"unsupported_document_tabs")
-        body=doc.get("body",{}).get("content")
+        require(revision is None or (type(revision) is str and bool(revision)),"invalid_revision")
+        # View-only users do not receive revisionId. Compare exact text digest
+        # as well as parsed contents on every read, without requiring edit access.
+        tabs=doc.get("tabs")
+        require(type(tabs) is list and len(tabs)==1 and not tabs[0].get("childTabs"),"unsupported_document_tabs")
+        body=tabs[0].get("documentTab",{}).get("body",{}).get("content")
         require(type(body) is list and bool(body),"invalid_document_body")
         pieces=[]
         for item in body:
@@ -68,7 +71,7 @@ class PrivateApproval:
         require(type(plan) is dict and set(plan)=={"environment","candidate","projects"} and
                 plan["environment"]==r["clearance"]["environment"]=="TEST" and
                 plan["candidate"]==r["clearance"]["candidate"],"private_plan_binding_mismatch")
-        return revision,r
+        return (revision,q.b.a.inventory.hashtext(raw)),r
     def begin(self):
         require(self.pinned is None,"approval_already_pinned")
         self.pinned=self.read()
