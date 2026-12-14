@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: b9b05ed93b17ae438a9ca5bfe0d08d546d121c37
+          ref: c564aa6e00b9009e40ca3c6be404975bf7cb83cc
           fetch-depth: 0
           persist-credentials: false
       - run: |
@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: b9b05ed93b17ae438a9ca5bfe0d08d546d121c37
+          ref: c564aa6e00b9009e40ca3c6be404975bf7cb83cc
           fetch-depth: 0
           persist-credentials: false
       - name: Observe exact existing production baseline without mutation
@@ -40,4 +40,4 @@ jobs:
           ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
           ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
           ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
-        run: python3 tools/prod-maintenance-readonly-preflight.py --observe
+        run: python3 tools/prod-maintenance-readonly-preflight.py --observe-remaining
