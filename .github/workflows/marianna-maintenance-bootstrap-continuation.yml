@@ -1,0 +1,132 @@
+name: Marianna TEST - authorized maintenance bootstrap continuation
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['tools/notification-maintenance-bootstrap-continuation.json']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.sha }}
+          path: request
+          sparse-checkout: tools/notification-maintenance-bootstrap-continuation.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 157cfb5884b4426b34aecf004ff3f65d16cc9902
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Load authorized request
+        run: cp request/tools/notification-maintenance-bootstrap-continuation.json candidate/tools/notification-maintenance-bootstrap-request.json
+      - name: Confirm interrupted state before continuation (GET only)
+        working-directory: candidate
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, urllib.parse, sys
+          try:
+              b=runpy.run_path('tools/notification-maintenance-bootstrap.py')
+              i=b['i']; require=b['require']; base=b['BASE']; backup=b['BACKUP']
+              b['read_request']()
+              api=b['Api'](os.environ['ID_CENTRAL'].strip(),i.oauth('PROJECT_TOKEN',i.SCOPES['TEST']),i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE))
+              original,web,head=b['plan'](api)
+              target=api.target(); editor=api.editor()
+              versions=[]; page=''; seen=set()
+              for _ in range(100):
+                  doc=api.get('/versions'+('?' + urllib.parse.urlencode({'pageToken':page}) if page else ''))
+                  for v in doc.get('versions',[]):
+                      require(v.get('scriptId')==api.sid and type(v.get('versionNumber')) is int,'version_identity_mismatch')
+                      versions.append(v['versionNumber'])
+                  page=doc.get('nextPageToken','')
+                  if not page:break
+                  require(page not in seen,'pagination_cycle');seen.add(page)
+              else:raise ValueError('pagination_limit')
+              require(base in versions and backup in versions,'backup_missing')
+              newer=sorted(set(v for v in versions if v>backup))
+              require(len(newer)<=10,'unexpected_version_history')
+              matching=[v for v in newer if api.version(v)==web]
+              require(api.target()==target and api.editor()==editor,'state_changed')
+              current=target['deploymentConfig']['versionNumber']
+              label='web_candidate' if editor==web else 'original_head' if editor==original else 'patched_head' if editor==head else 'unknown'
+              print('RECONCILED_ACTIVE',current,'EDITOR',label,'BACKUPS',base,backup,flush=True)
+              print('NATIVE_AFTER_BACKUP',newer,'EXACT_CANDIDATE_VERSIONS',matching,flush=True)
+              require(current==base and label=='web_candidate' and not newer,'unexpected_recovery_state')
+              print('RECONCILIATION_PASS: editor phase applied; version creation not observed; no writes',flush=True)
+          except Exception as e:
+              print('RECONCILIATION_BLOCKED',type(e).__name__,flush=True)
+              sys.exit(1)
+          PY
+      - name: Prepare version checkpoint
+        working-directory: candidate
+        run: python3 tools/notification-maintenance-bootstrap.py checkpoint version
+      - name: Persist version checkpoint before mutation
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: bootstrap-checkpoint-version
+          path: ${{ runner.temp }}/notification-bootstrap/version.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Execute verified TEST version phase
+        working-directory: candidate
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+        run: python3 tools/notification-maintenance-bootstrap.py execute version
+      - name: Prepare head checkpoint
+        working-directory: candidate
+        run: python3 tools/notification-maintenance-bootstrap.py checkpoint head
+      - name: Persist head checkpoint before mutation
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: bootstrap-checkpoint-head
+          path: ${{ runner.temp }}/notification-bootstrap/head.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Execute verified TEST head phase
+        working-directory: candidate
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+        run: python3 tools/notification-maintenance-bootstrap.py execute head
+      - name: Prepare publish checkpoint
+        working-directory: candidate
+        run: python3 tools/notification-maintenance-bootstrap.py checkpoint publish
+      - name: Persist publish checkpoint before mutation
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: bootstrap-checkpoint-publish
+          path: ${{ runner.temp }}/notification-bootstrap/publish.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Execute verified TEST publish phase
+        working-directory: candidate
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+        run: python3 tools/notification-maintenance-bootstrap.py execute publish
