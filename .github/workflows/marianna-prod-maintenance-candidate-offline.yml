@@ -1,0 +1,22 @@
+name: Marianna DEV - candidato manutenzione PROD isolato
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-prod-maintenance-candidate-offline.yml']
+permissions:
+  contents: read
+jobs:
+  offline:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 56b2c4ee4a233a696e6b46a7ed72058d5a1b1361
+          fetch-depth: 0
+          persist-credentials: false
+      - run: |
+          node --check tools/prod-notification-maintenance-candidate.cjs
+          node --check tests/prod-notification-maintenance-candidate.test.cjs
+          node --test tests/prod-notification-maintenance-candidate.test.cjs
