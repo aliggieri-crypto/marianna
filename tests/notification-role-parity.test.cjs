@@ -93,3 +93,16 @@ test('missing optional sheet preserves central legacy fallback without advanced 
  assert.deepEqual(a.list('admin','viewer@example.invalid'),b.list('admin','viewer@example.invalid'));
  assert.equal(a.calls.batch,0);assert.equal(a.calls.legacy,b.calls.legacy);
 });
+
+test('central hotfix already contains the same batch implementation and environment-specific label',()=>{
+ assert.equal(common.replace("==='Area personale TEST'","==='Area personale'").replace('function diagnosticaNotificheTest(){','function diagnosticaNotificheTest_(){'),central);
+ for(const [role,id] of [['admin','viewer@example.invalid'],['marianna','marianna'],['staff','sara']]){
+  for(const flag of ['true','false']){
+   const a=fixture(common,'DEV',{flag}),b=fixture(central,'PROD',{flag});
+   assert.deepEqual(a.list(role,id),b.list(role,id));
+   assert.deepEqual(a.calls,b.calls);
+   assert.equal(b.calls.batch,role!=='staff'&&flag==='true'?1:0);
+   console.log('NOTIFICATION_REFERENCE',role,flag,'legacy',b.calls.legacy,'advanced',b.calls.batch);
+  }
+ }
+});
