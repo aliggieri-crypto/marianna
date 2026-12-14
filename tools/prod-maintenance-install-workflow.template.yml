@@ -1,0 +1,47 @@
+# Template non installato in .github/workflows. Non attivare senza consenso.
+# Il pin corrente contiene LIVE_ENABLED=False; anche il job è disabilitato.
+name: Marianna PROD - manutenzione ponte (template disattivato)
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [install, recover]
+        required: true
+      request:
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  maintenance:
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    environment: marianna-prod
+    timeout-minutes: 20
+    concurrency:
+      group: marianna-prod-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 9ef175d7ce74665b3b9ae5900c1dec84701cb7dc
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Execute reviewed private maintenance request
+        env:
+          REVIEWED_EXECUTOR_SHA: 9ef175d7ce74665b3b9ae5900c1dec84701cb7dc
+          OPERATION: ${{ inputs.operation }}
+          REQUEST_ID: ${{ inputs.request }}
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          WRITE_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_RELEASE_JOURNAL_CREDENTIALS }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_RELEASE_JOURNAL_DOC_ID }}
+        run: python3 tools/prod-maintenance-protected-entrypoint.py "$OPERATION" "$REQUEST_ID"
