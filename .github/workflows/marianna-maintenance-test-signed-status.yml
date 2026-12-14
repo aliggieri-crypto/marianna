@@ -1,0 +1,56 @@
+name: Marianna TEST - verifica stato firmato
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-maintenance-test-signed-status.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  signed-status:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 157cfb5884b4426b34aecf004ff3f65d16cc9902
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify TEST identity, exact guard sources and signed status only
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, sys
+          try:
+              b=runpy.run_path('tools/notification-maintenance-bootstrap.py')
+              i=b['i']; require=b['require']; p=b['p']
+              c=runpy.run_path('tools/notification-maintenance.py')
+              key=os.environ['MAINT_KEY']
+              require(bool(re.fullmatch(r'[a-f0-9]{64}',key)),'missing_or_invalid_test_secret')
+              api=b['Api'](os.environ['ID_CENTRAL'].strip(),i.oauth('PROJECT_TOKEN',i.SCOPES['TEST']),i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE))
+              original,web,head=b['plan'](api)
+              target=api.target()
+              require(target['deploymentConfig']['versionNumber']==59,'unexpected_active_version')
+              require(api.version(59)==web and api.editor()==head,'unexpected_source_state')
+              transport=b['mt'].Transport(target,api.sid,59)
+              controller=c['Controller'](key,transport)
+              state=controller.status()
+              require(api.target()==target and api.editor()==head,'state_changed')
+              print('SIGNED_TEST_STATUS',state['state'],'expired',state['expired'],'stale',bool(state['active'] and state['active']['stale']),flush=True)
+              require(state['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and not (state['active'] and state['active']['stale']),'unexpected_maintenance_state')
+              print('SIGNED_STATUS_PASS: authenticated response, no pause/resume or data writes requested',flush=True)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else ''
+              print('SIGNED_STATUS_BLOCKED',type(e).__name__,code,flush=True)
+              sys.exit(1)
+          PY
