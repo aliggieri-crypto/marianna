@@ -1,0 +1,107 @@
+name: Marianna TEST - collaudo reale pausa e ripresa
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['tools/notification-maintenance-live-test-request.json']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  rehearsal:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.sha }}
+          path: request
+          sparse-checkout: tools/notification-maintenance-live-test-request.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 69533f55b6ecaa22b0a7ef338b9619333346ed7e
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check syntax and existing controller contracts
+        working-directory: candidate
+        run: |
+          python3 -m py_compile tools/notification-maintenance-live-test.py
+          python3 tools/notification-maintenance-test.py
+          python3 tools/notification-maintenance-transport-test.py
+          node --test tests/notification-maintenance.test.cjs tests/notification-maintenance-remote.test.cjs
+      - name: Load authorized rehearsal
+        run: cp request/tools/notification-maintenance-live-test-request.json candidate/tools/notification-maintenance-live-test-request.json
+      - name: Verify running state and prepare pause
+        working-directory: candidate
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
+        run: python3 tools/notification-maintenance-live-test.py prepare
+      - name: Persist pause-attempt checkpoint
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: maintenance-test-pause-attempt
+          path: ${{ runner.temp }}/maintenance-live-test/pause-attempt.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Pause once, drain and observe a full minute
+        working-directory: candidate
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
+        run: python3 tools/notification-maintenance-live-test.py pause
+      - name: Persist paused-verified checkpoint
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: maintenance-test-paused-verified
+          path: ${{ runner.temp }}/maintenance-live-test/paused-verified.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Confirm quiescence and prepare resume
+        working-directory: candidate
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
+        run: python3 tools/notification-maintenance-live-test.py prepare-resume
+      - name: Persist resume-attempt checkpoint
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: maintenance-test-resume-attempt
+          path: ${{ runner.temp }}/maintenance-live-test/resume-attempt.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Resume once and verify signed running state
+        working-directory: candidate
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
+        run: python3 tools/notification-maintenance-live-test.py resume
+      - name: Persist resumed-verified checkpoint
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: maintenance-test-resumed-verified
+          path: ${{ runner.temp }}/maintenance-live-test/resumed-verified.json
+          if-no-files-found: error
+          retention-days: 7
