@@ -29,7 +29,8 @@ class Tests(unittest.TestCase):
         self.sha="a"*40
         self.env={"GITHUB_ACTIONS":"true","GITHUB_REF":"refs/heads/prod","GITHUB_RUN_ATTEMPT":"1",
                   "GITHUB_REPOSITORY":"aliggieri-crypto/marianna","GITHUB_RUN_ID":"123",
-                  "REVIEWED_EXECUTOR_SHA":self.sha,"JOURNAL_DOC_ID":"fixture-doc"}
+                  "REVIEWED_EXECUTOR_SHA":self.sha,"JOURNAL_DOC_ID":"fixture-doc",
+                  "GITHUB_EVENT_NAME":"push","GITHUB_WORKFLOW_REF":"aliggieri-crypto/marianna/.github/workflows/marianna-prod-maintenance-install.yml@refs/heads/prod"}
         self.env.update({"ID_"+k.upper():v for k,v in self.f.ids.items()})
         self.auth=[];self.calls=[];self.now=1000
     def refresh(self,env,key,scope):
@@ -50,11 +51,11 @@ class Tests(unittest.TestCase):
            refresh_fn=self.refresh,service_fn=self.service,http=http or self.http,clock=lambda:self.now,
            budget=r.Budget(clock=lambda:0,sleep=lambda _:None))
     def test_disabled_and_wrong_context_no_auth(self):
-        for enabled,change in ((False,{}),(True,{"GITHUB_REF":"refs/heads/dev-ottimizzazione"}),(True,{"GITHUB_RUN_ATTEMPT":"2"}),(True,{"REVIEWED_EXECUTOR_SHA":"b"*40})):
+        for enabled,change in ((False,{}),(True,{"GITHUB_REF":"refs/heads/dev-ottimizzazione"}),(True,{"GITHUB_RUN_ATTEMPT":"2"}),(True,{"REVIEWED_EXECUTOR_SHA":"b"*40}),(True,{"GITHUB_EVENT_NAME":"workflow_dispatch"}),(True,{"GITHUB_WORKFLOW_REF":"wrong"})):
             with patch.dict(self.env,change):
                 with self.assertRaises(ValueError):self.execute(enabled=enabled)
         self.assertEqual(self.auth,[]);self.assertEqual(self.calls,[])
-        self.assertFalse(e.LIVE_ENABLED)
+        self.assertTrue(e.LIVE_ENABLED)
     def test_no_launch_no_write_token(self):
         self.f.add_approval()
         with self.assertRaisesRegex(ValueError,"missing_or_ambiguous_launch"):self.execute()
