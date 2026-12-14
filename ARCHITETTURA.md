@@ -56,3 +56,6 @@ Il workflow `.github/workflows/marianna-session-virtual-clock.yml` esegue soltan
 
 ## Registro dedicato dei rilasci TEST (DEV)
 Il componente tools/test-release-journal.py implementa un registro documentale separato, destinato a un solo rilascio TEST e collegato all'integrazione del controller e del motore incrementale. Il trasporto è iniettato e non connesso a un servizio reale. Le prove del protocollo documentale e di integrazione sono sintetiche: run 49275732553, 8/8 test; precedente integrazione sintetica 49269590878, 25/25 test. Il collegamento effettivo e il collaudo nel servizio TEST restano da completare con configurazione autorizzata. Nessuna modifica al registro PROD o alle pubblicazioni operative.
+
+## Inventario preliminare di parità (DEV)
+Il workflow marianna-parity-source-inventory.yml esegue un confronto in sola lettura dei blob Git DEV e del candidato storico, rilevando unità differenti e non mappate in entrambe le direzioni. Non certifica la parità funzionale o quella delle versioni pubblicate. Run 49276361198: 5/5 test, 14 unità identiche e 29 punti aperti. Il file parity-functional-matrix.json è l'indice iniziale per ruolo e automazioni; tutte le righe sono aperte e i riferimenti alle suite non costituiscono attestazione di copertura. Nessuna promozione o modifica live.
