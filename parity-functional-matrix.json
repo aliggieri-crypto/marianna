@@ -39,7 +39,18 @@
         "tests/promotion-candidate-completion.test.cjs"
       ],
       "status": "OPEN",
-      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion",
+      "auditExportEvidence": {
+        "devCommit": "4c0a8338dddb6221f6abf38185855a2c52f36355",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "runs": [
+          "49300772754",
+          "49300977586"
+        ],
+        "scope": "Four synthetic scenarios: audit admin/personal and report summary/HTML/email text, equal except explicit environment labels; not comprehensive role coverage.",
+        "result": "PASS",
+        "acceptance": "OPEN"
+      }
     },
     {
       "role": "admin",
@@ -65,6 +76,17 @@
         "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
         "result": "PASS",
         "scope": "Budget calculation and compatibility with prior two-argument client; synthetic dependencies, not full economic coverage."
+      },
+      "auditExportEvidence": {
+        "devCommit": "4c0a8338dddb6221f6abf38185855a2c52f36355",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "runs": [
+          "49300772754",
+          "49300977586"
+        ],
+        "scope": "Four synthetic scenarios: audit admin/personal and report summary/HTML/email text, equal except explicit environment labels; not comprehensive role coverage.",
+        "result": "PASS",
+        "acceptance": "OPEN"
       }
     },
     {
@@ -87,6 +109,17 @@
         "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
         "result": "PASS",
         "scope": "Common synthetic session tests; not full coverage, actual live deployment or acceptance."
+      },
+      "auditExportEvidence": {
+        "devCommit": "4c0a8338dddb6221f6abf38185855a2c52f36355",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "runs": [
+          "49300772754",
+          "49300977586"
+        ],
+        "scope": "Four synthetic scenarios: audit admin/personal and report summary/HTML/email text, equal except explicit environment labels; not comprehensive role coverage.",
+        "result": "PASS",
+        "acceptance": "OPEN"
       }
     },
     {
@@ -107,6 +140,17 @@
         "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
         "result": "PASS",
         "scope": "Common synthetic session tests; not full coverage, actual live deployment or acceptance."
+      },
+      "auditExportEvidence": {
+        "devCommit": "4c0a8338dddb6221f6abf38185855a2c52f36355",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "runs": [
+          "49300772754",
+          "49300977586"
+        ],
+        "scope": "Two synthetic document scenarios: equal HTML and chart specifications except environment marking; no actual PDF rendering.",
+        "result": "PASS",
+        "acceptance": "OPEN"
       }
     },
     {
@@ -175,7 +219,18 @@
         "tests/promotion-candidate-server.test.cjs"
       ],
       "status": "OPEN",
-      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion",
+      "auditExportEvidence": {
+        "devCommit": "4c0a8338dddb6221f6abf38185855a2c52f36355",
+        "referenceCommit": "9589f37b6990cd649cdd20a173b5f44bf6875485",
+        "runs": [
+          "49300772754",
+          "49300977586"
+        ],
+        "scope": "Four synthetic scenarios: audit admin/personal and report summary/HTML/email text, equal except explicit environment labels; not comprehensive role coverage.",
+        "result": "PASS",
+        "acceptance": "OPEN"
+      }
     },
     {
       "role": "central",
