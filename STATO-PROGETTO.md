@@ -508,3 +508,6 @@ Il proprietario ha autorizzato esplicitamente installazione e configurazione del
 
 ## Impostazioni trigger TEST prima del bootstrap — 14 dicembre 2026
 Screenshot proprietario: unico trigger nel progetto ponte archivio TEST, funzione inviaNotificheProgrammateTest, deployment Head, origine temporale, timer in minuti, ogni minuto, notifica errori ogni giorno. Impostazioni da ripristinare identiche dopo bootstrap verificato. Nessuna eliminazione o quiescenza ancora confermata. Prossimo: sospendere soltanto questo trigger TEST e verificare esecuzioni concluse; non avviare mutazioni prima della conferma. PROD invariato.
+
+## Quiescenza TEST attestata e autorizzazione privata — 14 dicembre 2026
+Il proprietario conferma eliminazione dell'unico trigger del ponte TEST e conclusione di tutte le esecuzioni. Attestazione manuale, non verifica API. Creato registro privato separato per il bootstrap nell'account personale del proprietario, accesso solo owner verificato, contenuto autorizzazione e quiescenza riletto e confermato; nessun identificativo privato riportato in Git. Nessuna chiave ancora configurata. Richiesta monouso bootstrap da emettere esclusivamente per ponte TEST, pin esatti e backup 55/58. Non usare portali TEST durante il bootstrap; ripristinare trigger solo dopo esito verificato. Nessuna modifica PROD.
