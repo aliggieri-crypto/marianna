@@ -16,3 +16,12 @@ Stato: preparazione DEV, nessun rilascio autorizzato da questo documento. Nessun
 ## Intervento del proprietario da raggruppare
 
 Un'unica finestra coordinata per confermare la quiescenza iniziale e le configurazioni strettamente necessarie (chiave TEST, registro privato e accessi eventualmente mancanti). Prima della richiesta verificare gli strumenti già disponibili e indicare esattamente quali configurazioni mancano. Nessuna richiesta di incollare segreti in chat. La finestra non è ancora avviabile: gli elementi operativi indicati ai punti 4–6 devono essere predisposti e verificati. Non considerare la simulazione una conferma del servizio reale.
+
+## Verifica dei prerequisiti — 14 dicembre 2026
+
+- Disponibili secondo gli ultimi collaudi: accesso API Apps Script TEST e OAuth (inventario 49114498356, osservazione 49122627459); backup nativo ponte 58 e candidato bootstrap verificati in sola lettura (49253788115); accesso browser staff con link TEST già configurati (49107737445 e 49108221395). Le prove staff valgono per la baseline immutata, non attestano tutti i ruoli.
+- Da riconfermare: inventario corrente dei quattro progetti, run 49282220507, esclusivamente GET sui progetti, con credenziali esistenti. Non ripetere backup nativi o scritture di prova.
+- Riconciliazione editor: oltre ai tre delta del ponte, l'inventario precedente registra un delta staff; non trascurarlo. Nessuna sostituzione o pubblicazione di questi delta senza verifica e decisione esplicita. Il bootstrap resta distinto dal motore ordinario.
+- Da predisporre con consenso specifico: chiave di manutenzione TEST, registro privato tecnico e fonte privata di autorizzazione, accessi minimi ai soli documenti. Il connettore non permette la verifica diretta dell'elenco segreti dell'ambiente; disponibilità effettiva non attestata, non leggere o stampare segreti.
+- Accesso Google web admin/titolare: OAuth API non equivale a sessione browser. Manca una prova autenticata remota legittima; non introdurre bypass o esportare sessioni. Raggruppare il collaudo umano indispensabile dopo la pubblicazione TEST.
+- Restano da verificare schema/configurazione/backup dati pertinenti, quiescenza iniziale, installazione guardia, riconciliazione editor e candidato effettivo, evidenze indipendenti e collaudo. Nessun avvio automatico di un rilascio, nessuna autorizzazione PROD. Non creare altri componenti generici senza necessità dimostrata; priorità alle verifiche reali e ai blocchi concreti.
