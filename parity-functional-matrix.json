@@ -188,7 +188,14 @@
       ],
       "candidate": [],
       "status": "OPEN",
-      "remaining": "Verify exact reviewed candidate, functional coverage and applicable live evidence; no parity conclusion"
+      "remaining": "Verify real delivery/trigger evidence and separately reviewed PROD candidate and authorization; keep OPEN.",
+      "testEnvironmentEvidence": {
+        "version": 59,
+        "liveControllerRun": "49291708874",
+        "syntheticDeliveryRun": "49299021980",
+        "syntheticDeliveryTests": 6,
+        "scope": "Live signed pause/resume and synthetic actual handler with mail and ledger fixtures; no confirmation of delivered mail or PROD parity."
+      }
     },
     {
       "role": "automation",
