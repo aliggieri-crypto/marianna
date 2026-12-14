@@ -97,12 +97,12 @@ def integrate(*,core,controller,request,expires,candidate,adapter_factory,
         phase={"editor":"editor_attempt","version":"version_attempt","pointer":"pointer_attempt"}.get(action)
         return bool(phase and role in fixed_approved and (role,action) not in attempted
                     and last and last["phase"]=="release_checkpoint" and last["journal"]==rows
-                    and rows[role]["phase"]==phase and read_store()==last and gate())
+                    and rows[role]["phase"]==phase and read_store()==last and authorized())
 
     # The separately reviewed transport must call claim immediately before
     # sending a mutation, after its own destination and exact-payload checks.
     def claim(role,action):
-        require(transport_gate(role,action),"mutation_not_authorized")
+        require(transport_gate(role,action) and gate(),"mutation_not_authorized")
         attempted.add((role,action))
         return True
 
