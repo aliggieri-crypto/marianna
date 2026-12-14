@@ -1,0 +1,18 @@
+name: Marianna TEST - verifica flusso invio notifiche isolato
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-notification-delivery-flow.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic-delivery:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: d189be1e5cf1fd6e71c4ede451723769da19b983
+          persist-credentials: false
+      - run: node --check tests/notification-delivery-flow.test.cjs && node --test tests/notification-delivery-flow.test.cjs
