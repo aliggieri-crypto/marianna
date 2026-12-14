@@ -29,4 +29,6 @@ jobs:
           node --test tests/notification-maintenance.test.cjs tests/notification-maintenance-remote.test.cjs
           python3 -m py_compile tools/notification-maintenance.py tools/notification-maintenance-test.py
           python3 tools/notification-maintenance-test.py
+          python3 -m py_compile tools/notification-maintenance-transport.py tools/notification-maintenance-transport-test.py
+          python3 tools/notification-maintenance-transport-test.py
       - run: node --test tests/*.test.cjs
