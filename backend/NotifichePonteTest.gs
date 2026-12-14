@@ -66,9 +66,12 @@ function notifMariannaActionTest_(p,who){
 }
 function notifMailAllowedTest_(e,prefs,who){return e.actor!==who&&prefs.mode!=='off'&&prefs.actors.includes(e.actorRole)&&prefs.categories.includes(e.category);}
 function inviaNotificheProgrammateTest(){
- // Trigger installabile del proprietario; non accessibile dal portale web.
+ // Contratto del trigger TEST invariato. La promozione PROD conserverà il proprio handler privato.
  const props=PropertiesService.getScriptProperties(),owner=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
- if(String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==owner)throw Error('Esecuzione non autorizzata.');
+ if(!owner||String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==owner)throw Error('Esecuzione non autorizzata.');
+ return notifMaintenanceRunTest_(props,inviaNotificheCorpoTest_);
+}
+function inviaNotificheCorpoTest_(){
  const book=archivioPonte_(),recipients=notifAdminRecipientsTest_(),lock=LockService.getScriptLock();
  if(!lock.tryLock(1000))return;
  let batches=[];

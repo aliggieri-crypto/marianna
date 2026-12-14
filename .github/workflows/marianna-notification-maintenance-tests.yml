@@ -1,0 +1,24 @@
+name: Marianna DEV - notification maintenance guard
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'backend/ManutenzioneNotificheTest.gs'
+      - 'backend/NotifichePonteTest.gs'
+      - 'tests/notification-maintenance.test.cjs'
+      - '.github/workflows/marianna-notification-maintenance-tests.yml'
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: |
+          node --check < backend/ManutenzioneNotificheTest.gs
+          node --check < backend/NotifichePonteTest.gs
+          node --test tests/notification-maintenance.test.cjs
+      - run: node --test tests/*.test.cjs
