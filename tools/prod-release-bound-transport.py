@@ -88,9 +88,14 @@ class BoundTransport:
         targets={r:{"deployment":s.deployment_fingerprint,"version":self.rows[r]["release"] or s.version} for r,s in self.initial.items()}
         return p.PublishTransport(self.ids,self.tokens,targets,operation="PUBLISH",write_gate=self.permit,request=self.send)(kind,method,url,body)
 
-def factory(*,ids,tokens,initial,updated,approved,rows,authorize,http,sleep):
+def factory(*,ids,tokens,initial,updated,approved,rows,authorize,http,sleep,fresh=lambda:True):
     def make(checkpoint,transport_gate,claim):
-        transport=BoundTransport(ids,tokens,initial,updated,approved,rows,transport_gate,claim,http=http)
+        def final_claim(role,action):
+            # One fresh private document read after all payload/target checks,
+            # then a fresh signed gate inside claim; never cache remote state.
+            require(fresh() is True,"clearance_not_current")
+            return claim(role,action)
+        transport=BoundTransport(ids,tokens,initial,updated,approved,rows,transport_gate,final_claim,http=http)
         def publication(gates,staged):
             return (authorize() is True and set(staged)==ROLES and
                     all(staged[r]["phase"] in ("staged","published_verified","backup_verified") and
@@ -149,7 +154,7 @@ class ReleaseRecord:
         except Exception:
             self.failed=True
             raise
-    def authorize(self,binding=None):
+    def authorize(self,binding=None,*,fresh=False):
         require(not self.failed,"journal_requires_reconciliation")
         if binding is not None:
             require(binding==self.approval["binding"],"clearance_scope_mismatch")
@@ -160,10 +165,12 @@ class ReleaseRecord:
         require(self.binding is not None,"missing_binding")
         issued=self.approval["issued"];expires=self.binding["expires"]
         require(issued<=self.clock()<expires and 0<expires-issued<=30*60*1000,"clearance_expired")
-        self.current()
+        # Local structural/expiry checks are cheap. Freshness is enforced
+        # on every CAS append and immediately before each external mutation.
+        if fresh:self.current()
         return True
     def read(self):
-        self.current()
+        require(not self.failed,"journal_requires_reconciliation")
         return copy.deepcopy(self.latest)
     def append(self,entry):
         try:
@@ -200,6 +207,8 @@ def run(*,ids,tokens,initial,updated,approved,order,rows,gates,request,expires,c
     require(rows==record.prior,"prior_rows_mismatch")
     return i.integrate(core=c,controller=controller,request=request,expires=expires,candidate=candidate,
         adapter_factory=factory(ids=ids,tokens=tokens,initial=initial,updated=updated,approved=approved,rows=rows,
-                                authorize=record.authorize,http=http,sleep=sleep),
+                                authorize=record.authorize,http=http,sleep=sleep,
+                                fresh=lambda:record.authorize(fresh=True)),
         initial=initial,updated=updated,approved=approved,order=order,rows=rows,gates=gates,metadata_digest=metadata_digest,
-        verify_authorization=record.authorize,store=record.append,read_store=record.read,verify_live=verify_live,clock=clock,sleep=sleep)
+        verify_authorization=record.authorize,store=record.append,read_store=record.read,verify_live=verify_live,
+        verify_fresh=lambda:record.authorize(fresh=True),clock=clock,sleep=sleep)
