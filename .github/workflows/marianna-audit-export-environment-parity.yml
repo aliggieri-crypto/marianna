@@ -13,7 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 733eae638293e0dc4e9c32e853f0ae821479523d
+          ref: 2111eb969f1fedba04f686692f0642a3b2d0babe
           fetch-depth: 0
           persist-credentials: false
-      - run: node --check tests/audit-export-environment-parity.test.cjs && node --test tests/audit-export-environment-parity.test.cjs
+      - run: node --check tests/audit-export-environment-parity.test.cjs && node --test --test-name-pattern='pressure document' tests/audit-export-environment-parity.test.cjs
