@@ -19,7 +19,7 @@ class Fixture:
         self.active=55;self.calls=[];self.fail=None
     def version(self,v):return copy.deepcopy(self.versions[v])
     def editor(self):return copy.deepcopy(self.current)
-    def target(self):return {"deploymentId":"synthetic","deploymentConfig":{"versionNumber":self.active}}
+    def target(self):return {"deploymentId":"synthetic","deploymentConfig":{"versionNumber":self.active},"entryPoints":[{"entryPointType":"WEB_APP"}],"updateTime":str(self.active)}
     def put_editor(self,source):
         self.calls.append("editor");self.current=copy.deepcopy(source)
         if self.fail=="editor":raise TimeoutError()
