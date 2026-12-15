@@ -5,7 +5,7 @@
 const D=TurniDomain,$=id=>document.getElementById(id);
 const roster=['staff-a','staff-b'],people={'staff-a':'Collaboratrice A','staff-b':'Collaboratrice B'};
 const actors={admin:{id:'demo-admin',role:'admin'},owner:{id:'demo-owner',role:'owner'},a:{id:'staff-a',role:'staff'},b:{id:'staff-b',role:'staff'}};
-const NOW=Date.parse('2026-12-15T10:00:00+01:00'),today='2026-12-15',fmt=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}),dateFmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'});
+let NOW=Date.parse('2026-12-15T10:00:00+01:00');const today='2026-12-15',fmt=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}),dateFmt=new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'});
 const iso=ms=>{const p=Object.fromEntries(dateFmt.formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day;};
 const date=d=>new Date(d+'T12:00:00Z'),shiftDay=(d,n)=>new Date(date(d).getTime()+n*86400000).toISOString().slice(0,10);
 const display=d=>date(d).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
@@ -37,6 +37,11 @@ apply(actors.b,{type:'answerAvailability',entityId:'r1',expectedRevision:0,statu
 const actor=()=>actors[$('role').value],manager=()=>actor().role!=='staff',view=()=>D.view(state,actor(),roster);
 const describe=s=>{const a=manager()?D.attendanceView(s):s.attendance;return s.status!=='confirmed'?labels[s.status]:labels[a.status]||labels.confirmed;};
 const title=s=>people[s.personId]||'Collaboratrice';
+const italian=d=>d.split('-').reverse().join('/');
+function parseDay(v){const m=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v.trim());if(!m)throw Object.assign(Error('Data'),{code:'INVALID_DATE'});return m[3]+'-'+m[2]+'-'+m[1];}
+const spanText=s=>italian(iso(s.start))+' '+fmt.format(s.start)+' – '+italian(iso(s.end))+' '+fmt.format(s.end);
+const freshId=prefix=>prefix+'-'+(seq+1);
+const attendance=s=>manager()?D.attendanceView(s):s.attendance;
 const time=s=>fmt.format(s.start)+' – '+fmt.format(s.end);
 function renderSummary(v){
  const list=v.shifts.filter(s=>s.status==='confirmed'),current=list.filter(s=>s.start<=NOW&&NOW<s.end),up=list.filter(s=>s.start>NOW).sort((a,b)=>a.start-b.start);
@@ -56,7 +61,72 @@ function renderDetail(v){
  const s=v.shifts.find(s=>s.id===selected),box=$('detail');box.replaceChildren();box.hidden=!s;
  if(!s)return;
  append(box,el('strong',title(s)),el('p',display(iso(s.start))+' · '+time(s)),el('p',describe(s),'muted'));
- const close=el('button','Chiudi dettagli');close.addEventListener('click',()=>{selected=null;box.hidden=true;});box.append(close);
+ const att=attendance(s);
+ if(s.impediment){box.append(el('p','Impedimento segnalato: '+s.impediment.reason));if(s.impediment.alternative)box.append(el('p','Alternativa: '+spanText(s.impediment.alternative),'muted'));}
+ if(att.clockInAt!==null)box.append(el('p','Entrata effettiva: '+italian(iso(att.clockInAt))+' '+fmt.format(att.clockInAt)));
+ if(att.clockOutAt!==null)box.append(el('p','Uscita effettiva: '+italian(iso(att.clockOutAt))+' '+fmt.format(att.clockOutAt)));
+ const actions=el('div',undefined,'toolbar');box.append(actions);
+ const command=(type,extra={})=>feedback(()=>apply(actor(),{type,entityId:s.id,expectedRevision:s.revision,...extra}),'detailStatus');
+ function action(label,fn,primary=false){const b=el('button',label,primary?'primary':undefined);b.type='button';b.addEventListener('click',fn);actions.append(b);}
+ function formBlock(heading,fields,submitLabel,onSubmit){
+  box.querySelector('.form-block')?.remove();
+  const form=el('form',undefined,'form-block'),grid=el('div',undefined,'fields'),controls={};
+  form.append(el('h3',heading));form.append(grid);
+  for(const field of fields){
+   const l=el('label',field.label),input=el(field.options?'select':'input');input.name=field.name;
+   if(field.options){for(const [value,name] of field.options){const o=el('option',name);o.value=value;input.append(o);}}
+   else{input.type='text';if(field.max)input.maxLength=field.max;}
+   input.value=field.value||'';input.required=field.required!==false;
+   l.append(input);grid.append(l);controls[field.name]=input;
+  }
+  const bar=el('div',undefined,'toolbar'),save=el('button',submitLabel,'primary'),back=el('button','Indietro');save.type='submit';back.type='button';back.addEventListener('click',()=>form.remove());append(bar,save,back);form.append(bar);
+  form.addEventListener('submit',e=>{e.preventDefault();onSubmit(Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value])));});box.append(form);
+ }
+ const reason={name:'reason',label:'Motivazione',max:500};
+ const intervalFields=[
+  {name:'day',label:'Data inizio (gg/mm/aaaa)',value:italian(iso(s.start))},
+  {name:'start',label:'Dalle (hh:mm)',value:fmt.format(s.start)},
+  {name:'endDay',label:'Data fine (gg/mm/aaaa)',value:italian(iso(s.end))},
+  {name:'end',label:'Alle (hh:mm)',value:fmt.format(s.end)}
+ ];
+ const spanFrom=f=>({start:stamp(parseDay(f.day),f.start),end:stamp(parseDay(f.endDay),f.end)});
+ const canRespond=s.status==='proposed'&&(manager()?s.proposerRole==='staff':s.proposerRole==='manager');
+ if(canRespond){action('Conferma turno',()=>command('respondShift',{accept:true}),true);action('Rifiuta turno',()=>command('respondShift',{accept:false}));}
+ if(manager()){
+  const changeable=att.status==='notClocked'&&!s.noService&&!s.performance;
+  if(s.status==='proposed'||s.status==='confirmed'&&changeable){
+   action(s.status==='proposed'?'Ritira proposta':'Annulla turno',()=>formBlock('Motivazione annullamento',[reason],'Conferma annullamento',f=>command('cancelShift',{reason:f.reason})));
+  }
+  if(s.status==='confirmed'&&changeable&&NOW<s.start){
+   action('Modifica o sostituisci',()=>formBlock('Modifica del turno',[
+    {name:'person',label:'Collaboratrice',options:Object.entries(people),value:s.personId},...intervalFields,
+    {name:'mode',label:'Conferma',options:[['proposed','Richiede nuova conferma'],['agreed','Già concordata']],value:'proposed'},reason
+   ],'Salva modifica',f=>feedback(()=>{
+    const replacementId=freshId('change');
+    apply(actor(),{type:f.mode==='agreed'?'replaceAgreedShift':'proposeShiftChange',entityId:s.id,expectedRevision:s.revision,replacementId,personId:f.person,...spanFrom(f),reason:f.reason});
+    selected=replacementId;
+   },'detailStatus')));
+  }
+  if(s.status==='confirmed'&&NOW>=s.end&&att.status!=='registered'){
+   action(att.status==='notPerformed'?'Riapri verifica':'Indica turno non svolto',()=>formBlock('Motivazione della verifica',[reason],'Salva esito',f=>command(att.status==='notPerformed'?'reopenReview':'resolveNoService',{reason:f.reason})));
+  }
+  const indicators=D.planningIndicators(state,actor(),s.id,null,roster);
+  if(indicators.concurrent.length)box.append(el('p','Compresenza programmata: '+indicators.concurrent.map(x=>people[x.personId]+' '+time(x)).join(' · ')));
+  if(s.status==='confirmed'&&att.status!=='registered'&&att.status!=='notPerformed')box.append(el('p','L’inserimento manuale e il collegamento della prestazione avverranno nel modulo prestazioni esistente. Non attivi in questa anteprima.','muted'));
+ }else if(s.status==='confirmed'&&!['registered','notPerformed'].includes(att.status)){
+  if(att.status==='notClocked'){action('Timbra entrata',()=>command('clockIn'),true);action('Timbra uscita senza entrata',()=>command('clockOut'));}
+  if(att.status==='clockedIn')action('Timbra uscita',()=>command('clockOut'),true);
+  if(att.status==='draftRequired'||att.status==='reviewRequired'){
+   if(att.clockOutAt!==null){
+    const draft=D.performanceDraft(state,actor(),s.id,roster),panel=el('div',undefined,'draft');
+    append(panel,el('h3','Bozza della prestazione'),el('p','Dalle: '+(draft.proposedStart===null?'Da indicare':italian(iso(draft.proposedStart))+' '+fmt.format(draft.proposedStart))),el('p','Alle: '+italian(iso(draft.proposedEnd))+' '+fmt.format(draft.proposedEnd)));
+    if(draft.requiresTimeCorrection)panel.append(el('p','Completa o correggi gli orari nel modulo prestazioni.'));
+    panel.append(el('p','Il modulo prestazioni esistente non è ancora collegato: questa bozza non crea compensi né registrazioni.','muted'));box.append(panel);
+   }
+  }
+  if(NOW<s.end)action('Segnala impedimento',()=>formBlock('Comunica impedimento',[reason],'Invia segnalazione di prova',f=>command('reportImpediment',{reason:f.reason,alternative:null})));
+ }
+ action('Chiudi dettagli',()=>{selected=null;box.hidden=true;$('detailStatus').textContent='';});
 }
 function renderCalendar(v){
  const start=mode==='month'?weekStart(monthStart(anchor)):weekStart(anchor);
@@ -113,14 +183,15 @@ function renderAvailability(v){
 function render(){
  const v=view();
  $('heading').textContent=manager()?'Gestione turni':'I miei turni';$('roleLabel').textContent=manager()?actor().role==='admin'?'Area amministratori':'Portale Marianna':people[actor().id];
- $('todayText').textContent='Martedì 15 dicembre 2026 · orologio di prova';
+ $('todayText').textContent=italian(iso(NOW))+' · '+fmt.format(NOW)+' · orologio di prova';
+ $('createTitle').textContent=manager()?'Nuovo turno':'Proponi un turno';$('createPersonWrap').hidden=!manager();$('createModeWrap').hidden=!manager();$('repeatWrap').hidden=!manager();$('skipWrap').hidden=!manager();$('createSubmit').textContent=manager()?'Salva turno':'Invia proposta di prova';$('coverageCard').hidden=!manager();$('reviewCard').hidden=!manager();renderReviews();
  $('filterWrap').hidden=!manager();renderSummary(v);renderCalendar(v);renderAvailability(v);
 }
-function feedback(fn){
- try{fn();$('status').textContent='Salvato nell’anteprima. Nessun dato reale modificato.';render();}
- catch(e){$('status').textContent='Non salvato: '+({AVAILABILITY_OVERLAP:'le fasce si sovrappongono.',OUTSIDE_PERIOD:'fascia fuori dal periodo richiesto.',INVALID_INTERVAL:'controlla gli orari.',INVALID_RESPONSE:'inserisci almeno una fascia.',INVALID_PERIOD:'controlla le date.',INVALID_LOCAL_TIME:'orario inesistente o ambiguo al cambio dell’ora; scegli un’altra fascia.'}[e.code]||'controlla i dati inseriti.');}
+function feedback(fn,target='status'){
+ try{fn();$(target).textContent='Salvato nell’anteprima. Nessun dato reale modificato.';render();}
+ catch(e){$(target).textContent='Non salvato: '+({AVAILABILITY_OVERLAP:'le fasce si sovrappongono.',OUTSIDE_PERIOD:'fascia fuori dal periodo richiesto.',INVALID_INTERVAL:'controlla gli orari.',INVALID_RESPONSE:'inserisci almeno una fascia.',INVALID_PERIOD:'controlla le date.',INVALID_DATE:'inserisci una data valida (gg/mm/aaaa).',SHIFT_OVERLAP:'esiste già un turno sovrapposto per questa collaboratrice.',CHANGE_PENDING:'ritira prima la proposta di modifica pendente.',STALE_CHANGE:'il turno originale è cambiato; occorre una nuova proposta.',INVALID_CLOCK_ORDER:'avanza l’orologio di prova prima di timbrare l’uscita.',INVALID_SERIES_EXCEPTION:'controlla le settimane da saltare.',AMBIGUOUS_SERIES_TIME:'la ricorrenza incontra un orario ambiguo: escludi la settimana interessata.',NONEXISTENT_SERIES_TIME:'la ricorrenza incontra un orario inesistente: escludi la settimana interessata.',INVALID_LOCAL_TIME:'orario inesistente o ambiguo al cambio dell’ora; scegli un’altra fascia.'}[e.code]||'controlla i dati inseriti.');}
 }
-$('role').addEventListener('change',()=>{selected=null;$('filter').value='';$('status').textContent='';render();});
+$('role').addEventListener('change',()=>{selected=null;$('filter').value='';for(const id of ['status','createStatus','detailStatus','coverageResult'])$(id).textContent='';render();});
 $('filter').addEventListener('change',()=>{selected=null;renderCalendar(view());});
 document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.mode;selected=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderCalendar(view());}));
 for(const [id,n] of [['prev',-1],['next',1]])$(id).addEventListener('click',()=>{anchor=mode==='month'?addMonth(anchor,n):shiftDay(anchor,n*7);selected=null;renderCalendar(view());});
@@ -133,5 +204,33 @@ function answer(status){
  feedback(()=>{const slots=status==='unavailable'?[]:[...$('slots').children].map(row=>{const get=k=>row.querySelector('[data-field='+k+']').value;return {start:stamp(get('day'),get('start')),end:stamp(get('endDay'),get('end'))};});apply(actor(),{type:'answerAvailability',entityId:r.id,expectedRevision:r.response.revision,status,slots});});
 }
 $('answerForm').addEventListener('submit',e=>{e.preventDefault();answer('available');});$('unavailable').addEventListener('click',()=>answer('unavailable'));
+function renderReviews(){
+ const box=$('reviews');box.replaceChildren();if(!manager())return;
+ const plan=D.notificationPlan(state,NOW,{reminderMinutes:60,graceMinutes:30,activeFrom:Date.parse('2026-12-01T00:00:00Z')},['demo-admin'],roster);
+ if(!plan.reviews.length)box.append(el('p','Nessun turno da verificare.','muted'));
+ const reasons={missingPerformance:'Prestazione mancante',missingClockOut:'Uscita non timbrata',draftNotSaved:'Bozza non salvata',performanceAnnulled:'Prestazione annullata'};
+ for(const review of plan.reviews){
+  const shift=view().shifts.find(s=>s.id===review.shiftId);if(!shift)continue;
+  const row=el('div',undefined,'review-row');append(row,el('strong',title(shift)),el('p',spanText(shift)+' · '+reasons[review.reason]));
+  const b=el('button','Esamina turno');b.addEventListener('click',()=>{selected=shift.id;anchor=iso(shift.start);$('filter').value='';renderCalendar(view());$('detail').scrollIntoView({block:'nearest'});});row.append(b);box.append(row);
+ }
+}
+for(const [id,value] of Object.entries({createDay:'19/12/2026',createEndDay:'19/12/2026',createStart:'09:00',createEnd:'12:00',needDay:'15/12/2026',needEndDay:'15/12/2026',needStart:'09:00',needEnd:'17:00'}))$(id).value=value;
+$('advanceClock').addEventListener('click',()=>{NOW+=15*60000;render();});
+$('createForm').addEventListener('submit',e=>{e.preventDefault();feedback(()=>{
+ const start=stamp(parseDay($('createDay').value),$('createStart').value),end=stamp(parseDay($('createEndDay').value),$('createEnd').value),personId=manager()?$('createPerson').value:actor().id,mode=manager()?$('createMode').value:'proposed';
+ const count=manager()?Number($('repeatCount').value):1;
+ const skip=manager()&&$('skipWeeks').value.trim()?$('skipWeeks').value.split(',').map(x=>Number(x.trim())-1):[];
+ const entityId=freshId('turno');
+ const result=count===1&&!skip.length?apply(actor(),{type:'createShift',entityId,personId,start,end,mode}):apply(actor(),{type:'createWeeklySeries',entityId,personId,start,end,mode,count,skip,choices:[]});
+ selected=result.shiftIds?result.shiftIds[0]:entityId;anchor=iso(view().shifts.find(s=>s.id===selected).start);$('filter').value='';
+},'createStatus');});
+$('coverageForm').addEventListener('submit',e=>{e.preventDefault();
+ const box=$('coverageResult');box.replaceChildren();
+ try{const result=D.coverage(state,actor(),[{start:stamp(parseDay($('needDay').value),$('needStart').value),end:stamp(parseDay($('needEndDay').value),$('needEnd').value),minimum:Number($('needMin').value)}],roster)[0];
+ if(!result.gaps.length)box.append(el('p','Fascia coperta dai turni confermati.'));
+ for(const gap of result.gaps)box.append(el('p',spanText(gap)+' · Mancano '+gap.missing+' collaboratrici.'));
+ }catch(e){box.append(el('p','Controlla la fascia richiesta.'));}
+});
 render();
 })();
