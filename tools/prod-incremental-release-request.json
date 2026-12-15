@@ -1,0 +1,26 @@
+{
+  "operation": "PROD_INCREMENTAL_PUBLISH",
+  "request": "92b3432d3a163bbceb2f916ec64e652a",
+  "candidate": "ab90509bf25a0710beb36144d97410a10fa4b7ed",
+  "executor": "5d6ca7ed2ccb41a3d90650af63d3e1318edd4e02",
+  "issued": 1797353000000,
+  "expires": 1797354800000,
+  "patches": {
+    "admin": [
+      {
+        "name": "Admin",
+        "type": "HTML",
+        "path": "promotion-candidate/admin/Admin.html",
+        "sha256": "f79978616a029579f446cad8bbd032ff2892998b7a25dbe3fce4d61a4b6c5ce8"
+      }
+    ],
+    "personal": [
+      {
+        "name": "PonteMarianna",
+        "type": "HTML",
+        "path": "promotion-candidate/personal/PonteMarianna.html",
+        "sha256": "51a983e9c37657c86aeda7436b1038db416ccde4c22000d0dd930b5de42070a4"
+      }
+    ]
+  }
+}
