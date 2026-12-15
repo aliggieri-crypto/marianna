@@ -76,6 +76,7 @@ const TurniPerformanceHandoff=(()=>{
     // explicit confirmation from the form, without changing raw timestamps.
     check(base.legacyFields,'PERFORMANCE_DRAFT_REVIEW_REQUIRED');
     check(payload.person===draft.personId&&payload.date===base.legacyFields.date,'INVALID_COMMAND');
+    if(draft.approvedCorrection)check(payload.start===base.legacyFields.start&&payload.end===base.legacyFields.end,'ATTENDANCE_REVIEW_REQUIRED');
     check(hash(normalized(validateLegacy({...payload},actor)))===digestValue,'INVALID_COMMAND');
     check(assertUnused(payload.id,actor)===true,'PERFORMANCE_ID_ALREADY_USED');
     const offsets=t=>['+01:00','+02:00'].filter(o=>{try{domain.instant(payload.date+'T'+t+o);return true;}catch(e){return false;}});
