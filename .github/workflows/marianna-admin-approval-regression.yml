@@ -6,6 +6,7 @@ on:
       - 'backend/Admin.html'
       - 'backend/PonteMarianna.html'
       - 'tests/approval-cross-portal.test.cjs'
+      - 'tools/approval-cross-portal-browser.py'
       - 'tests/admin-session-navigation.test.cjs'
       - '.github/workflows/marianna-admin-approval-regression.yml'
   workflow_dispatch:
@@ -15,7 +16,7 @@ jobs:
   approval:
     if: github.ref == 'refs/heads/dev-ottimizzazione'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
@@ -23,3 +24,6 @@ jobs:
           fetch-depth: 0
       - run: git cat-file -e 9589f37b6990cd649cdd20a173b5f44bf6875485^{commit}
       - run: node --test tests/approval-cross-portal.test.cjs tests/admin-session-navigation.test.cjs tests/marianna-section-reuse.test.cjs tests/assistant-section-reuse.test.cjs tests/pressure-session-reuse.test.cjs
+      - run: python3 -m py_compile tools/approval-cross-portal-browser.py
+      - run: python3 -m pip install playwright==1.51.0
+      - run: python3 tools/approval-cross-portal-browser.py
