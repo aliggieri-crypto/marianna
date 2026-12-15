@@ -58,6 +58,9 @@ function patch(input,sources){
  c[helperKey]=bridge;
  // A schema-extension correction is not an alternate writer activation path.
  c[key('ArchivioCorrezioniPrestazioniTest')]=once(c[key('ArchivioCorrezioniPrestazioniTest')],"const book=contestoArchivioPrestazioniTest_(identity,role);\n if(confirmed!==true","const book=contestoArchivioPrestazioniTest_(identity,role);\n turniServiceSchemaGuardTest_(book);\n if(confirmed!==true");
+ // A paid adjustment may extend the effective interval without changing
+ // the physical row. Do not allow this alternative to bypass the schema gate.
+ c[key('ArchivioCorrezioniPrestazioniTest')]=once(c[key('ArchivioCorrezioniPrestazioniTest')],"const cmd=JSON.parse(json);\n  if(!cmd||","const cmd=JSON.parse(json);\n  if(cmd?.edit&&(Object.hasOwn(cmd.edit,'startLocal')||Object.hasOwn(cmd.edit,'endLocal')))throw Error('TURNI_EXTENDED_SCHEMA_BLOCKED');\n  if(!cmd||");
  // No new public routes, no change to existing manifests.
  for(const role of ['central','staff'])out[role][helper]=scopedRuntime(sources)+(role==='central'?guard:'');
  return out;
