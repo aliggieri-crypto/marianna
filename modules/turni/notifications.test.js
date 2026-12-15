@@ -157,3 +157,42 @@ test('overnight and ambiguous service evidence do not lead to automatic linking 
  const dst={...row,start:D.instant('2027-10-31T01:00+02:00'),end:D.instant('2027-10-31T04:00+01:00')};
  assert.equal(Q.absence(D,dst,[{...r,date:'2027-10-31',start:'02:10',end:'02:20'}]),false);
 });
+
+const B=require('./bell');
+test('bell projects own shift events and due notices only, with stable recipient keys and no transport claims',()=>{
+ const s=shift(),names={'staff-a':'Fixture A','staff-b':'Fixture B'},time=at('08:30');
+ const staffA=B.project(D,s,a,roster,names,time,cfg,hash);
+ assert.equal(staffA.length,2);
+ assert.ok(staffA.some(e=>e.title==='Turno confermato'));
+ assert.ok(staffA.some(e=>e.title==='Promemoria del prossimo turno'));
+ assert.ok(staffA.every(e=>e.section==='turniplan'&&e.turni===true&&/^[a-f0-9]{64}$/.test(e.key)));
+ assert.deepEqual(B.project(D,s,{role:'staff',id:'staff-b'},roster,names,time,cfg,hash),[]);
+ assert.deepEqual(B.project(D,s,a,roster,names,time+1,cfg,hash).map(e=>e.key),staffA.map(e=>e.key));
+ const m=B.project(D,s,admin,roster,names,at('11:12'),cfg,hash);
+ assert.equal(m.length,1);assert.equal(m[0].title,'Turno da verificare');
+ assert.ok(m[0].detail.includes('Fixture A'));assert.equal(s.notificationLedger,undefined);
+ assert.ok(!JSON.stringify(staffA).includes('Fixture B'));
+ assert.deepEqual(B.project(D,s,a,roster,names,time,{...cfg,activeFrom:time+1},hash),[]);
+});
+test('bell shows manager responses and cancellations without leaking reasons or another collaborator',()=>{
+ const proposed=apply(D.empty(),a,{id:'staff-proposal',type:'createShift',entityId:'shift-a',personId:a.id,start:t('09:30'),end:t('10:42'),mode:'proposed'});
+ const names={'staff-a':'Fixture A','staff-b':'Fixture B'},time=at('08:00');
+ assert.equal(B.project(D,proposed,a,roster,names,time,cfg,hash).length,0);
+ assert.equal(B.project(D,proposed,admin,roster,names,time,cfg,hash)[0].title,'Nuova proposta di turno');
+ const accepted=apply(proposed,admin,{id:'accept',type:'respondShift',entityId:'shift-a',expectedRevision:1,accept:true});
+ const moved=apply(accepted,admin,{id:'replace',type:'replaceAgreedShift',entityId:'shift-a',expectedRevision:2,replacementId:'shift-b',personId:'staff-b',start:t('09:30'),end:t('10:42'),reason:'PRIVATE'});
+ const x=B.project(D,moved,a,roster,names,at('08:30'),cfg,hash),y=B.project(D,moved,{role:'staff',id:'staff-b'},roster,names,at('08:30'),cfg,hash);
+ assert.ok(x.some(e=>e.title==='Turno sostituito'));assert.ok(y.some(e=>e.title==='Turno sostituito'));
+ assert.ok(!JSON.stringify(x).includes('PRIVATE'));assert.ok(!JSON.stringify(x).includes('Fixture B'));
+ assert.ok(!JSON.stringify(y).includes('Fixture A'));assert.ok(!x.some(e=>e.title.includes('Promemoria')));
+ assert.ok(y.some(e=>e.title.includes('Promemoria')));
+});
+test('bell aggregates weekly series and distinguishes current pending registration from a missing service',()=>{
+ const s=apply(D.empty(),admin,{id:'series',type:'createWeeklySeries',entityId:'series-a',personId:a.id,start:t('09:30'),end:t('10:42'),mode:'agreed',count:3,skip:[],choices:[]});
+ const names={'staff-a':'Fixture A','staff-b':'Fixture B'},p=B.project(D,s,a,roster,names,at('08:00'),cfg,hash);
+ assert.equal(p.length,1);assert.ok(p[0].detail.includes('3 turni'));
+ const x=shift();x.shifts[0].performanceIntent={id:'fixture-reservation'};
+ const due=B.project(D,x,admin,roster,names,at('11:12'),cfg,hash);
+ assert.equal(due[0].title,'Registrazione della prestazione da verificare');
+ assert.equal(B.project(D,verified(shift()),admin,roster,names,at('13:00'),cfg,hash).length,0);
+});
