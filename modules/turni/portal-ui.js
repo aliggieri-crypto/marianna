@@ -14,6 +14,14 @@ const TurniPortalUI=(()=>{
  const human=d=>date(d).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
  const span=s=>human(day(s.start))+' '+fmt.format(s.start)+' – '+human(day(s.end))+' '+fmt.format(s.end);
  const punchText=ms=>{const utc=Date.parse(day(ms)+'T'+fmt.format(ms)+':00Z'),offset=(utc-Math.floor(ms/60000)*60000)/60000;return human(day(ms))+' '+fmt.format(ms)+(offset===60?' (UTC+01:00)':offset===120?' (UTC+02:00)':'');};
+ const associationInterval=p=>{
+  const has=Object.hasOwn(p,'startLocal')||Object.hasOwn(p,'endLocal');
+  if(!has)return {label:p.start+'–'+p.end,explicit:false};
+  const valid=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d\+(?:01|02):00$/.test(x);
+  if(!valid(p.startLocal)||!valid(p.endLocal)||p.startLocal.slice(0,10)!==p.date||p.startLocal.slice(11,16)!==p.start||p.endLocal.slice(11,16)!==p.end||!(Date.parse(p.endLocal)>Date.parse(p.startLocal)))throw Error('Intervallo non disponibile.');
+  const show=x=>x.slice(0,10).split('-').reverse().join('/')+' '+x.slice(11,16)+' (UTC'+x.slice(-6)+')';
+  return {label:show(p.startLocal)+' – '+show(p.endLocal)+' · '+(Date.parse(p.endLocal)-Date.parse(p.startLocal))/60000+' minuti',explicit:true};
+ };
  const el=(tag,value,cls)=>{const x=document.createElement(tag);if(value!==undefined)x.textContent=value;if(cls)x.className=cls;return x;};
  function mount(root,role,rpc,ready,openLegacy=null){
   if(!root||!['admin','owner','staff'].includes(role)||typeof rpc!=='function'||typeof ready!=='function')throw Error('Turni UI non configurata');
@@ -225,7 +233,8 @@ const TurniPortalUI=(()=>{
     list.append(el('p',d.options.length?'Scegli la prestazione da verificare.':'Nessuna prestazione associabile trovata per questa data.'));
     for(const p of d.options){
      const choice=el('div',undefined,'tu-box');
-     choice.append(el('p',p.start+'–'+p.end+' · '+p.activity+' · '+p.state),button('Verifica '+p.start+'–'+p.end,()=>previewAssociation(s,p.performanceId)));
+     const interval=associationInterval(p);
+     choice.append(el('p',interval.label+' · '+p.activity+' · '+p.state),button('Verifica '+interval.label,()=>previewAssociation(s,p.performanceId)));
      list.append(choice);
     }
     box.append(list);status.textContent='Ricerca completata. Nessun collegamento automatico.';
@@ -243,7 +252,8 @@ const TurniPortalUI=(()=>{
     if(r?.test!==true||r.ok!==true||r.role!==role||d?.shiftId!==s.id||d.revision!==s.revision||d.personId!==s.personId||d.performanceId!==id||!/^[a-f0-9]{64}$/.test(d.fingerprint)||!['date','start','end','activity','state'].every(k=>typeof d[k]==='string'))throw Error('preview');
     busy=false;controls();renderDetail();
     const box=el('div',undefined,'tu-box');
-    box.append(el('strong','Conferma associazione'),el('p',person(s.personId)+' · '+TurniPortalTools.it(d.date)+' · '+d.start+'–'+d.end),el('p',d.activity+' · '+d.state),el('p','ID: '+d.performanceId),el('p','Non verrà creata una nuova prestazione né modificata la contabilità.'));
+    const interval=associationInterval(d);
+    box.append(el('strong','Conferma associazione'),el('p',person(s.personId)+' · '+(interval.explicit?'':TurniPortalTools.it(d.date)+' · ')+interval.label),el('p',d.activity+' · '+d.state),el('p','ID: '+d.performanceId),el('p','Non verrà creata una nuova prestazione né modificata la contabilità.'));
     box.append(button('Conferma associazione',()=>associate(s,d)),button('Annulla anteprima',()=>box.remove()));
     detail.querySelector('.tu-association')?.append(box);status.textContent='Controlla i dati prima di confermare.';
    }catch(e){if(seq===epoch&&visible())status.textContent='Prestazione non associabile o da verificare. Nessuna scrittura.';}
