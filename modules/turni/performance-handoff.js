@@ -1,0 +1,66 @@
+'use strict';
+// Private coordinator, not a public route. No credentials, Google calls or
+// accounting calculations. All effects are supplied by reviewed server ports.
+const TurniPerformanceHandoff=(()=>{
+ const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
+ const uuid=s=>typeof s==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(s);
+ function canonical(x){
+  if(x===null||typeof x==='string'||typeof x==='boolean'||Number.isSafeInteger(x))return JSON.stringify(x);
+  check(x&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype,'INVALID_COMMAND');
+  return '{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canonical(x[k])).join(',')+'}';
+ }
+ function create({repository,domain,integration,digest,clock,authorize,validateLegacy,saveLegacy,readAuthoritative}){
+  check(repository&&[digest,clock,authorize,validateLegacy,saveLegacy,readAuthoritative].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
+  const hash=v=>{const h=digest(canonical(v));check(/^[a-f0-9]{64}$/.test(h),'INVALID_DIGEST');return h;};
+  function reconcile(actor,roster,shiftId){
+   check(authorize(actor)===true,'FORBIDDEN');
+   const row=repository.inspectPerformanceReservation(actor,shiftId,roster);
+   if(!row.intent)return {status:row.performance?.status==='registered'?'linked':'noReservation'};
+   const p=row.intent;
+   if(actor.role==='staff')check(p.actorId===actor.id&&p.actorRole===actor.role,'FORBIDDEN');
+   try{
+    repository.recordPerformance(actor,{id:'handoff-link-'+p.id,type:'linkPerformance',entityId:shiftId,expectedRevision:row.revision,performanceId:p.id},clock(),roster,query=>{
+     check(authorize(actor)===true,'FORBIDDEN');
+     // Must prove exact original registration + audit, not infer from matching time.
+     const e=readAuthoritative({...query,expectedDigest:p.payloadDigest,originalActorId:p.actorId,originalActorRole:p.actorRole});
+     check(e&&e.id===p.id&&e.personId===row.personId&&e.payloadDigest===p.payloadDigest&&e.origin==='reservedSave'&&e.status==='registered','PERFORMANCE_SAVE_REVIEW_REQUIRED');
+     return {...e,shiftId};
+    });
+    return {status:'linked'};
+   }catch(e){return {status:'reviewRequired'};}
+  }
+  function submit(actor,roster,request){
+   check(authorize(actor)===true,'FORBIDDEN');
+   check(request&&typeof request.shiftId==='string'&&uuid(request.operationId)&&request.payload&&uuid(request.payload.id),'INVALID_COMMAND');
+   const current=repository.inspectPerformanceReservation(actor,request.shiftId,roster);
+   // A previous reservation is resolved only through readback. Never send
+   // another save, even after restart or when the authoritative row is absent.
+   if(current.intent)return reconcile(actor,roster,request.shiftId);
+   if(current.performance?.status==='registered')return {status:'linked'};
+   const payload={...request.payload},digestValue=hash(payload);
+   const command={id:request.operationId,type:'reservePerformanceSave',entityId:request.shiftId,expectedRevision:request.expectedRevision,performanceId:payload.id,payloadDigest:digestValue};
+   const reserved=repository.reservePerformance(actor,command,clock(),roster,draft=>{
+    check(authorize(actor)===true,'FORBIDDEN');
+    const base=integration.draftForLegacy(domain,draft);
+    // Unsupported raw night/DST/missing punches remain manual-review cases.
+    // Same-day minute corrections are allowed, with legacy validation and
+    // explicit confirmation from the form, without changing raw timestamps.
+    check(base.legacyFields,'PERFORMANCE_DRAFT_REVIEW_REQUIRED');
+    check(payload.person===draft.personId&&payload.date===base.legacyFields.date,'INVALID_COMMAND');
+    validateLegacy(payload,actor);
+    return {kind:'validatedPerformanceSave',id:payload.id,shiftId:draft.shiftId,personId:draft.personId,payloadDigest:digestValue};
+   });
+   if(!reserved.saveAllowed)return reconcile(actor,roster,request.shiftId);
+   try{
+    check(authorize(actor)===true,'FORBIDDEN');
+    // No outer repository lock during legacy call; it owns its writer lock.
+    // Do not trust a successful response as proof of the persisted record.
+    saveLegacy(payload,actor);
+   }catch(e){/* Readback only. No automatic retry. */}
+   return reconcile(actor,roster,request.shiftId);
+  }
+  return Object.freeze({submit,reconcile});
+ }
+ return Object.freeze({create});
+})();
+if(typeof module!=='undefined'&&module.exports)module.exports=TurniPerformanceHandoff;
