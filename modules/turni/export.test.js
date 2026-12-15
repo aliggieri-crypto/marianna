@@ -75,3 +75,16 @@ test('XLSX zip contains workbook relationships and typed literal strings rather 
  assert.ok(!raw.includes('<f>'));assert.ok(raw.includes('<v>1.2</v>'));
  assert.ok(!raw.includes('name="Storico"'));
 });
+
+test('anomaly report distinguishes missing entrance and overnight punches without implying payable hours',()=>{
+ const s=fixture();
+ const night=s.shifts.find(x=>x.id==='night');
+ night.attendance={inAt:Date.parse('2026-12-13T23:00+01:00'),outAt:Date.parse('2026-12-14T01:00+01:00')};
+ const missing=s.shifts.find(x=>x.id==='b1');missing.attendance={inAt:null,outAt:Date.parse('2026-12-15T12:00+01:00')};
+ const r=report(s);
+ assert.ok(sheet(r,'Anomalie').some(x=>x[3]==='Prestazione oltre mezzanotte da verificare'));
+ assert.ok(sheet(r,'Anomalie').some(x=>x[3]==='Entrata non timbrata'));
+ assert.equal(r.rows.find(x=>x.id==='night').clockedMinutes,120);
+ assert.equal(r.rows.find(x=>x.id==='b1').clockedMinutes,null);
+ assert.ok(sheet(r,'Riepilogo ore').slice(1).every(x=>x[4]==='Non disponibile'&&x[5]==='Non disponibile'));
+});
