@@ -1,0 +1,70 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const C=require('./candidate');
+const root=path.resolve(__dirname,'../..');
+const read=p=>fs.readFileSync(path.join(root,p),'utf8');
+const sources=Object.fromEntries(C.files.map(n=>[n,read('modules/turni/'+n)]));
+const m='appsscript|JSON';
+function fixture(){
+ const web={
+  central:{'Codice|SERVER_JS':read('backend/PonteArchivioPrivatoTest.gs'),[m]:'{"runtimeVersion":"V8"}','NotifichePonteTest|SERVER_JS':'// retained'},
+  admin:{'PonteAdminClientTest|SERVER_JS':read('backend/PonteAdminClientTest.gs'),[m]:'{}'},
+  personal:{'PonteIdentitaMariannaTest|SERVER_JS':read('backend/PonteIdentitaMariannaTest.gs'),[m]:'{}'},
+  staff:{'Codice|SERVER_JS':read('backend/Prestazioni.gs'),[m]:'{}'}
+ };
+ const head=JSON.parse(JSON.stringify(web));
+ Object.assign(head.central,{'AttivaCorrezioniTest|SERVER_JS':'// private owner helper','VerificaCanaleCorrezioniTest|SERVER_JS':'// private review helper',[m]:'{"runtimeVersion":"V8","extra":"private delta"}'});
+ head.staff['VerificaCanaleCorrezioniTest|SERVER_JS']='// private staff helper';
+ return {web,head};
+}
+const prepared=()=>{const {web,head}=fixture();return C.prepare(web,head,sources);};
+test('offline candidate preserves manifests, maintenance route and all editor-only units separately',()=>{
+ const {web,head}=fixture(),before=JSON.stringify({web,head}),r=C.prepare(web,head,sources);
+ assert.equal(JSON.stringify({web,head}),before);
+ assert.equal(r.executable,false);assert.equal(r.releaseAllowed,false);
+ assert.ok(r.blockers.includes('PROTECTED_CENTRAL_UNIT'));
+ assert.deepEqual(r.changes,{central:['Codice|SERVER_JS','TurniBridgeCandidateTest|SERVER_JS'],admin:['PonteAdminClientTest|SERVER_JS'],personal:['PonteIdentitaMariannaTest|SERVER_JS'],staff:['Codice|SERVER_JS']});
+ for(const role of Object.keys(web)){assert.equal(r.web[role][m],web[role][m]);assert.equal(r.head[role][m],head[role][m]);}
+ assert.equal(r.web.central['NotifichePonteTest|SERVER_JS'],'// retained');
+ assert.equal(r.web.staff['VerificaCanaleCorrezioniTest|SERVER_JS'],undefined);
+ assert.equal(r.head.staff['VerificaCanaleCorrezioniTest|SERVER_JS'],head.staff['VerificaCanaleCorrezioniTest|SERVER_JS']);
+ assert.ok(r.web.central['Codice|SERVER_JS'].includes("if(req&&req.action==='maintenanceNotificationsV1')return rispostaPonte_(notifRemoteCommandTest_(req));"));
+ for(const role of Object.keys(r.web))for(const [k,v] of Object.entries(r.web[role]))if(k.endsWith('|SERVER_JS'))new vm.Script(v);
+});
+test('unknown editor delta and changed anchor fail closed, no baseline replacement',()=>{
+ const {web,head}=fixture();head.admin['extra|SERVER_JS']='x';
+ assert.throws(()=>C.prepare(web,head,sources),e=>e.code==='CANDIDATE_EDITOR_DELTA_CHANGED');
+ delete head.admin['extra|SERVER_JS'];
+ for(const a of [web,head])a.central['Codice|SERVER_JS']=a.central['Codice|SERVER_JS'].replace("if(req&&req.action==='maintenanceNotificationsV1')","if(false)");
+ assert.throws(()=>C.prepare(web,head,sources),e=>e.code==='CANDIDATE_ANCHOR_MISMATCH');
+});
+test('central helper is lazy, disabled by default even if Intl or Sheets is absent',()=>{
+ const r=prepared(),ctx=vm.createContext({Intl:undefined,PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})}});
+ vm.runInContext(r.web.central['TurniBridgeCandidateTest|SERVER_JS'],ctx);
+ const result=vm.runInContext("JSON.stringify(turniDispatchCentraleTest_({action:'adminTurniViewTest'}))",ctx);
+ assert.deepEqual(JSON.parse(result),{ok:false,test:true,error:'Modulo turni non disponibile.'});
+});
+test('enabled flag alone does not permit archive access or invoke authentication',()=>{
+ const r=prepared(),ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:k=>k==='TURNI_ENABLED_TEST'?'true':null})}});
+ vm.runInContext(r.web.central['TurniBridgeCandidateTest|SERVER_JS'],ctx);
+ assert.equal(JSON.parse(vm.runInContext("JSON.stringify(turniDispatchCentraleTest_({action:'staffTurniViewTest'}))",ctx)).ok,false);
+});
+test('new portal wrappers expose only role-specific actions and delegate auth to existing transport',()=>{
+ const r=prepared();
+ for(const [role,k,name,call,args] of [
+  ['admin','PonteAdminClientTest|SERVER_JS','turniAdminCandidateTest','chiamaPonteAdminTest_'," 'view',{}"],
+  ['personal','PonteIdentitaMariannaTest|SERVER_JS','turniMariannaCandidateTest','chiamaPressioneMariannaPonteTest_'," 'view',{}"],
+  ['staff','Codice|SERVER_JS','turniStaffCandidateTest','chiamaSegnalazioneCentraleTest_',"'fixture-token','view',{}"]
+ ]){
+  const src=r.web[role][k],start=src.lastIndexOf('function '+name+'(');
+  const calls=[],ctx=vm.createContext({[call]:(...a)=>{calls.push(a);return {ok:true};}});
+  vm.runInContext(src.slice(start),ctx);
+  vm.runInContext(name+'('+args+')',ctx);
+  assert.equal(calls.length,1);
+  assert.equal(calls[0][role==='staff'?1:0],role==='admin'?'adminTurniViewTest':role==='staff'?'staffTurniViewTest':'turniViewTest');
+  assert.throws(()=>vm.runInContext(name+'('+(role==='staff'?"'fixture-token',":"")+"'maintenanceNotificationsV1',{})",ctx));
+  assert.equal(calls.length,1);
+ }
+});
