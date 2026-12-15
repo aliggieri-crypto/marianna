@@ -49,7 +49,7 @@ function renderSummary(v){
 function event(s,d){
  const b=el('button',undefined,'event '+(s.personId==='staff-b'?'b ':'')+(s.status==='proposed'?'proposed':['cancelled','declined'].includes(s.status)?'inactive':''));
  b.type='button';b.dataset.shift=s.id;b.setAttribute('aria-label',title(s)+' '+display(d)+' '+time(s)+' '+describe(s));
- append(b,el('span',title(s),'person-label'),el('small',time(s)),el('small',describe(s)));
+ append(b,el('span',title(s),'person-label'),el('small',time(s)),el('small',describe(s)),el('span',s.personId==='staff-a'?'A':'B','compact-event'));
  b.addEventListener('click',()=>{selected=s.id;renderDetail(view());});return b;
 }
 function renderDetail(v){
@@ -62,7 +62,7 @@ function renderCalendar(v){
  const start=mode==='month'?weekStart(monthStart(anchor)):weekStart(anchor);
  const end=mode==='month'?shiftDay(weekStart(shiftDay(addMonth(anchor,1),-1)),7):shiftDay(start,7);
  $('period').textContent=mode==='month'?date(anchor).toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'UTC'}):display(start)+' – '+display(shiftDay(end,-1));
- const cal=$('calendar');cal.replaceChildren();cal.className=mode==='list'?'listview':'calendar '+mode;
+ const cal=$('calendar');cal.replaceChildren();cal.className=mode==='list'?'listview':'calendar '+mode;$('calendarHint').hidden=mode!=='month';
  const rows=v.shifts.filter(s=>!manager()||!$('filter').value||s.personId===$('filter').value).sort((a,b)=>a.start-b.start);
  if(mode==='list'){
   const subset=rows.filter(s=>iso(s.end-1)>=start&&iso(s.start)<end);
@@ -70,7 +70,7 @@ function renderCalendar(v){
   for(const s of subset){const item=event(s,iso(s.start));item.prepend(el('small',display(iso(s.start))));cal.append(item);}
  }else for(let d=start;d<end;d=shiftDay(d,1)){
   const day=el('div',undefined,'day'+(d===today?' today':'')+(mode==='month'&&d.slice(0,7)!==anchor.slice(0,7)?' outside':''));
-  day.dataset.day=d;day.append(el('h4',display(d)));
+  day.dataset.day=d;const head=el('h4');append(head,el('span',display(d),'full-day'),el('span',String(Number(d.slice(-2))),'compact-day'));head.setAttribute('aria-label',display(d));day.append(head);
   for(const s of rows.filter(s=>iso(s.start)<=d&&iso(s.end-1)>=d))day.append(event(s,d));
   cal.append(day);
  }
