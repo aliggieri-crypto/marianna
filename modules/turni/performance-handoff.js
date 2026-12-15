@@ -16,7 +16,7 @@ const TurniPerformanceHandoff=(()=>{
   check(uuid(out.id)&&keys.slice(1,8).every(k=>typeof out[k]==='string')&&Number.isSafeInteger(out.ticketCents)&&typeof out.withForfait==='boolean','INVALID_COMMAND');
   return out;
  }
- function create({repository,domain,integration,digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative}){
+ function create({repository,domain,integration,digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative,readManualAssociation=null}){
   check(repository&&[digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
   const hash=v=>{const h=digest(canonical(v));check(/^[a-f0-9]{64}$/.test(h),'INVALID_DIGEST');return h;};
   function reconcile(actor,roster,shiftId){
@@ -71,7 +71,21 @@ const TurniPerformanceHandoff=(()=>{
    }catch(e){/* Readback only. No automatic retry. */}
    return reconcile(actor,roster,request.shiftId);
   }
-  return Object.freeze({submit,reconcile});
+  // Private manager operation. The selected ID and turn revision must come
+  // from an explicit confirmation; there is deliberately no browser route.
+  function associateManual(actor,roster,request){
+   check(actor&&['admin','owner'].includes(actor.role)&&authorize(actor)===true,'FORBIDDEN');
+   check(typeof readManualAssociation==='function','SERVER_NOT_CONFIGURED');
+   check(request&&Object.keys(request).sort().join(',')==='expectedRevision,operationId,performanceId,shiftId'&&uuid(request.operationId)&&uuid(request.performanceId)&&typeof request.shiftId==='string'&&Number.isSafeInteger(request.expectedRevision),'INVALID_COMMAND');
+   repository.recordPerformance(actor,{id:request.operationId,type:'linkPerformance',entityId:request.shiftId,expectedRevision:request.expectedRevision,performanceId:request.performanceId},clock(),roster,q=>{
+    check(authorize(actor)===true,'FORBIDDEN');
+    const e=readManualAssociation(q);
+    check(e&&e.id===q.performanceId&&e.personId===q.personId&&e.shiftId===q.shiftId&&e.origin==='explicitManualAssociation'&&e.status==='registered','INVALID_PERFORMANCE_EVIDENCE');
+    return e;
+   });
+   return {status:'linked'};
+  }
+  return Object.freeze({submit,reconcile,associateManual});
  }
  return Object.freeze({create,normalized,canonical});
 })();
