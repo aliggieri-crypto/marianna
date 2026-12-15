@@ -270,7 +270,7 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             panel.locator("[data-turni-shift=night-assoc]").first.click()
             expect(panel.get_by_label("Data della prestazione (gg/mm/aaaa)")).to_have_value("14/12/2026")
             panel.get_by_role("button",name="Cerca prestazioni",exact=True).click()
-            panel.get_by_role("button",name=__import__("re").compile(r"Verifica 14/12/2026 22:00")).click()
+            panel.get_by_role("button",name="Verifica 14/12/2026 22:00 (UTC+01:00) – 15/12/2026 06:00 (UTC+01:00) · 480 minuti",exact=True).click()
             expect(panel.get_by_role("button",name="Conferma associazione",exact=True)).to_be_visible()
             expect(panel.locator(".tu-detail").first).to_contain_text("15/12/2026 06:00 (UTC+01:00)")
             expect(panel.locator(".tu-detail").first).to_contain_text("480 minuti")
