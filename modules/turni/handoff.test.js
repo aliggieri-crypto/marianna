@@ -1,0 +1,87 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),crypto=require('node:crypto');
+const D=require('./domain'),R=require('./repository'),I=require('./integration'),H=require('./performance-handoff'),N=require('./notice-dispatch');
+const digest=x=>crypto.createHash('sha256').update(x).digest('hex'),copy=x=>JSON.parse(JSON.stringify(x));
+const roster=['staff-a','staff-b'],admin={role:'admin',id:'manager-a'},staff={role:'staff',id:'staff-a'},other={role:'staff',id:'staff-b'};
+const at=t=>D.instant('2026-12-16T'+t+'+01:00');
+const perf='11111111-1111-4111-8111-111111111111',op='22222222-2222-4222-8222-222222222222';
+function fixture(punched=true){
+ let state=D.empty(),intent=null,lock=false,now=at('12:00'),lost=false;
+ const apply=(a,c,t)=>{state=D.apply(state,a,c,t,roster).state;};
+ apply(admin,{id:'create',type:'createShift',entityId:'shift',personId:staff.id,start:'2026-12-16T09:30+01:00',end:'2026-12-16T10:42+01:00',mode:'agreed'},at('07:00'));
+ if(punched){apply(staff,{id:'in',type:'clockIn',entityId:'shift',expectedRevision:1},at('09:30'));apply(staff,{id:'out',type:'clockOut',entityId:'shift',expectedRevision:2},at('10:42'));}
+ let image={...R.encode(state,digest),lastCommit:'seed'};
+ const port={exclusive(fn){assert.equal(lock,false);lock=true;try{return fn();}finally{lock=false;}},
+  load(){assert.ok(lock);return copy(image);},pending(){assert.ok(lock);return copy(intent);},
+  begin(p){assert.equal(intent,null);intent=copy(p);return true;},commit(p,changes){
+   assert.deepEqual(p,intent);for(const n of R.names){const m=new Map(image.tables[n].map(x=>[x.key,x]));for(const row of changes[n].upserts)m.set(row.key,copy(row));image.tables[n]=[...m.values()];}
+   Object.assign(image,{version:p.toVersion,digest:p.toDigest,lastCommit:p.operationId});if(lost){lost=false;throw Error('response lost');}return true;
+  },finish(){intent=null;return true;}};
+ const repository=R.create(D,port,digest);
+ return {repository,clock:()=>now,time:t=>now=t,lose:()=>lost=true,locked:()=>lock,state:()=>R.decode(image,digest)};
+}
+function handoff(f,mode='ok'){
+ let calls=0,evidence=null,allowed=true;
+ const create=()=>H.create({repository:f.repository,domain:D,integration:I,digest,clock:f.clock,
+  authorize:()=>allowed,validateLegacy(p){assert.ok(f.locked());assert.equal(p.activity,'Assistenza');assert.equal(p.start,'09:30');assert.equal(p.end,'10:42');},
+  saveLegacy(p){assert.equal(f.locked(),false);calls++;if(mode==='before')throw Error('unknown');
+   const i=f.state().shifts[0].performanceIntent;
+   evidence={id:p.id,personId:p.person,payloadDigest:mode==='wrong'?'0'.repeat(64):i.payloadDigest,origin:'reservedSave',status:'registered'};
+   if(mode==='after')throw Error('lost response');},
+  readAuthoritative(q){assert.ok(f.locked());assert.equal(q.performanceId,perf);return evidence;}});
+ const request={shiftId:'shift',expectedRevision:3,operationId:op,payload:{id:perf,person:staff.id,date:'2026-12-16',start:'09:30',end:'10:42',activity:'Assistenza',notes:'',ticketCents:0,withForfait:false,mezzo:''}};
+ return {create,request,calls:()=>calls,allow:v=>allowed=v,evidence:v=>evidence=v};
+}
+test('durable reservation, one save outside lock, exact authoritative link and restart replay',()=>{
+ const f=fixture(),h=handoff(f);assert.deepEqual(h.create().submit(staff,roster,h.request),{status:'linked'});
+ assert.equal(h.calls(),1);assert.equal(f.state().shifts[0].performance.id,perf);
+ assert.equal(f.state().shifts[0].performanceIntent,undefined);
+ assert.equal(f.state().journal.filter(e=>e.kind==='performanceSaveReserved').length,1);
+ assert.deepEqual(h.create().submit(staff,roster,h.request),{status:'linked'});assert.equal(h.calls(),1);
+});
+test('lost legacy response after write reconciles without second save',()=>{
+ const f=fixture(),h=handoff(f,'after');assert.equal(h.create().submit(staff,roster,h.request).status,'linked');assert.equal(h.calls(),1);
+});
+test('absent or mismatched evidence stays pending and blocks resending or closing as no service',()=>{
+ for(const mode of ['before','wrong']){
+  const f=fixture(),h=handoff(f,mode);
+  assert.equal(h.create().submit(staff,roster,h.request).status,'reviewRequired');
+  assert.equal(h.create().submit(staff,roster,{...h.request,operationId:crypto.randomUUID()}).status,'reviewRequired');assert.equal(h.calls(),1);
+  assert.equal(f.state().shifts[0].performance,undefined);
+  assert.throws(()=>f.repository.execute(admin,{id:'no-service',type:'resolveNoService',entityId:'shift',expectedRevision:4,reason:'review'},f.clock(),roster),e=>e.code==='PERFORMANCE_SAVE_REVIEW_REQUIRED');
+  assert.throws(()=>h.create().reconcile(other,roster,'shift'));
+ }
+});
+test('recovered storage reservation never grants a second external save permit',()=>{
+ const f=fixture(),h=handoff(f);f.lose();
+ assert.equal(h.create().submit(staff,roster,h.request).status,'reviewRequired');assert.equal(h.calls(),0);
+ assert.equal(h.create().submit(staff,roster,h.request).status,'reviewRequired');assert.equal(h.calls(),0);
+});
+test('private reservation cannot be injected into ordinary commands, nor unauthorized or stale submit',()=>{
+ const f=fixture(),h=handoff(f);
+ assert.throws(()=>f.repository.execute(staff,{id:op,type:'reservePerformanceSave',entityId:'shift',expectedRevision:3,performanceId:perf,payloadDigest:'0'.repeat(64)},f.clock(),roster),e=>e.code==='VERIFIED_PERFORMANCE_REQUIRED');
+ assert.throws(()=>h.create().submit(other,roster,h.request));
+ assert.throws(()=>h.create().submit(staff,roster,{...h.request,expectedRevision:1}),e=>e.code==='STALE_REVISION');
+ h.allow(false);assert.throws(()=>h.create().submit(staff,roster,h.request),e=>e.code==='FORBIDDEN');assert.equal(h.calls(),0);
+});
+function notice(f,mode='ok'){
+ let attempts=0,guard=false,enabled=true;
+ const cfg={enabled:true,activeFrom:at('07:00'),reminderMinutes:60,graceMinutes:30};
+ const app=()=>N.create({repository:f.repository,clock:f.clock,config:()=>({...cfg,enabled}),recipients:()=>({adminIds:[admin.id],roster}),
+  withGuard(fn){if(mode==='paused')return {paused:true};guard=true;try{return fn({assertActive(){assert.ok(guard);}});}finally{guard=false;}},
+  verifyFresh(){assert.ok(guard);return mode!=='stale';},deliver(){assert.ok(guard);attempts++;if(mode==='uncertain')throw Error('unknown');return true;}});
+ return {app,attempts:()=>attempts,disable:()=>enabled=false};
+}
+test('notification runner guarded delivery per channel once, restart does not resend',()=>{
+ const f=fixture(false);f.time(at('09:00'));const n=notice(f);
+ assert.equal(n.app().run().sent,2);assert.equal(n.attempts(),2);
+ assert.equal(n.app().run().attempted,0);assert.equal(n.attempts(),2);
+});
+test('paused, disabled, stale or uncertain notification never blindly retries',()=>{
+ for(const mode of ['paused','stale','uncertain']){
+  const f=fixture(false);f.time(at('09:00'));const n=notice(f,mode);n.app().run();n.app().run();
+  assert.equal(n.attempts(),mode==='uncertain'?2:0);
+  assert.equal(f.state().notificationLedger.length,mode==='paused'?0:2);
+ }
+ const f=fixture(false);f.time(at('09:00'));const n=notice(f);n.disable();n.app().run();assert.equal(n.attempts(),0);
+});
