@@ -69,7 +69,7 @@ function notice(f,mode='ok'){
  const cfg={enabled:true,activeFrom:at('07:00'),reminderMinutes:60,graceMinutes:30};
  const app=()=>N.create({repository:f.repository,clock:f.clock,config:()=>({...cfg,enabled}),recipients:()=>({adminIds:[admin.id],roster}),
   withGuard(fn){if(mode==='paused')return {paused:true};guard=true;try{return fn({assertActive(){assert.ok(guard);}});}finally{guard=false;}},
-  verifyFresh(){assert.ok(guard);return mode!=='stale';},deliver(){assert.ok(guard);attempts++;if(mode==='uncertain')throw Error('unknown');return true;}});
+  verifyFresh(){assert.ok(guard);return mode!=='stale';},deliver(){assert.ok(guard);assert.ok(f.locked());attempts++;if(mode==='uncertain')throw Error('unknown');return true;}});
  return {app,attempts:()=>attempts,disable:()=>enabled=false};
 }
 test('notification runner guarded delivery per channel once, restart does not resend',()=>{
@@ -95,4 +95,15 @@ test('legacy evidence requires original exact row and audit, unique ID, current 
  for(const [raw,effective,events] of [
   [[row,row],[row],[audit]],[[row],[{...row,verificationStatus:'Annullato'}],[audit]],[[{...row,notes:'changed'}],[row],[audit]],[[row],[row],[]],[[row],[row],[{...audit,identity:'staff-b'}]],[[{...row,id:'different'}],[row],[audit]]
  ])assert.throws(()=>E.verify(H,digest,q,raw,effective,events));
+});
+
+test('notification permit is single-use, cannot be recovered or spent in another instance, stale event suppressed',()=>{
+ const f=fixture(false),r=f.repository,cfg={enabled:true,activeFrom:at('07:00'),reminderMinutes:60,graceMinutes:30},admins=[admin.id];f.time(at('09:00'));
+ const p=r.planNotifications(f.clock(),cfg,admins,roster),key=p.candidates[0].key;
+ assert.equal(r.claimNotice(p.version,key,f.clock(),cfg,admins,roster).deliveryAllowed,true);
+ r.execute(staff,{id:'impediment',type:'reportImpediment',entityId:'shift',expectedRevision:1,reason:'test'},f.clock(),roster);
+ let sent=0;const transport=()=>{sent++;return true;};
+ assert.deepEqual(r.deliverClaimedNotice(key,f.clock(),cfg,admins,roster,transport),{eligible:false,sent:false});
+ assert.throws(()=>r.deliverClaimedNotice(key,f.clock(),cfg,admins,roster,transport),e=>e.code==='NOTICE_PERMIT_REQUIRED');
+ assert.equal(sent,0);
 });
