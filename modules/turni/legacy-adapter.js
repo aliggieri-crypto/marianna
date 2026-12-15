@@ -63,6 +63,35 @@ const TurniLegacyAdapter=(()=>{
    }
    return result;
   }
+  // Existing link: identity remains stable after a correction or adjustment.
+  // Never perform an economic operation or infer an annulment from absence.
+  function readLinkedStatus(q){
+   check(q&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(q.performanceId),'INVALID_PERFORMANCE_EVIDENCE');
+   const {b,sh,audit}=sheets(),all=rows(sh,22),audits=rows(audit,6),plans=readPlans(b);
+   const hits=all.map((r,i)=>String(r[0])===q.performanceId?i:-1).filter(i=>i>=0);
+   const events=audits.map((r,i)=>String(r[4])===q.performanceId&&String(r[1])==='REGISTRA_PRESTAZIONE_TEST'?i:-1).filter(i=>i>=0);
+   check(hits.length===1&&events.length===1,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+   check(!sh.getRange(hits[0]+2,1,1,22).getFormulas()[0].some(Boolean)&&!audit.getRange(events[0]+2,1,1,6).getFormulas()[0].some(Boolean),'INVALID_PERFORMANCE_EVIDENCE');
+   const raw=entry(all[hits[0]]),current=effectiveRows(all,plans).filter(r=>String(r[0])===q.performanceId).map(entry);
+   const event=audits[events[0]],identity=String(event[2]||'').trim().toLowerCase(),role=String(event[3]);
+   const sources={amministratore:'Admin manuale TEST',marianna:'Marianna manuale TEST',assistente:'Area personale TEST'};
+   check(Object.hasOwn(sources,role)&&raw.source===sources[role]&&identity.length>0&&(role!=='assistente'||identity===q.personId),'INVALID_PERFORMANCE_EVIDENCE');
+   check(raw.person===q.personId&&current.length===1&&current[0].person===q.personId&&current[0].source===raw.source&&current[0].verificationStatus===raw.verificationStatus,'INVALID_PERFORMANCE_EVIDENCE');
+   const base={id:q.performanceId,personId:q.personId,shiftId:q.shiftId};
+   const voids=plans.filter(p=>p.event.shiftId===q.performanceId&&p.event.action==='CORREGGI'&&p.event.operation==='ANNULLA');
+   if(['In attesa','Da verificare','Approvato','Verificato','Rifiutato'].includes(raw.verificationStatus)){
+    check(voids.length===0,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+    return {...base,status:'registered'};
+   }
+   check(raw.verificationStatus==='Annullato'&&voids.length===1,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+   const v=voids[0].event,after=entry(v.after),before=entry(v.before);
+   check(v.role==='amministratore'&&v.person===q.personId&&before.id===base.id&&before.person===q.personId&&before.verificationStatus!=='Annullato'&&after.id===base.id&&after.person===q.personId&&after.verificationStatus==='Annullato'&&after.source===raw.source&&H.canonical(H.normalized(after))===H.canonical(H.normalized(raw)),'INVALID_PERFORMANCE_EVIDENCE');
+   const traces=audits.map((r,i)=>String(r[4])===base.id&&String(r[1])==='FLUSSO_PRESTAZIONI_TEST'&&String(r[5])==='CORREGGI · ANNULLA · '+v.requestId?i:-1).filter(i=>i>=0);
+   check(traces.length===1&&!audit.getRange(traces[0]+2,1,1,6).getFormulas()[0].some(Boolean),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+   const trace=audits[traces[0]],who=String(v.actor||'').trim().toLowerCase();
+   check(who.length>0&&String(trace[2]||'').trim().toLowerCase()===who&&String(trace[3])==='amministratore','INVALID_PERFORMANCE_EVIDENCE');
+   return {...base,status:'annulled'};
+  }
   function unused(id){
    const {sh,audit}=sheets();
    return !rows(sh,22).some(r=>String(r[0])===id)&&!rows(audit,6).some(r=>String(r[4])===id);
@@ -76,7 +105,8 @@ const TurniLegacyAdapter=(()=>{
     assertUnused(id,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');return unused(id);},
     saveLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');archive();return save(p,identity,roleMap[role],()=>verified()&&unused(p.id));},
     readAuthoritative(q){check(verified(),'FORBIDDEN');return readAuthoritative(q);},
-    readManualAssociation(q){check(role!=='staff'&&verified(),'FORBIDDEN');return readManualAssociation(q);}
+    readManualAssociation(q){check(role!=='staff'&&verified(),'FORBIDDEN');return readManualAssociation(q);},
+    readLinkedStatus(q){check(verified()&&(role!=='staff'||q.personId===identity),'FORBIDDEN');return readLinkedStatus(q);}
    });
   }
   return Object.freeze({make});
