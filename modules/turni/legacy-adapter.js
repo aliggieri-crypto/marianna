@@ -36,13 +36,18 @@ const TurniLegacyAdapter=(()=>{
     original={...raw,notes:raw.notes.slice(1)};
    return E.verify(H,digest,q,[original],effective,auditRows);
   }
+  function unused(id){
+   const {sh,audit}=sheets();
+   return !rows(sh,22).some(r=>String(r[0])===id)&&!rows(audit,6).some(r=>String(r[4])===id);
+  }
   function make(identity,role,actor){
    const verified=()=>authorized(role,identity)===true;
    check(Object.hasOwn(roleMap,role)&&actor.role===role&&verified(),'FORBIDDEN');
    return Object.freeze({
     authorize(a){return a.id===actor.id&&a.role===role&&verified();},
     validateLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');if(role==='staff')check(p.person===identity,'FORBIDDEN');return validate(p);},
-    saveLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');archive();return save(p,identity,roleMap[role]);},
+    assertUnused(id,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');return unused(id);},
+    saveLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');archive();return save(p,identity,roleMap[role],()=>verified()&&unused(p.id));},
     readAuthoritative(q){check(verified(),'FORBIDDEN');return readAuthoritative(q);}
    });
   }
