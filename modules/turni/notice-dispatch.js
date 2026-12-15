@@ -3,20 +3,24 @@
 // the existing maintenance lease and serialize delivery with revocation.
 const TurniNoticeDispatch=(()=>{
  const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
- function create({repository,clock,config,recipients,withGuard,verifyFresh,deliver}){
+ function create({repository,clock,config,recipients,withGuard,verifyFresh,deliver,preflight=null}){
   check(repository&&[clock,config,recipients,withGuard,verifyFresh,deliver].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
   function run(limit=10){
    check(Number.isSafeInteger(limit)&&limit>=1&&limit<=50,'INVALID_LIMIT');
    const outcome={attempted:0,sent:0,uncertain:0,skipped:0};
    return withGuard(lease=>{
+    const omitted=new Set();
     check(lease&&typeof lease.assertActive==='function','NOTICE_GUARD_REQUIRED');
     for(let i=0;i<limit;i++){
      lease.assertActive();
      const cfg=config(),r=recipients();
      if(!cfg||cfg.enabled!==true)break;
      const plan=repository.planNotifications(clock(),cfg,r.adminIds,r.roster);
-     const candidate=plan.candidates[0];if(!candidate)break;
-     const claim=repository.claimNotice(plan.version,candidate.key,clock(),cfg,r.adminIds,r.roster);
+     const candidate=plan.candidates.find(c=>!omitted.has(c.key));if(!candidate)break;
+     omitted.add(candidate.key);
+     const claim=repository.claimNotice(plan.version,candidate.key,clock(),cfg,r.adminIds,r.roster,preflight?(notice,context)=>{
+       lease.assertActive();return preflight(notice,lease,context)===true;
+     }:null);
      if(!claim.deliveryAllowed){outcome.skipped++;continue;}
      let status='uncertain';
      try{
@@ -25,11 +29,11 @@ const TurniNoticeDispatch=(()=>{
       // maintenance state and absence of registered performance under
       // the appropriate writer/maintenance coordination.
       const freshConfig=config(),freshRecipients=recipients();
-      const effect=repository.deliverClaimedNotice(candidate.key,clock(),freshConfig,freshRecipients.adminIds,freshRecipients.roster,notice=>{
+      const effect=repository.deliverClaimedNotice(candidate.key,clock(),freshConfig,freshRecipients.adminIds,freshRecipients.roster,(notice,context)=>{
        lease.assertActive();
-       if(config()?.enabled!==true||verifyFresh(notice,lease)!==true){outcome.skipped++;return false;}
+       if(config()?.enabled!==true||verifyFresh(notice,lease,context)!==true){outcome.skipped++;return false;}
        outcome.attempted++;
-       return deliver(notice,lease)===true;
+       return deliver(notice,lease,context)===true;
       });
       if(!effect.eligible)outcome.skipped++;
       if(effect.sent){status='sent';outcome.sent++;}
