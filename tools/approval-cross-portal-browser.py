@@ -83,13 +83,15 @@ def open_both(browser,backend):
     ap.locator('[data-tab="prestazioni"]').click()
     expect(ap.locator("#items .pill").first).to_have_text("In attesa")
     expect(pp.locator("#homePending")).to_have_text("1")
-    pp.locator('[data-simple-go="review"]').click()
+    pp.locator('#simpleHome').get_by_role('button',name='Controlla le ore',exact=True).click()
     expect(pp.locator("#simpleReviewList").get_by_role("button",name="Approva",exact=True)).to_be_enabled()
     # Establish notification baseline without waiting a real minute.
     for page in (ap,pp):
         page.evaluate("window.notifichePortalRefresh()")
     expect(ap.locator("#notifBell")).to_be_visible()
     expect(pp.locator("#notifBell")).to_be_visible()
+    expect(ap.locator('#notifStatus')).to_have_text('Non ci sono notifiche.')
+    expect(pp.locator('#notifStatus')).to_have_text('Non ci sono notifiche.')
     return a,p,ap,pp,ae,pe
 def run(browser,role):
     b=Backend();a,p,ap,pp,ae,pe=open_both(browser,b)
@@ -97,7 +99,7 @@ def run(browser,role):
         ap.locator("#items").get_by_role("button",name="Approva",exact=True).click()
         ap.locator("#portalConfirmDialog").get_by_role("button",name="Conferma",exact=True).click()
         expect(ap.locator("#items .pill").first).to_have_text("Approvato")
-        pp.evaluate("window.notifichePortalRefresh()")
+        pp.clock.fast_forward(65000)
         expect(pp.locator("#simpleReviewList").get_by_role("button",name="Approva",exact=True)).to_have_count(0)
         expect(pp.locator("#simplePayList")).to_contain_text("10,00")
         pp.locator("#simpleHomeBack").click()
@@ -107,7 +109,7 @@ def run(browser,role):
         pp.locator(".payment-dialog").get_by_role("button",name="Conferma",exact=True).click()
         expect(pp.locator("#simpleReviewList").get_by_role("button",name="Approva",exact=True)).to_have_count(0)
         expect(pp.locator("#simplePayList")).to_contain_text("10,00")
-        ap.evaluate("window.notifichePortalRefresh()")
+        ap.clock.fast_forward(65000)
         expect(ap.locator("#items .pill").first).to_have_text("Approvato")
         expect(ap.locator("#items")).to_contain_text("Titolare test")
     assert b.writes==[role],b.writes
