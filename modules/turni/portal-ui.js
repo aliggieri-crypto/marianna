@@ -294,9 +294,10 @@ const TurniPortalUI=(()=>{
     b.append(el('strong','Bozza prestazione'));
     if(d?.actualInterval)b.append(el('p','Intervallo effettivo dichiarato/osservato: '+d.actualInterval.start+' – '+d.actualInterval.end+' · '+d.actualInterval.minutes+' minuti.'));
     if(d?.legacyFields)b.append(el('p',d.legacyFields.date+' · '+d.legacyFields.start+'–'+d.legacyFields.end));
+    else if(d?.extendedFields)b.append(el('p','Unica prestazione: date, orari e fusi verificati, non modificabili nel modulo.'));
     else b.append(el('p',({MISSING_START:'Entrata mancante: occorre verificare l’orario effettivo.',TIME_CORRECTION_REQUIRED:'Gli orari al minuto richiedono verifica.',OVERNIGHT_REVIEW:'Prestazione oltre mezzanotte: verifica necessaria.',DST_REVIEW:'Cambio ora solare/legale: verifica necessaria.',DATE_REVIEW:'Data da verificare.'})[d?.blockReason]||'Orari da verificare o correggere.'));
     b.append(el('p',s.attendance.status==='reviewRequired'?'Verifica l’esito della registrazione prima di qualsiasi nuovo invio.':'Nessuna prestazione salvata.'));
-    if(!manager&&!blocked&&!pending&&context.performanceEnabled===true&&typeof openLegacy==='function'&&d?.canSubmit===true&&d.shiftId===s.id&&d.revision===s.revision&&d.personId===context.personId&&d.legacyFields?.person===context.personId){
+    if(!manager&&!blocked&&!pending&&context.performanceEnabled===true&&typeof openLegacy==='function'&&d?.canSubmit===true&&d.shiftId===s.id&&d.revision===s.revision&&d.personId===context.personId&&(d.legacyFields||d.extendedFields)?.person===context.personId){
      b.append(button('Apri modulo prestazione',()=>{if(visible()&&!busy&&!blocked&&!pending&&selected===s.id&&data.shifts.some(x=>x.id===s.id&&x.revision===s.revision)){try{openLegacy(d);}catch(e){status.textContent='Modulo non disponibile. Riprova dopo aver aggiornato i turni.';}}}));
     }
     detail.append(b);
