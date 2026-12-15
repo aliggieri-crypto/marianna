@@ -79,7 +79,19 @@ const TurniIntegration=(()=>{
      return {ok:true,role,data};
     }
     const server=S.create({repository,verify:()=>({role,identity,payload}),activeStaff:()=>roster,clock,digest,enabled});
-    return server.handle(action,request);
+    const result=server.handle(action,request);
+    if(result.ok&&action.endsWith('ViewTest')){
+     const manager=role!=='staff';
+     const shifts=result.data.shifts.map(s=>({
+      id:s.id,personId:s.personId,start:s.start,end:s.end,revision:s.revision,status:s.status,
+      proposerRole:s.proposerRole,changeProposal:manager?Boolean(s.changeOf):s.changeProposal,
+      impediment:s.impediment?{reason:s.impediment.reason,alternative:s.impediment.alternative||null}:null,
+      attendance:manager?D.attendanceView(s):s.attendance
+     })).map(s=>({...s,attendance:{status:s.attendance.status,clockInAt:s.attendance.clockInAt,clockOutAt:s.attendance.clockOutAt}}));
+     return {...result,data:{...result.data,shifts},context:{serverNow:clock(),personId:manager?null:identity,
+      people:people.filter(p=>manager||p.id===identity).map(p=>({id:p.id,name:p.name}))}};
+    }
+    return result;
    }catch(e){
     return {ok:false,code:['INVALID_COMMAND','INVALID_PERIOD','INVALID_FILTER','CLOCK_OUT_REQUIRED','PERFORMANCE_ALREADY_LINKED','REVIEW_CLOSED'].includes(e?.code)?e.code:'ACCESS_DENIED'};
    }
