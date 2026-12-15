@@ -71,21 +71,39 @@ const TurniPerformanceHandoff=(()=>{
    }catch(e){/* Readback only. No automatic retry. */}
    return reconcile(actor,roster,request.shiftId);
   }
-  // Private manager operation. The selected ID and turn revision must come
-  // from an explicit confirmation; there is deliberately no browser route.
+  // Private manager operations. The preview is read-only and the confirmed
+  // fingerprint is checked again inside the writer lock.
+  function previewManual(actor,roster,request){
+   check(actor&&['admin','owner'].includes(actor.role)&&authorize(actor)===true,'FORBIDDEN');
+   check(typeof readManualAssociation==='function','SERVER_NOT_CONFIGURED');
+   check(request&&Object.keys(request).sort().join(',')==='expectedRevision,performanceId,shiftId'&&uuid(request.performanceId)&&typeof request.shiftId==='string'&&Number.isSafeInteger(request.expectedRevision),'INVALID_COMMAND');
+   return repository.readProjection(actor,roster,state=>{
+    check(authorize(actor)===true,'FORBIDDEN');
+    const row=state.shifts.find(s=>s.id===request.shiftId);
+    check(row&&row.revision===request.expectedRevision&&row.status==='confirmed'&&!row.noService&&!row.performanceIntent&&(!row.performance||row.performance.status==='annulled'),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+    check(!state.shifts.some(s=>s.performanceIntent?.id===request.performanceId||s.performance?.id===request.performanceId||(s.performanceHistory||[]).some(p=>p.id===request.performanceId)),'PERFORMANCE_ID_ALREADY_USED');
+    const e=readManualAssociation({shiftId:row.id,personId:row.personId,performanceId:request.performanceId,operation:'linkPerformance',preview:true});
+    check(e&&e.id===request.performanceId&&e.personId===row.personId&&e.shiftId===row.id&&e.origin==='explicitManualAssociation'&&e.status==='registered'&&e.preview?.performanceId===e.id&&/^[a-f0-9]{64}$/.test(e.preview.fingerprint),'INVALID_PERFORMANCE_EVIDENCE');
+    const {performanceId,date,start,end,activity,state:verificationState,fingerprint}=e.preview;
+    return {shiftId:row.id,revision:row.revision,personId:row.personId,performanceId,date,start,end,activity,state:verificationState,fingerprint};
+   });
+  }
   function associateManual(actor,roster,request){
    check(actor&&['admin','owner'].includes(actor.role)&&authorize(actor)===true,'FORBIDDEN');
    check(typeof readManualAssociation==='function','SERVER_NOT_CONFIGURED');
-   check(request&&Object.keys(request).sort().join(',')==='expectedRevision,operationId,performanceId,shiftId'&&uuid(request.operationId)&&uuid(request.performanceId)&&typeof request.shiftId==='string'&&Number.isSafeInteger(request.expectedRevision),'INVALID_COMMAND');
+   check(request&&['expectedRevision,operationId,performanceId,shiftId','expectedRevision,fingerprint,operationId,performanceId,shiftId'].includes(Object.keys(request).sort().join(','))&&uuid(request.operationId)&&uuid(request.performanceId)&&typeof request.shiftId==='string'&&Number.isSafeInteger(request.expectedRevision),'INVALID_COMMAND');
    repository.recordPerformance(actor,{id:request.operationId,type:'linkPerformance',entityId:request.shiftId,expectedRevision:request.expectedRevision,performanceId:request.performanceId},clock(),roster,q=>{
     check(authorize(actor)===true,'FORBIDDEN');
-    const e=readManualAssociation(q);
+    const confirmed=Object.hasOwn(request,'fingerprint');
+    if(confirmed)check(typeof request.fingerprint==='string'&&/^[a-f0-9]{64}$/.test(request.fingerprint),'INVALID_COMMAND');
+    const e=readManualAssociation(confirmed?{...q,preview:true}:q);
+    if(confirmed)check(e?.preview?.fingerprint===request.fingerprint,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
     check(e&&e.id===q.performanceId&&e.personId===q.personId&&e.shiftId===q.shiftId&&e.origin==='explicitManualAssociation'&&e.status==='registered','INVALID_PERFORMANCE_EVIDENCE');
     return e;
    });
    return {status:'linked'};
   }
-  return Object.freeze({submit,reconcile,associateManual});
+  return Object.freeze({submit,reconcile,previewManual,associateManual});
  }
  return Object.freeze({create,normalized,canonical});
 })();
