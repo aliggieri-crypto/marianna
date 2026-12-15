@@ -68,3 +68,65 @@ function turniDispatchCentraleTest_(req){
       {ok:true,test:true,data:{ok:false,test:true,code:result.code}};
   }catch(e){return {ok:false,test:true,error:'Modulo turni non disponibile.'};}
 }
+
+// Called only inside the existing owner-authorized maintenance run, after
+// the legacy notification body has returned. No new trigger or public route.
+function turniNoticeTickTest_(){
+ const props=PropertiesService.getScriptProperties();
+ if(props.getProperty('TURNI_NOTICE_EMAIL_TEST')!=='true')return {disabled:true};
+ const owner=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
+ if(!owner||String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==owner)throw Error('TURNI_NOTICE_AUTH');
+ const marker=notifMaintenanceReadTest_(props);
+ if(marker.pause||!marker.active)return {paused:true};
+ const archiveId=String(props.getProperty('TURNI_ARCHIVE_ID_TEST')||''),sheetBinding=String(props.getProperty('TURNI_SHEET_IDS_TEST')||''),raw=String(props.getProperty('TURNI_NOTICE_CONFIG_TEST')||'');
+ const {D,R,P,V,N,Q}=turniBuildModulesTest_(),digest=V.digestFromUtilities(Utilities);
+ const lease=Q.lease(()=>notifMaintenanceReadTest_(props),marker.active.id);
+ const bound=()=>props.getProperty('TURNI_NOTICE_EMAIL_TEST')==='true'&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&
+  props.getProperty('TURNI_PERFORMANCE_ENABLED_TEST')==='true'&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&
+  props.getProperty('ENVIRONMENT')==='DEV'&&archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&
+  props.getProperty('SPREADSHEET_ID')===archiveId&&props.getProperty('SHIFT_CORRECTIONS_DEV_ARCHIVE_ID')===archiveId&&
+  props.getProperty('TURNI_SHEET_IDS_TEST')===sheetBinding&&props.getProperty('TURNI_NOTICE_CONFIG_TEST')===raw&&
+  String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase()===owner;
+ if(!bound())return {disabled:true};
+ lease.assertActive();V.check(D,R,P,Utilities);
+ const parsed=JSON.parse(raw);
+ if(!parsed||Object.keys(parsed).sort().join(',')!=='activeFrom,graceMinutes,reminderMinutes')throw Error('TURNI_NOTICE_CONFIG');
+ const cfg=Q.settings({...parsed,enabled:true});
+ const title='Marianna – archivio test prestazioni (non usare per dati reali)';
+ const book=()=>{const b=archivioPonte_();if(!bound()||b.getId()!==archiveId||b.getName()!==title||b.getSpreadsheetTimeZone()!=='Europe/Rome')throw Error('TURNI_ARCHIVE');return b;};
+ const directory=()=>Q.adminDirectory(notifAdminRecipientsTest_(),digest);
+ const recipients=()=>({adminIds:[...directory().keys()],roster:leggiPersoneRegistrazioneAdminPonteTest_(book().getSheetByName('Persone')).map(p=>p.id)});
+ const port=P.create(R,{SpreadsheetApp,Sheets,LockService},{environment:'TEST',archiveId,archiveTitle:title,sheetIds:JSON.parse(sheetBinding),assertWriter:()=>{lease.assertActive();return bound();}},digest);
+ const repository=R.create(D,port,digest);
+ function records(personId){
+  const b=book(),sh=schedeRegistrazioneAdminPonteTest_().shifts;
+  if(sh.getParent().getId()!==b.getId()||!b.getSheetByName('Registro correzioni prestazioni'))throw Error('TURNI_ARCHIVE');
+  const n=sh.getLastRow();if(!Number.isSafeInteger(n)||n<1||n>30001)throw Error('TURNI_NOTICE_LIMIT');
+  const all=n>1?sh.getRange(2,1,n-1,22).getValues():[],plans=notifRegistroPrestazioniTest_(b);
+  const relevant=all.map((r,i)=>[r,i]).filter(([r])=>String(r[3]).trim().toLowerCase()===personId);
+  // Only service fields are examined; normal accounting formulas elsewhere
+  // must not be interpreted as service evidence.
+  for(const [r,i] of relevant){const f=sh.getRange(i+2,1,1,22).getFormulas()[0];if([0,2,3,5,6,14].some(k=>f[k]))throw Error('TURNI_NOTICE_EVIDENCE');}
+  return righeEffettiveRettificheTest_(all,plans).filter(r=>String(r[3]).trim().toLowerCase()===personId).map(r=>{
+   const v=normalizzaRigaCorrezionePrestazioneTest_(r);
+   return {id:String(v[0]),personId:String(v[3]).trim().toLowerCase(),date:dataPonte_(v[2]),start:String(v[5]),end:String(v[6]),status:String(v[14])};
+  });
+ }
+ function eligible(notice,guard,context){
+  guard.assertActive();if(!bound()||MailApp.getRemainingDailyQuota()<1)return false;
+  const r=recipients();if(!r.adminIds.includes(notice.recipientId)||!r.roster.includes(notice.personId))return false;
+  return Q.eligible(D,notice,context,{directory:directory(),prefs:who=>notifPrefsTest_(book(),who),records:()=>records(notice.personId)});
+ }
+ const runner=N.create({repository,clock:()=>Date.now(),config:()=>({...cfg,enabled:bound()}),recipients,
+  withGuard:work=>{lease.assertActive();return work(lease);},preflight:eligible,verifyFresh:eligible,
+  deliver(notice,guard,context){
+   guard.assertActive();if(!bound())return false;
+   const who=directory().get(notice.recipientId);
+   if(!who||!Q.eligiblePreferences(notifPrefsTest_(book(),who),notice.personId)||MailApp.getRemainingDailyQuota()<1)return false;
+   // No personal links, names, notes, economic or medical data in messages.
+   MailApp.sendEmail({to:who,subject:'[Marianna TEST] Turno da verificare',body:'Nel calendario TEST è presente un turno da verificare. Accedi al portale amministratori, sezione Turni, per controllare lo stato. Nessuna prestazione è stata generata automaticamente.',name:'Gestionale Marianna TEST'});
+   return true;
+  }});
+ // Limit per maintenance run. Runtime/lock duration still requires live TEST.
+ return runner.run(3);
+}
