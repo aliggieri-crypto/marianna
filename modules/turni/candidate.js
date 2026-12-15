@@ -55,7 +55,7 @@ const TurniCandidate=(()=>{
   c[registrationKey]=registration;
   const noticeKey=key('NotifichePonteTest');
   const runAnchor='return notifMaintenanceRunTest_(props,inviaNotificheCorpoTest_);';
-  c[noticeKey]=once(c[noticeKey],runAnchor,"return notifMaintenanceRunTest_(props,()=>{const result=inviaNotificheCorpoTest_();try{turniNoticeTickTest_();}catch(e){console.error('Avvisi turni TEST non confermati.');}return result;});");
+  c[noticeKey]=once(c[noticeKey],runAnchor,"return notifMaintenanceRunTest_(props,()=>{const result=inviaNotificheCorpoTest_();try{turniSyncLinkedTest_();turniNoticeTickTest_();}catch(e){console.error('Avvisi turni TEST non confermati.');}return result;});");
   out.admin[adminKey]=appendActions(out.admin[adminKey],"'adminAuditLeggiTest','adminNotificheTest'",managerAdmin)+wrapper('turniAdminCandidateTest',managerAdmin,'chiamaPonteAdminTest_');
   out.personal[ownerKey]=appendActions(out.personal[ownerKey],"'auditLeggiTest','homeMariannaTest'",managerOwner)+wrapper('turniMariannaCandidateTest',managerOwner,'chiamaPressioneMariannaPonteTest_');
   out.staff[staffKey]=appendActions(out.staff[staffKey],"'staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'",staff)+wrapper('turniStaffCandidateTest',staff,'chiamaSegnalazioneCentraleTest_',true);
