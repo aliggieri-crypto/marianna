@@ -36,7 +36,7 @@ function fixture(){
     LockService:{getScriptLock:()=>({tryLock(){
       if(lockBusy)return false;
       assert.equal(held,false);held=true;stats.locks++;return true;
-    },releaseLock(){assert.equal(held,true);held=false;stats.releases++;}})},
+    },hasLock:()=>held,releaseLock(){assert.equal(held,true);held=false;stats.releases++;}})},
     SpreadsheetApp:{openById(id){
       assert.ok(held);assert.equal(id,archiveId);
       return {getId:()=>bookId,getName:()=>bookTitle,getSpreadsheetTimeZone:()=>zone,
@@ -285,4 +285,18 @@ test('recovery inspection identifies exact committed marker without clearing it'
   assert.ok(f.data().meta[1][4]);assert.equal(f.stats.batches.length,3);
   f.fault('ok');assert.equal(r.recover().status,'committed');
   assert.deepEqual(r.inspectRecovery(admin,roster),{status:'clean',version:1});
+});
+
+test('bell snapshot accepts only an already held lock, never acquires it or writes',()=>{
+ const f=fixture(),p=f.port(),lock=f.services.LockService.getScriptLock();
+ err(()=>p.readForBell(lock),'CENTRAL_LOCK_REQUIRED');
+ assert.equal(lock.tryLock(),true);
+ try{
+  assert.deepEqual(p.readForBell(lock),{...D.empty(),notificationLedger:[]});
+  assert.equal(f.stats.locks,1);assert.equal(f.stats.batches.length,0);
+  f.allow(false);err(()=>p.readForBell(lock),'CENTRAL_WRITER_NOT_AUTHORIZED');f.allow(true);
+  f.alter(x=>x.meta[1][4]=JSON.stringify({operationId:'fixture',fromVersion:0,toVersion:1,fromDigest:'a'.repeat(64),toDigest:'b'.repeat(64)}));
+  err(()=>p.readForBell(lock),'STORAGE_RECONCILIATION_REQUIRED');
+ }finally{lock.releaseLock();}
+ assert.equal(f.stats.releases,1);assert.equal(f.stats.batches.length,0);
 });
