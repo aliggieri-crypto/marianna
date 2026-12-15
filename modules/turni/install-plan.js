@@ -53,6 +53,48 @@ const TurniInstallPlan=(()=>{
   }
   return {ready:missing.length===0,missing};
  }
- return Object.freeze({prepare,inspect,readiness});
+
+ // Independent offline plan: extension of the existing Prestazioni sheet.
+ // The caller must provide a complete, normalized observation. No I/O,
+ // no executable batch, no change to the original 22-column contract.
+ const legacyHeaders=Object.freeze(['ID prestazione','Data inserimento','Data servizio','ID persona','Persona','Ora inizio','Ora fine','Ore','Attività','Mezzo','Costo biglietti (€)','Forfait (€)','Compenso ore (€)','Totale (€)','Stato verifica','Segnalazione duplicato','Fonte registrazione','ID utente approvatore','Data approvazione','Note','ID saldo','Stato pagamento']);
+ const extensionHeaders=Object.freeze(['Inizio servizio ISO','Fine servizio ISO']);
+ const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+ const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const blankCell=v=>v===null||(v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===0);
+ function serviceObservation(input){
+  const sheets=inventory(input),p=input.performance;
+  check(p&&sheets.some(s=>s.name==='Prestazioni'&&s.id===p.id),'SERVICE_SHEET_BINDING');
+  check(Number.isSafeInteger(p.gridColumns)&&p.gridColumns>=22&&p.gridColumns<=18278&&Number.isSafeInteger(p.gridRows)&&p.gridRows>=1&&p.gridRows<=30001,'SERVICE_GRID');
+  check([22,24].includes(p.lastColumn)&&equal(p.legacyHeaders,legacyHeaders)&&hash(p.legacyDigest),'SERVICE_LEGACY_SCHEMA');
+  // The verifier must normalize every existing W/X cell in the grid, not
+  // merely the visible nonempty rows. Include entered value (formula or
+  // literal), note, validation and other reserved-cell metadata; omit default
+  // formatting. Missing entries are not proof of emptiness.
+  const width=Math.min(2,p.gridColumns-22);
+  check(Array.isArray(p.reservedCells)&&p.reservedCells.length===(width?p.gridRows:0)&&p.reservedCells.every(r=>Array.isArray(r)&&r.length===width),'SERVICE_RESERVED_OBSERVATION');
+  check(p.mergeFree===true&&p.protectionFree===true,'SERVICE_RESERVED_REVIEW');
+  return {sheets,p,width};
+ }
+ function prepareExtension(input){
+  const {sheets,p}=serviceObservation(input);
+  check(p.lastColumn===22&&p.reservedCells.every(r=>r.every(blankCell)),'SERVICE_EXTENSION_COLLISION');
+  const requests=[];
+  if(p.gridColumns<24)requests.push({appendDimension:{sheetId:p.id,dimension:'COLUMNS',length:24-p.gridColumns}});
+  requests.push({updateCells:{start:{sheetId:p.id,rowIndex:0,columnIndex:22},rows:[{values:extensionHeaders.map(cell)}],fields:'userEnteredValue'}});
+  return {environment:'TEST',operation:'EXTEND_PRESTAZIONI',sheetId:p.id,legacyDigest:p.legacyDigest,gridRows:p.gridRows,originalGridColumns:p.gridColumns,
+   expectedGridColumns:Math.max(p.gridColumns,24),preserved:sheets.map(s=>({id:s.id,name:s.name})),requests,
+   requiresSeparateAuthorization:true,executable:false};
+ }
+ function inspectExtension(plan,input){
+  const {sheets,p}=serviceObservation(input);
+  check(plan&&plan.environment==='TEST'&&plan.operation==='EXTEND_PRESTAZIONI'&&plan.executable===false&&plan.sheetId===p.id,'SERVICE_PLAN_BINDING');
+  if(!equal(plan.preserved,sheets.map(s=>({id:s.id,name:s.name})))||p.legacyDigest!==plan.legacyDigest||p.gridRows!==plan.gridRows)return 'LEGACY_INVENTORY_CHANGED';
+  if(p.lastColumn===22&&p.gridColumns===plan.originalGridColumns&&p.reservedCells.every(r=>r.every(blankCell)))return 'NO_EXTENSION_OBSERVED';
+  const expected=extensionHeaders.map(cell);
+  if(p.lastColumn===24&&p.gridColumns===plan.expectedGridColumns&&p.reservedCells[0]?.every((c,i)=>equal(c,expected[i]))&&p.reservedCells.slice(1).every(r=>r.every(blankCell)))return 'EXTENSION_PRESENT_VERIFY_CONTENT';
+  return 'REVIEW_REQUIRED';
+ }
+ return Object.freeze({prepare,inspect,readiness,prepareExtension,inspectExtension,legacyHeaders,extensionHeaders});
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=TurniInstallPlan;
