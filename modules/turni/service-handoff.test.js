@@ -100,3 +100,22 @@ test('manager extended association projects exact instants, requires current fin
  const fresh=f.manage('adminTurniAssociationPreviewTest',base).data;
  assert.equal(f.manage('adminTurniAssociateTest',{...command,fingerprint:fresh.fingerprint}).data.status,'linked');assert.equal(f.stats.saves,0);
 });
+
+test('approved forgotten punches on night constrain manual association to exact approved interval',()=>{
+ for(const end of ['06:00','07:00']){
+  const f=fixture(true,false,'2026-12-15T09:30+01:00','2026-12-15T10:42+01:00');
+  const start='2026-12-15T22:00+01:00',finish='2026-12-16T'+end+'+01:00';
+  const create={id:'prior-shift',type:'createShift',entityId:'prior',personId:'staff-a',start,end:finish,mode:'agreed'};
+  assert.equal(f.manage('adminTurniCommandTest',{command:create}).ok,true);
+  assert.equal(f.staff('staffTurniCommandTest',{command:{id:'declared-night',type:'requestAttendanceCorrection',entityId:'prior',expectedRevision:1,start,end:finish,reason:'Timbrature dimenticate'}}).ok,true);
+  assert.equal(f.manage('turniCommandTest',{command:{id:'approved-night',type:'decideAttendanceCorrection',entityId:'prior',expectedRevision:2,accept:true}},'owner@example.invalid').ok,true);
+  const base={shiftId:'prior',expectedRevision:3,performanceId:'11111111-1111-4111-8111-111111111111'};
+  const list=f.manage('adminTurniAssociationOptionsTest',{shiftId:'prior',expectedRevision:3,date:'2026-12-15'}).data.options;
+  const preview=f.manage('adminTurniAssociationPreviewTest',base);
+  if(end==='07:00'){assert.deepEqual(list,[]);assert.equal(preview.ok,false);continue;}
+  assert.equal(list.length,1);assert.equal(preview.data.endLocal,finish);
+  assert.equal(f.manage('adminTurniAssociateTest',{...base,operationId:uuid(),fingerprint:preview.data.fingerprint}).data.status,'linked');
+  const row=f.staff('staffTurniViewTest').data.shifts.find(s=>s.id==='prior');
+  assert.equal(row.attendance.clockInAt,null);assert.equal(row.attendance.clockOutAt,null);assert.equal(row.attendance.status,'registered');assert.equal(f.stats.saves,0);
+ }
+});
