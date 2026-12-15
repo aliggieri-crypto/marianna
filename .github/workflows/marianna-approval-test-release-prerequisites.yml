@@ -1,0 +1,38 @@
+name: Marianna TEST - approval release credentials preflight
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-approval-test-release-prerequisites.yml']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 3
+    steps:
+      - name: Check presence only of dedicated TEST credentials
+        env:
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_DOC_ID }}
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_CREDENTIALS }}
+        run: |
+          python3 - <<'PY'
+          import os, re, json
+          for name in ('PROJECT_TOKEN','DEPLOY_TOKEN'):
+              print('PREREQUISITE',name,'AVAILABLE' if bool(os.environ.get(name)) else 'MISSING')
+          key=os.environ.get('MAINT_KEY','')
+          print('PREREQUISITE MAINT_KEY','AVAILABLE' if re.fullmatch(r'[a-f0-9]{64}',key) else 'MISSING_OR_INVALID')
+          doc=os.environ.get('JOURNAL_DOC_ID','')
+          print('PREREQUISITE JOURNAL_DOC_ID','AVAILABLE' if re.fullmatch(r'[A-Za-z0-9_-]+',doc) else 'MISSING_OR_INVALID')
+          try:
+              cfg=json.loads(os.environ.get('JOURNAL_CREDENTIALS',''))
+              valid=cfg.get('type')=='service_account' and cfg.get('token_uri')=='https://oauth2.googleapis.com/token' and bool(cfg.get('private_key')) and bool(cfg.get('client_email'))
+          except Exception:
+              valid=False
+          print('PREREQUISITE JOURNAL_CREDENTIALS','AVAILABLE' if valid else 'MISSING_OR_INVALID')
+          print('PRESENCE_ONLY; no network, publication or mutation')
+          PY
