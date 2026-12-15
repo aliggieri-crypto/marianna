@@ -145,6 +145,25 @@ const TurniRepository = (() => {
     function execute(actor,command,now,roster) {
       return transact(command.id,state=>domain.apply(state,actor,command,now,roster));
     }
+    // Private reservation: validation and authorization are repeated under lock.
+    // Grant a single external save permit only after a confirmed fresh commit.
+    function reservePerformance(actor,command,now,roster,validate) {
+      check(typeof validate==='function'&&command?.type==='reservePerformanceSave','INVALID_COMMAND');
+      const r=transact(command.id,state=>{
+        const own=domain.view(state,actor,roster).shifts.find(x=>x.id===command.entityId);
+        check(own,'FORBIDDEN');
+        const draft=domain.performanceDraft(state,actor,own.id,roster);
+        return domain.reserveVerifiedPerformanceSave(state,actor,command,now,roster,validate(draft));
+      });
+      return {...r,saveAllowed:!r.replayed&&!r.recovered};
+    }
+    function inspectPerformanceReservation(actor,shiftId,roster) {
+      return readProjection(actor,roster,state=>{
+        const row=state.shifts.find(x=>x.id===shiftId);
+        check(row&&(actor.role!=='staff'||row.personId===actor.id),'FORBIDDEN');
+        return {revision:row.revision,personId:row.personId,intent:row.performanceIntent||null,performance:row.performance||null};
+      });
+    }
     // Internal only. The reader must obtain evidence from the existing
     // authoritative performance service, never from browser parameters.
     function recordPerformance(actor,command,now,roster,readEvidence) {
@@ -217,7 +236,7 @@ const TurniRepository = (() => {
         return {data:domain.view(state,actor,roster),writeBlocked:Boolean(port.pending())};
       });
     }
-    return Object.freeze({execute,view,readProjection,recordPerformance,planNotifications,claimNotice,noticeOutcome,inspectRecovery,recover:()=>port.exclusive(recoverLocked)});
+    return Object.freeze({execute,view,readProjection,recordPerformance,reservePerformance,inspectPerformanceReservation,planNotifications,claimNotice,noticeOutcome,inspectRecovery,recover:()=>port.exclusive(recoverLocked)});
   }
   return Object.freeze({encode,decode,diff,create,schemaVersion,names});
 })();
