@@ -31,7 +31,7 @@ const TurniPortalPatch=(()=>{
    add('<section class="card" id="registerPanel"',section);
    p("const sectionNames={","const sectionNames={turniplan:'I miei turni',");
    p("const sectionDescriptions={","const sectionDescriptions={turniplan:'Consulta i turni e registra entrata e uscita.',");
-   p("const isRegister=which==='register';","$('#turniPortalRoot').hidden=which!=='turniplan';const isRegister=which==='register';");
+   p("const isRegister=which==='register';","$('turniPortalRoot').hidden=which!=='turniplan';const isRegister=which==='register';");
    p("||which==='correzioni';$('montePanel')","||which==='correzioni'||which==='turniplan';$('montePanel')");
    p("else if(!isRegister&&!reuseSectionRead_","else if(which!=='turniplan'&&!isRegister&&!reuseSectionRead_");
    p("if(focus){$('greeting').focus();window.scrollTo(0,0);}",openHook+"\n if(focus){$('greeting').focus();window.scrollTo(0,0);}");
