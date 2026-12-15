@@ -4,18 +4,18 @@ const A=require('./legacy-adapter'),H=require('./performance-handoff'),E=require
 const digest=s=>crypto.createHash('sha256').update(s).digest('hex');
 const id='11111111-1111-4111-8111-111111111111',actor={role:'staff',id:'sara'};
 const p={id,person:'sara',date:'2026-12-15',start:'09:30',end:'10:42',activity:'Assistenza',mezzo:'',notes:'=nota',ticketCents:0,withForfait:false};
-function fixture(){
- let rows=[],audit=[],plans=[],formula=false,allowed=true,locked=false,calls=0;
- const sheet=(data,width)=>({getLastRow:()=>data.length+1,getRange(r,c,n,w){assert.equal(w,width);return {getValues:()=>data.slice(r-2,r-2+n),getFormulas:()=>[Array(width).fill(formula?'=1':'')]};}});
+function fixture(verifyFence=null){
+ let rows=[],audit=[],plans=[],formula=false,allowed=true,locked=false,calls=0,conflict=false;
+ const sheet=(data,width)=>({getLastRow:()=>data.length+1,getRange(r,c,n,w){assert.equal(w,width);return {getValues:()=>data.slice(r-2,r-2+n),getFormulas:()=>Array.from({length:n},()=>Array(width).fill(formula?'=1':''))};}});
  const adapter=A.create({H,E,digest,archive:()=>({getSheetByName:n=>n==='Prestazioni'?sheet(rows,22):n==='Audit'?sheet(audit,6):n==='Registro correzioni prestazioni'?{}:null}),
   authorized:(role,identity)=>allowed&&((role==='staff'&&identity==='sara')||(role==='admin'&&identity==='manager@example.invalid')||(role==='owner'&&identity==='owner@example.invalid')),validate:x=>({...x,minutes:72}),
-  save(x,who,role,guard){calls++;assert.equal(who,'sara');assert.equal(role,'assistente');locked=true;try{if(!guard())throw Error('guard');rows.push([x.id,'timestamp',x.date,x.person,'A',x.start,x.end,1.2,x.activity,x.mezzo,x.ticketCents/100,0,'','','In attesa','','Area personale TEST','','',x.notes,'','Non saldato']);audit.push(['timestamp','REGISTRA_PRESTAZIONE_TEST',who,role,x.id,'']);}finally{locked=false;}},
-  normalizeRow:x=>x,date:x=>x,cents:x=>Math.round(Number(x||0)*100),readPlans:()=>plans,effectiveRows:x=>x});
+  save(x,who,role,guard){calls++;assert.equal(who,'sara');assert.equal(role,'assistente');locked=true;try{if(!guard({hasLock:()=>locked}))throw Error('guard');if(conflict)return {test:true,conflict:true,message:'Fixture conflict'};rows.push([x.id,'timestamp',x.date,x.person,'A',x.start,x.end,1.2,x.activity,x.mezzo,x.ticketCents/100,0,'','','In attesa','','Area personale TEST','','',x.notes,'','Non saldato']);audit.push(['timestamp','REGISTRA_PRESTAZIONE_TEST',who,role,x.id,'']);}finally{locked=false;}},
+  normalizeRow:x=>x,date:x=>x,cents:x=>Math.round(Number(x||0)*100),readPlans:()=>plans,effectiveRows:x=>x,verifyFence});
  const api=adapter.make('sara','staff',actor);
  const q={performanceId:id,personId:'sara',shiftId:'shift',originalActorRole:'staff',originalActorId:'sara',expectedDigest:digest(H.canonical(H.normalized(p)))};
  const manager=adapter.make('manager@example.invalid','admin',{role:'admin',id:'manager-a'});
  const owner=adapter.make('owner@example.invalid','owner',{role:'owner',id:'manager-b'});
- return {api,manager,owner,q,rows,audit,plans,formula:v=>formula=v,allow:v=>allowed=v,calls:()=>calls,locked:()=>locked};
+ return {api,manager,owner,q,rows,audit,plans,formula:v=>formula=v,allow:v=>allowed=v,calls:()=>calls,locked:()=>locked,conflict:v=>conflict=v};
 }
 test('legacy adapter saves through existing registrar callback, proves exact row/audit and prevents reused IDs',()=>{
  const f=fixture();assert.equal(f.api.assertUnused(id,actor),true);f.api.saveLegacy(p,actor);
@@ -103,4 +103,24 @@ test('choice list only returns same person/date, excludes used IDs, duplicates a
  assert.throws(()=>f.api.readManualCandidates(q),/FORBIDDEN/);
  f.rows.push(f.rows[0]);assert.deepEqual(f.manager.readManualCandidates(q),[]);f.rows.pop();
  f.plans.push({event:{shiftId:id,action:'CORREGGI'}});assert.deepEqual(f.manager.readManualCandidates(q),[]);
+});
+
+test('retirement evidence requires no row, audit, correction or formula identifiers and manager authorization',()=>{
+ const f=fixture(),m={role:'admin',id:'manager-a'};
+ assert.equal(f.manager.assertRetirable(id,m),true);
+ assert.throws(()=>f.api.assertRetirable(id,actor),/FORBIDDEN/);
+ f.plans.push({event:{shiftId:id.toUpperCase(),action:'CORREGGI'}});assert.equal(f.manager.assertRetirable(id,m),false);f.plans.pop();
+ f.audit.push(['t','OTHER','x','r','unrelated','']);f.formula(true);assert.equal(f.manager.assertRetirable(id,m),false);f.formula(false);
+ f.audit.push(['t','OTHER','x','r',id,'']);assert.equal(f.manager.assertRetirable(id,m),false);f.audit.pop();
+ f.api.saveLegacy(p,actor);assert.equal(f.manager.assertRetirable(id,m),false);
+});
+test('legacy guard verifies exact durable arm under registrar lock and only explicit conflict proves no write',()=>{
+ let allowed=false,checks=0;
+ const f=fixture((lock,fence,a,person)=>{assert.equal(lock.hasLock(),true);assert.equal(f.locked(),true);assert.equal(fence.shiftId,'shift');assert.equal(a.id,'sara');assert.equal(person,'sara');checks++;return allowed;});
+ const fence={shiftId:'shift',performanceId:id,payloadDigest:digest(H.canonical(H.normalized(p)))};
+ assert.throws(()=>f.api.saveLegacy(p,actor,fence),/guard/);assert.equal(f.rows.length,0);
+ allowed=true;assert.throws(()=>f.api.saveLegacy(p,actor,{...fence,payloadDigest:'0'.repeat(64)}),/guard/);
+ assert.equal(checks,1);
+ f.conflict(true);assert.deepEqual(f.api.saveLegacy(p,actor,fence),{status:'definitelyNotWritten'});assert.equal(f.rows.length,0);assert.equal(f.audit.length,0);
+ f.conflict(false);f.api.saveLegacy(p,actor,fence);assert.equal(f.rows.length,1);
 });
