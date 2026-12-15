@@ -37,3 +37,5 @@ jobs:
           JOURNAL_DOC_ID: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_DOC_ID }}
           JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_CREDENTIALS }}
         run: python3 tools/approval-test-scoped-release.py --preflight
+
+# Read-only verification following owner-authorized recovery, 2026-12-15.
