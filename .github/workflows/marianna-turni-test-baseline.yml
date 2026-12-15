@@ -1,0 +1,69 @@
+name: Marianna TEST - verifica baseline turni in sola lettura
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-test-baseline.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  observe:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 5e46366d0ea352631f10df165641ac67067325b4
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Observe existing TEST projects, no writes or application calls
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, json
+          try:
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              dev=i.git_sources('5e46366d0ea352631f10df165641ac67067325b4')
+              expected={'central':59,'admin':81,'personal':74,'staff':35}
+              for role in sorted(a.ROLES):
+                  s=adapter.observe(role)
+                  manifest=json.loads(s.published[('appsscript','JSON')])
+                  services=manifest.get('dependencies',{}).get('enabledAdvancedServices',[])
+                  sheets=any(x.get('serviceId')=='sheets' for x in services)
+                  changed=sum(s.published.get(k)!=s.editor.get(k) for k in s.published.keys()|s.editor.keys())
+                  counts={'exact':0,'format_only':0,'different':0,'unmapped':0}
+                  for k,v in s.published.items():
+                      if k[1]=='JSON':continue
+                      choices=[dev[p] for p in i.expected_paths(role,k) if p in dev]
+                      tag='exact' if v in choices else 'format_only' if any(i.norm(v)==i.norm(x) for x in choices) else 'different' if choices else 'unmapped'
+                      counts[tag]+=1
+                  print('TEST_BASELINE',role,'version',s.version,'expected',expected[role],
+                        'editor_delta',changed,'V8',manifest.get('runtimeVersion')=='V8',
+                        'Sheets_service',sheets,'mapping',json.dumps(counts,sort_keys=True),flush=True)
+              print('READ_ONLY_BASELINE_COMPLETE; not functional parity; no mutations',flush=True)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('READ_ONLY_BASELINE_STOP',code,flush=True)
+              raise SystemExit(1)
+          PY
