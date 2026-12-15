@@ -56,7 +56,8 @@ const TurniBell=(()=>{
   for(const n of plan.candidates){
    if(n.channel!=='portal'||n.recipientId!==actor.id||(staff?n.kind!=='reminder':n.kind!=='review'))continue;
    const r=byId.get(n.shiftId);if(!r)continue;
-   const title=staff?'Promemoria del prossimo turno':n.reason==='performanceSaveUncertain'?'Registrazione della prestazione da verificare':'Turno da verificare';
+   const reviewTitles={performanceSaveUncertain:'Registrazione della prestazione da verificare',performanceNotWritten:'Tentativo non eseguito da sbloccare',missingClockIn:'Entrata non timbrata',missingClockOut:'Uscita non timbrata',overnightReview:'Turno oltre mezzanotte da verificare',dstReview:'Cambio ora da verificare',timeCorrectionRequired:'Orari effettivi da verificare',performanceAnnulled:'Prestazione collegata annullata',draftNotSaved:'Bozza da completare'};
+   const title=staff?'Promemoria del prossimo turno':reviewTitles[n.reason]||'Turno da verificare';
    const detail=(staff?'':(names[r.personId]||'Collaboratrice')+' · ')+period(r)+(staff?'':' · Controlla il calendario e le prestazioni.');
    add(['due',n.key],n.due,title,detail,{kind:'shift',id:r.id});
   }
