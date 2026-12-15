@@ -9,6 +9,13 @@ const TurniPerformanceHandoff=(()=>{
   check(x&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype,'INVALID_COMMAND');
   return '{'+Object.keys(x).sort().map(k=>JSON.stringify(k)+':'+canonical(x[k])).join(',')+'}';
  }
+ function normalized(v){
+  check(v&&typeof v==='object','INVALID_COMMAND');
+  const keys=['id','person','date','start','end','activity','notes','mezzo','ticketCents','withForfait'];
+  const out=Object.fromEntries(keys.map(k=>[k,v[k]]));
+  check(uuid(out.id)&&keys.slice(1,8).every(k=>typeof out[k]==='string')&&Number.isSafeInteger(out.ticketCents)&&typeof out.withForfait==='boolean','INVALID_COMMAND');
+  return out;
+ }
  function create({repository,domain,integration,digest,clock,authorize,validateLegacy,saveLegacy,readAuthoritative}){
   check(repository&&[digest,clock,authorize,validateLegacy,saveLegacy,readAuthoritative].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
   const hash=v=>{const h=digest(canonical(v));check(/^[a-f0-9]{64}$/.test(h),'INVALID_DIGEST');return h;};
@@ -37,7 +44,8 @@ const TurniPerformanceHandoff=(()=>{
    // another save, even after restart or when the authoritative row is absent.
    if(current.intent)return reconcile(actor,roster,request.shiftId);
    if(current.performance?.status==='registered')return {status:'linked'};
-   const payload={...request.payload},digestValue=hash(payload);
+   const payload=normalized(validateLegacy({...request.payload},actor)),digestValue=hash(payload);
+   check(payload.id===request.payload.id,'INVALID_COMMAND');
    const command={id:request.operationId,type:'reservePerformanceSave',entityId:request.shiftId,expectedRevision:request.expectedRevision,performanceId:payload.id,payloadDigest:digestValue};
    const reserved=repository.reservePerformance(actor,command,clock(),roster,draft=>{
     check(authorize(actor)===true,'FORBIDDEN');
@@ -47,7 +55,10 @@ const TurniPerformanceHandoff=(()=>{
     // explicit confirmation from the form, without changing raw timestamps.
     check(base.legacyFields,'PERFORMANCE_DRAFT_REVIEW_REQUIRED');
     check(payload.person===draft.personId&&payload.date===base.legacyFields.date,'INVALID_COMMAND');
-    validateLegacy(payload,actor);
+    check(hash(normalized(validateLegacy({...payload},actor)))===digestValue,'INVALID_COMMAND');
+    const offsets=t=>['+01:00','+02:00'].filter(o=>{try{domain.instant(payload.date+'T'+t+o);return true;}catch(e){return false;}});
+    const startOffsets=offsets(payload.start),endOffsets=offsets(payload.end);
+    check(startOffsets.length===1&&endOffsets.length===1&&startOffsets[0]===endOffsets[0]&&payload.start<payload.end,'PERFORMANCE_DRAFT_REVIEW_REQUIRED');
     return {kind:'validatedPerformanceSave',id:payload.id,shiftId:draft.shiftId,personId:draft.personId,payloadDigest:digestValue};
    });
    if(!reserved.saveAllowed)return reconcile(actor,roster,request.shiftId);
@@ -61,6 +72,6 @@ const TurniPerformanceHandoff=(()=>{
   }
   return Object.freeze({submit,reconcile});
  }
- return Object.freeze({create});
+ return Object.freeze({create,normalized,canonical});
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=TurniPerformanceHandoff;
