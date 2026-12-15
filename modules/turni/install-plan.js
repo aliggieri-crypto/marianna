@@ -5,7 +5,7 @@ const TurniInstallPlan=(()=>{
  const title='Marianna – archivio test prestazioni (non usare per dati reali)';
  const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
  const roles=['central','admin','personal','staff'];
- const expected={central:59,admin:81,personal:74,staff:35};
+ const expected={central:59,admin:82,personal:75,staff:35};
  const cell=v=>({userEnteredValue:typeof v==='number'?{numberValue:v}:{stringValue:v}});
  function inventory(input){
   check(input&&input.environment==='TEST'&&input.title===title&&input.timezone==='Europe/Rome','ARCHIVE_NOT_AUTHORIZED');
