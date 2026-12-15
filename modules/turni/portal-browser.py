@@ -17,7 +17,7 @@ mock=r"""
  for(const [id,personId,start,end,mode,a] of [['one','sara','09:00','12:00','agreed',admin],['two','sonia','14:00','17:00','agreed',admin],['three','sara','15:00','16:00','proposed',role==='staff'?admin:staff]])
   apply(a,{id:'fixture-'+(++n),type:'createShift',entityId:id,personId,start:'2026-12-15T'+start+'+01:00',end:'2026-12-15T'+end+'+01:00',mode});
  apply(admin,{id:'fixture-request',type:'openAvailability',entityId:'request-one',from:'2026-12-15',to:'2026-12-20',recipients:roster});
- window.turniLoseOnce=false;window.turniAnnulOnce=false;
+ window.turniLoseOnce=false;window.turniAnnulOnce=false;window.turniBellRead=false;
  window.turniCalls=[];window.turniDelay=10;window.turniWrongRole=false;window.turniFail=false;
  window.confirm=()=>true;
  const expected={admin:'turniAdminCandidateTest',owner:'turniMariannaCandidateTest',staff:'turniStaffCandidateTest'}[role];
@@ -67,7 +67,10 @@ mock=r"""
     return fail({message:'Invalid turni fixture operation'});
    };setTimeout(response,window.turniDelay);return;
   }
-  setTimeout(()=>{if(name==='verificaLinkPersonaleTest')ok({test:true,person:'Sara'});else if(/notifiche/i.test(name))ok({test:true,total:0,unread:0,entries:[]});else fail({message:'Funzione legacy non esercitata nella fixture turni'});},10);
+  setTimeout(()=>{if(name==='verificaLinkPersonaleTest')ok({test:true,person:'Sara'});else if(/notifiche|leggiNotifica/i.test(name)){
+    if(/^leggiNotifica/i.test(name))window.turniBellRead=true;
+    ok({test:true,total:1,unread:window.turniBellRead?0:1,entries:[{id:'a'.repeat(64),at:new Date(now).toISOString(),title:'Notifica turno di prova',detail:'Consulta il tuo calendario.',read:window.turniBellRead,section:'turniplan'}]});
+   }else fail({message:'Funzione legacy non esercitata nella fixture turni'});},10);
  };
  }});}
  window.google={script:{run:runner(),url:{getLocation:fn=>setTimeout(()=>fn({hash:'accesso='+'a'.repeat(64)}),0)}}};
@@ -91,8 +94,16 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
         if role=="staff":expect(page.locator("body")).to_have_class(__import__("re").compile("authorized"))
         attr={"admin":"data-tab","personal":"data-simple-tab","staff":"data-section"}[role]
         nav=page.locator("["+attr+"=turniplan]")
-        if not nav.is_visible():page.locator("#menuToggle").click()
-        nav.click()
+        expect(page.locator("#notifBell")).to_be_visible()
+        page.locator("#notifBell").click()
+        expect(page.locator("#notifDialog")).to_be_visible()
+        notice=page.locator("#notifEntries").get_by_role("button",name=__import__("re").compile("Notifica turno di prova"))
+        expect(notice).to_be_visible()
+        page.screenshot(path=str(screens/(role+"-turni-bell.png")),full_page=True)
+        notice.click()
+        expect(page.locator("#notifDialog")).to_be_hidden()
+        assert page.evaluate("window.turniBellRead===true")
+        print("PORTAL_TURNI_BELL_OK",role,flush=True)
         if role=="staff":
             print("STAFF_NAV_DIAG",page.evaluate("""()=>({section:typeof section==='undefined'?null:section,sectionExists:typeof sectionNames!=='undefined'&&Object.hasOwn(sectionNames,'turniplan'),rootHidden:document.getElementById('turniPortalRoot').hidden,appHidden:document.getElementById('app').hidden,authorized:document.body.classList.contains('authorized'),mounted:!!window.turniPortalUI_})"""),"errors",errors,flush=True)
         panel=page.locator("#turniPortalRoot")
