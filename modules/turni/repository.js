@@ -200,6 +200,16 @@ const TurniRepository = (() => {
           writeBlocked:true,operatorReviewRequired:!exact};
       });
     }
+    // Private read projection under the same central lock. Never return the
+    // raw snapshot to any portal; report/draft builders are internal only.
+    function readProjection(actor,roster,project) {
+      check(typeof project==='function','INVALID_PROJECTION');
+      return port.exclusive(()=>{
+        const {state}=read();
+        domain.view(state,actor,roster);
+        return clone(project(state));
+      });
+    }
     function view(actor,roster) {
       // Readback can be safe while blocked, but expose a flag; never the ledger.
       return port.exclusive(()=>{
@@ -207,7 +217,7 @@ const TurniRepository = (() => {
         return {data:domain.view(state,actor,roster),writeBlocked:Boolean(port.pending())};
       });
     }
-    return Object.freeze({execute,view,recordPerformance,planNotifications,claimNotice,noticeOutcome,inspectRecovery,recover:()=>port.exclusive(recoverLocked)});
+    return Object.freeze({execute,view,readProjection,recordPerformance,planNotifications,claimNotice,noticeOutcome,inspectRecovery,recover:()=>port.exclusive(recoverLocked)});
   }
   return Object.freeze({encode,decode,diff,create,schemaVersion,names});
 })();
