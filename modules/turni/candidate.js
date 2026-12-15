@@ -4,7 +4,7 @@
 const TurniCandidate=(()=>{
  const roles=['central','admin','personal','staff'];
  const bridgeFiles=['domain.js','repository.js','sheets-port.js','server.js','export.js','integration.js','runtime-probe.js','apps-script-bridge.js'];
- const files=[...bridgeFiles,'portal-ui.js'];
+ const files=[...bridgeFiles,'portal-tools.js','portal-ui.js'];
  const portalPatch=require('./portal-patch');
  const managerAdmin=['adminTurniViewTest','adminTurniCommandTest','adminTurniRecoveryTest','adminTurniReportTest','adminTurniDraftTest'];
  const managerOwner=['turniViewTest','turniCommandTest','turniReportTest','turniDraftTest'];
@@ -50,7 +50,7 @@ const TurniCandidate=(()=>{
   out.admin[adminKey]=appendActions(out.admin[adminKey],"'adminAuditLeggiTest','adminNotificheTest'",managerAdmin)+wrapper('turniAdminCandidateTest',managerAdmin,'chiamaPonteAdminTest_');
   out.personal[ownerKey]=appendActions(out.personal[ownerKey],"'auditLeggiTest','homeMariannaTest'",managerOwner)+wrapper('turniMariannaCandidateTest',managerOwner,'chiamaPressioneMariannaPonteTest_');
   out.staff[staffKey]=appendActions(out.staff[staffKey],"'staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'",staff)+wrapper('turniStaffCandidateTest',staff,'chiamaSegnalazioneCentraleTest_',true);
-  for(const r of ['admin','personal','staff']){const k=portalPatch.keys[r];out[r][k]=portalPatch.patch(out[r][k],r,sources['portal-ui.js']);}
+  for(const r of ['admin','personal','staff']){const k=portalPatch.keys[r];out[r][k]=portalPatch.patch(out[r][k],r,portalPatch.clientSource(sources));}
   for(const r of roles)check(out[r][manifest]===input[r][manifest],'CANDIDATE_MANIFEST_CHANGED');
   return out;
  }
