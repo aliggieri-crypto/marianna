@@ -27,7 +27,7 @@ test('offline candidate preserves manifests, maintenance route and all editor-on
  assert.ok(r.blockers.includes('PROTECTED_CENTRAL_UNIT'));
  assert.deepEqual(r.changes,{central:['Codice|SERVER_JS','NotifichePonteTest|SERVER_JS','RegistrazionePrestazioniPonteTest|SERVER_JS','TurniBridgeCandidateTest|SERVER_JS'],admin:['Admin|HTML','PonteAdminClientTest|SERVER_JS'],personal:['Codice|SERVER_JS','PonteMarianna|HTML'],staff:['AreaPersonale|HTML','Codice|SERVER_JS']});
  for(const role of Object.keys(web)){assert.equal(r.web[role][m],web[role][m]);assert.equal(r.head[role][m],head[role][m]);}
- assert.ok(r.web.central['NotifichePonteTest|SERVER_JS'].includes('const result=inviaNotificheCorpoTest_();try{turniNoticeTickTest_();}'));
+ assert.ok(r.web.central['NotifichePonteTest|SERVER_JS'].includes('const result=inviaNotificheCorpoTest_();try{turniSyncLinkedTest_();turniNoticeTickTest_();}'));
  assert.equal(r.web.staff['VerificaCanaleCorrezioniTest|SERVER_JS'],undefined);
  assert.equal(r.head.staff['VerificaCanaleCorrezioniTest|SERVER_JS'],head.staff['VerificaCanaleCorrezioniTest|SERVER_JS']);
  assert.ok(r.web.central['Codice|SERVER_JS'].includes("if(req&&req.action==='maintenanceNotificationsV1')return rispostaPonte_(notifRemoteCommandTest_(req));"));
