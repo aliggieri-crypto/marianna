@@ -392,6 +392,32 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
         assert panel.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1"),role
         if role=='personal':assert not page.locator('body').evaluate("e=>e.classList.contains('menu-open')")
         page.screenshot(path=str(screens/(role+"-phone.png")),full_page=True)
+        # Exercise the generated historical interval formatter in the actual portal,
+        # using visible text nodes at both viewport sizes (no native data).
+        page.evaluate("""()=>{
+          const host=document.createElement('section');
+          host.id='fixtureHistoryReview';host.className='simple-card';
+          host.style.cssText='position:fixed;inset:72px 12px auto;max-width:620px;z-index:9999;background:white;color:#24382e;border:1px solid #87988c;border-radius:12px;padding:16px;box-sizing:border-box;overflow-wrap:anywhere';
+          const title=document.createElement('h3');title.textContent='Storico prestazioni — fixture sintetica';host.append(title);
+          for(const [row,legacy] of [
+            [{},'15/12/2026 · 09:00–10:00'],
+            [{startLocal:'2026-12-15T22:00+01:00',endLocal:'2026-12-16T06:00+01:00',compensation:{}},'legacy'],
+            [{startLocal:'2026-10-25T02:30+02:00',endLocal:'2026-10-25T02:30+01:00'},'legacy'],
+            [{startLocal:null,endLocal:null},'legacy']
+          ]){const line=document.createElement('p');line.textContent=turniHistoryInterval_(row,legacy);host.append(line);}
+          document.body.append(host);
+        }""")
+        history=page.locator('#fixtureHistoryReview')
+        expect(history).to_contain_text('15/12/2026 · 09:00–10:00')
+        expect(history).to_contain_text('15/12/2026 22:00 (UTC+01:00) – 16/12/2026 06:00 (UTC+01:00)')
+        expect(history).to_contain_text('25/10/2026 02:30 (UTC+02:00) – 25/10/2026 02:30 (UTC+01:00)')
+        expect(history).to_contain_text('Intervallo da verificare')
+        assert history.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1")
+        history.screenshot(path=str(screens/(role+'-history-label-phone.png')))
+        page.set_viewport_size({"width":1366,"height":900})
+        history.screenshot(path=str(screens/(role+'-history-label-desktop.png')))
+        page.evaluate("document.getElementById('fixtureHistoryReview').remove()")
+        print('PORTAL_HISTORY_LABEL_OK',role,flush=True)
         assert not errors,(role,errors)
         print("PORTAL_BROWSER_OK",role,flush=True)
         page.close()
