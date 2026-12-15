@@ -239,3 +239,28 @@ test('journal mail projection defaults off before archive access',()=>{
  vm.runInContext(read('modules/turni/apps-script-bridge.js'),ctx);
  assert.equal(vm.runInContext("JSON.stringify(turniJournalMailEventsTest_(null,'fixture',null))",ctx),'[]');
 });
+
+test('journal email cutover is independent of the bell and excludes past events',()=>{
+ const D=require('./domain'),B=require('./bell'),Q=require('./notice-policy'),crypto=require('node:crypto');
+ const digest=s=>crypto.createHash('sha256').update(s).digest('hex');
+ const who='a@example.invalid',actor={role:'admin',id:'mgr-'+digest('turni-manager-v1:'+who)},other={role:'owner',id:'manager-fixture'};
+ const base=Date.parse('2026-12-15T07:00:00Z'),roster=['sara'];
+ const config={activeFrom:base,graceMinutes:30,reminderMinutes:60};
+ let state=D.empty();
+ for(const [i,at] of [base,base+60000].entries())state=D.apply(state,other,{id:'event-'+i,type:'createShift',entityId:'shift-'+i,personId:'sara',start:'2026-12-16T0'+(8+i)+':00+01:00',end:'2026-12-16T'+(9+i<10?'0':'')+(9+i)+':00+01:00',mode:'agreed'},at,roster).state;
+ const lock={hasLock:()=>true},archiveId='fixture',title='Marianna – archivio test prestazioni (non usare per dati reali)';
+ const settings={TURNI_JOURNAL_EMAIL_TEST:'true',TURNI_JOURNAL_EMAIL_FROM_TEST:String(base+60000),TURNI_ENABLED_TEST:'true',ENVIRONMENT:'DEV',TURNI_ARCHIVE_ID_TEST:archiveId,SPREADSHEET_ID:archiveId,TURNI_SHEET_IDS_TEST:'{}',TURNI_NOTICE_CONFIG_TEST:JSON.stringify(config)};
+ const book={getId:()=>archiveId,getName:()=>title,getSpreadsheetTimeZone:()=> 'Europe/Rome',getSheetByName:()=>({})};
+ const ctx=vm.createContext({book,lock,PropertiesService:{getScriptProperties:()=>({getProperty:k=>settings[k]??null})},notifAdminRecipientsTest_:()=>[who,'b@example.invalid'],
+ NOTIF_TEST:{actors:['marianna','amministratore','sara']},leggiPersoneRegistrazioneAdminPonteTest_:()=>[{id:'sara',name:'Private name'}],Utilities:{},SpreadsheetApp:{},Sheets:{},LockService:{},
+ turniBuildModulesTest_:()=>({D,B,Q,R:{},P:{create(r,s,c){assert.equal(c.assertWriter(),true);return {readForBell:l=>{assert.equal(l,lock);return state;}};}},V:{digestFromUtilities:()=>digest,check(){}}}),
+ Date:class extends Date{static now(){return base+120000;}},console:{error(){}}});
+ vm.runInContext(read('modules/turni/apps-script-bridge.js'),ctx);
+ const run=expr=>JSON.parse(vm.runInContext('JSON.stringify('+expr+')',ctx));
+ const mail=run("turniJournalMailEventsTest_(book,'"+who+"',lock,true)");
+ assert.equal(mail.length,1);assert.equal(mail[0].title,'Turno confermato');assert.equal(mail[0].category,'gestione');assert.equal(mail[0].actorRole,'marianna');
+ assert.doesNotMatch(JSON.stringify(mail),/Private name|shift-1|target|personId/);
+ settings.TURNI_JOURNAL_EMAIL_FROM_TEST='';
+ assert.deepEqual(run("turniJournalMailEventsTest_(book,'"+who+"',lock)"),[]);
+ assert.throws(()=>run("turniJournalMailEventsTest_(book,'"+who+"',lock,true)"));
+});
