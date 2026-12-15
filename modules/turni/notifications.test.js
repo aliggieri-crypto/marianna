@@ -108,3 +108,52 @@ test('night shift reminder and review cross midnight',()=>{
   assert.equal(plan(s,D.instant(t('06:29','2026-12-17'))).reviews.length,0);
   assert.equal(plan(s,D.instant(t('06:30','2026-12-17'))).reviews.length,1);
 });
+
+const Q=require('./notice-policy'),crypto=require('node:crypto');
+const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+test('maintenance policy requires the same active marker and stops during pause or replacement',()=>{
+ const id='a'.repeat(32);let s={pause:null,active:{id}};
+ const lease=Q.lease(()=>s,id);lease.assertActive();
+ s={pause:{id:'b'.repeat(32)},active:{id}};err(()=>lease.assertActive(),'NOTICE_GUARD_REQUIRED');
+ s={pause:null,active:{id:'b'.repeat(32)}};err(()=>lease.assertActive(),'NOTICE_GUARD_REQUIRED');
+ s={pause:null,active:null};err(()=>lease.assertActive(),'NOTICE_GUARD_REQUIRED');
+});
+test('partial channel activation cannot consume portal or reminder claims',()=>{
+ assert.deepEqual(Q.settings({enabled:false}),{enabled:false});
+ const config=Q.settings({...cfg,enabled:true});
+ assert.equal(plan(shift(),at('08:30'),config).candidates.length,0);
+ const p=plan(shift(),at('11:12'),config);
+ assert.equal(p.candidates.length,2);assert.ok(p.candidates.every(x=>x.channel==='email'&&x.kind==='review'));
+ assert.equal(p.reviews.length,1);
+ err(()=>Q.settings({...cfg,enabled:true,activeFrom:0}),'INVALID_NOTICE_CONFIG');
+});
+test('admin recipients are pseudonymous and only immediate existing preferences permit this channel',()=>{
+ const emails=['a@example.invalid','b@example.invalid'],d=Q.adminDirectory(emails,hash);
+ assert.equal(d.size,2);assert.ok([...d.keys()].every(id=>/^mgr-[a-f0-9]{64}$/.test(id)));
+ assert.equal(d.get('mgr-'+hash('turni-manager-v1:'+emails[0])),emails[0]);
+ err(()=>Q.adminDirectory([emails[0],emails[0]],hash),'INVALID_RECIPIENTS');
+ const prefs={mode:'immediate',actors:[a.id],categories:['prestazioni']};
+ assert.equal(Q.eligiblePreferences(prefs,a.id),true);
+ for(const p of [{...prefs,mode:'daily'},{...prefs,mode:'off'},{...prefs,actors:[]},{...prefs,categories:[]}])assert.equal(Q.eligiblePreferences(p,a.id),false);
+});
+test('possible manual service, pending save or invalid times prevent a missing-service email',()=>{
+ const row=shift().shifts[0],record={id:'perf-a',personId:a.id,date:'2026-12-16',start:'09:45',end:'10:00',status:'Approvato'};
+ assert.equal(Q.absence(D,row,[]),true);
+ assert.equal(Q.absence(D,row,[record]),false);
+ assert.equal(Q.absence(D,row,[record],[record.id]),false);
+ assert.equal(Q.absence(D,row,[{...record,personId:'staff-b'}]),true);
+ assert.equal(Q.absence(D,row,[{...record,start:'10:42',end:'11:00'}]),true);
+ assert.equal(Q.absence(D,row,[{...record,status:'Annullato'}]),true);
+ for(const r of [{...record,start:'invalid'},{...record,status:'unknown'},{...record,date:'2026-02-31'}])assert.equal(Q.absence(D,row,[r]),false);
+ assert.equal(Q.absence(D,{...row,performanceIntent:{id:'pending'}},[]),false);
+ assert.equal(Q.absence(D,row,[{...record,start:'07:00',end:'08:00'},{...record,start:'07:00',end:'08:00'}]),false);
+ const early=punch(shift(),'clockIn',at('08:45')).shifts[0];
+ assert.equal(Q.absence(D,early,[{...record,start:'08:50',end:'09:00'}]),false);
+});
+test('overnight and ambiguous service evidence do not lead to automatic linking or a false alert',()=>{
+ const row=shift({start:t('22:00'),end:t('06:00','2026-12-17')}).shifts[0];
+ const r={id:'p',personId:a.id,date:'2026-12-17',start:'05:00',end:'05:15',status:'In attesa'};
+ assert.equal(Q.absence(D,row,[r]),false);
+ const dst={...row,start:D.instant('2027-10-31T01:00+02:00'),end:D.instant('2027-10-31T04:00+01:00')};
+ assert.equal(Q.absence(D,dst,[{...r,date:'2027-10-31',start:'02:10',end:'02:20'}]),false);
+});
