@@ -1,0 +1,93 @@
+name: Marianna TEST - approval candidate read-only native review
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-approval-native-review.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ab90509bf25a0710beb36144d97410a10fa4b7ed
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Materialize candidate in memory from verified TEST native sources
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, json, subprocess
+          try:
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              m=runpy.run_path('tools/test-release-materializer.py')
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              expected={'central':59,'admin':81,'personal':74,'staff':35}
+              web={}; head={}
+              for role in sorted(a.ROLES):
+                  s=adapter.observe(role)
+                  digest=m['boot'].WEB_DIGEST if role=='central' else a.TEST_DIGESTS[role]
+                  require(s.version==expected[role] and i.digest(s.published)==digest,'baseline_drift')
+                  if role=='central':
+                      m['reconciliation'](adapter.read_version(role,55),adapter.read_version(role,58),s.published,s.editor)
+                  elif role=='staff':
+                      require(adapter.read_version(role,37)==s.editor,'staff_backup_drift')
+                  else:
+                      require(s.editor==s.published,'unexpected_editor_delta')
+                  web[role]={'|'.join(k):v for k,v in s.published.items()}
+                  head[role]={'|'.join(k):v for k,v in s.editor.items()}
+              # No credentials passed to Node, no native sources written to disk,
+              # artifacts, logs or repository. Suppress compiler source snippets.
+              js=r"""
+          const fs=require('node:fs'),vm=require('node:vm');
+          const C=require('./tools/approval-hotfix-candidate.cjs');
+          try{
+            const input=JSON.parse(fs.readFileSync(0,'utf8'));
+            for(const role of ['admin','personal']){
+              const patch=role==='admin'?C.patchAdmin:C.patchPersonal;
+              const template=fs.readFileSync(role==='admin'?'backend/Admin.html':'backend/PonteMarianna.html','utf8');
+              const anchor=role==='admin'?'function adminSamePrestazione_(':'function sameReviewItem_(';
+              const keys=Object.keys(input.web[role]).filter(k=>k.endsWith('|HTML')&&input.web[role][k].includes(anchor));
+              if(keys.length!==1||input.web[role][keys[0]]!==input.head[role][keys[0]])throw Error('scope');
+              const key=keys[0],source=input.web[role][key],candidate=patch(source,template);
+              if(source===candidate)throw Error('empty');
+              const scripts=[...candidate.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)];
+              if(!scripts.length)throw Error('syntax');
+              for(const [,script] of scripts)new vm.Script(script);
+              console.log('APPROVAL_NATIVE_CANDIDATE_OK',role,1,scripts.length);
+            }
+            console.log('APPROVAL_NATIVE_SCOPE admin=1 personal=1 central=0 staff=0');
+          }catch(e){console.log('APPROVAL_NATIVE_STOP',e.name==='SyntaxError'?'SYNTAX_ERROR':'ANCHOR_OR_SCOPE');process.exitCode=1;}
+          """
+              p=subprocess.run(['node','-e',js],input=json.dumps({'web':web,'head':head}),text=True,capture_output=True,env={'PATH':os.environ['PATH']},timeout=30)
+              for line in p.stdout.splitlines():
+                  if re.fullmatch(r'APPROVAL_NATIVE_CANDIDATE_OK (admin|personal) 1 [0-9]+',line) or line=='APPROVAL_NATIVE_SCOPE admin=1 personal=1 central=0 staff=0' or re.fullmatch(r'APPROVAL_NATIVE_STOP [A-Z_]+',line):print(line,flush=True)
+              require(p.returncode==0,'candidate_review_failed')
+              print('READ_ONLY_REVIEW_COMPLETE; no publication or mutation',flush=True)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('READ_ONLY_REVIEW_STOP',code,flush=True)
+              raise SystemExit(1)
+          PY
