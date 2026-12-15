@@ -48,7 +48,8 @@ const TurniNoticePolicy=(()=>{
   if(row.performanceIntent)return 'reservation'; // pending registration, no false missing-service email
   // Compare the programmed interval and known punches. Uncertain local times
   // or malformed records on relevant dates suppress the alert, never link.
-  const a=Math.min(row.start,row.attendance?.inAt??row.start),b=Math.max(row.end,row.attendance?.outAt??row.end);
+  const approved=row.attendanceCorrection?.status==='approved'?row.attendanceCorrection:null;
+  const a=Math.min(row.start,row.attendance?.inAt??row.start,approved?.start??row.start),b=Math.max(row.end,row.attendance?.outAt??row.end,approved?.end??row.end);
   const first=local(a).slice(0,10),last=local(b).slice(0,10);
   const seen=new Set();let overlap=false;
   for(const r of records){
