@@ -1,0 +1,21 @@
+name: Marianna DEV - approval preflight regression
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'backend/Admin.html'
+      - 'tests/admin-session-navigation.test.cjs'
+      - '.github/workflows/marianna-admin-approval-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  approval:
+    if: github.ref == 'refs/heads/dev-ottimizzazione'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: node --test tests/admin-session-navigation.test.cjs tests/marianna-section-reuse.test.cjs tests/assistant-section-reuse.test.cjs tests/pressure-session-reuse.test.cjs
