@@ -1,0 +1,30 @@
+name: Marianna turni - anteprima Chromium isolata
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'modules/turni/preview*'
+      - '.github/workflows/marianna-turni-browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: |
+          node --check modules/turni/preview.js
+          python -m py_compile modules/turni/preview-browser.py
+          python -m pip install playwright==1.51.0
+      - name: Browser with local synthetic data
+        run: python modules/turni/preview-browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: turni-preview-synthetic
+          path: turni-screenshots/
+          retention-days: 7
+          if-no-files-found: warn
