@@ -393,7 +393,7 @@ test('native trigger restoration blocks staff backlog and uncertain mail without
  ScriptApp:{getProjectTriggers:()=>Array.from({length:created},()=>({getHandlerFunction:()=> 'inviaNotificheProgrammateTest'})),newTrigger(){assert.ok(held);return {timeBased(){return this;},everyMinutes(){return this;},create(){created++;}};}},
  MailApp:{getRemainingDailyQuota:()=>10,sendEmail(){throw Error('unexpected send');}},console:{log(){}}});
  vm.runInContext(src,ctx);
- ctx.notifOwnerEditorTest_=()=>book;ctx.notifAdminRecipientsTest_=()=>[who];
+ ctx.notifOwnerEditorTest_=()=>book;ctx.notifAdminRecipientsTest_=()=>[who];ctx.notifPrefsTest_=()=>({mode:'off'});
  const run=()=>JSON.parse(vm.runInContext('JSON.stringify(ripristinaNotificheTest())',ctx));
  let result=run();assert.equal(result.arretratiInviabili,1);assert.equal(result.esito,'BLOCCATO_ARRETRATI_O_STATI_INCERTI');assert.equal(created,0);
  pending=0;rows=[['staff-turni:sara','fixture','DA_VERIFICARE',new Date()]];result=run();assert.equal(result.statiIncerti,1);assert.equal(created,0);
