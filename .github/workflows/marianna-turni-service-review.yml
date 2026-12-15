@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: f88bd428fd3928a520b6c4006ede6598341ee4e6
+          ref: 651d7f5a3d984ec41bba61da7d9145e557d65842
           fetch-depth: 0
           persist-credentials: false
       - name: Materialize candidate in memory from verified TEST native sources
@@ -44,12 +44,18 @@ jobs:
                   return i.api_get(url,project if kind=='project' else deploy)
               ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
               adapter=a.GoogleAdapter('TEST',ids,request)
-              expected={'central':59,'admin':81,'personal':74,'staff':35}
-              web={}; head={}
+              expected={'central':59,'admin':82,'personal':75,'staff':35}
+              web={}; head={}; before={}
               for role in sorted(a.ROLES):
                   s=adapter.observe(role)
                   digest=m['boot'].WEB_DIGEST if role=='central' else a.TEST_DIGESTS[role]
-                  require(s.version==expected[role] and i.digest(s.published)==digest,'baseline_drift')
+                  require(s.version==expected[role],'baseline_version_drift')
+                  if role in ('admin','personal'):
+                      previous=adapter.read_version(role,81 if role=='admin' else 74)
+                      require(i.digest(previous)==digest,'approval_native_backup_drift')
+                      before[role]={'|'.join(k):v for k,v in previous.items()}
+                  else:
+                      require(i.digest(s.published)==digest,'baseline_drift')
                   if role=='central':
                       m['reconciliation'](adapter.read_version(role,55),adapter.read_version(role,58),s.published,s.editor)
                   elif role=='staff':
@@ -66,6 +72,14 @@ jobs:
           try{
             const input=JSON.parse(fs.readFileSync(0,'utf8'));
             const sources=Object.fromEntries(C.files.map(n=>[n,fs.readFileSync('modules/turni/'+n,'utf8')]));
+            const A=require('./tools/approval-hotfix-candidate.cjs');
+            for(const role of ['admin','personal']){
+              const prior=input.before[role],current=input.web[role],key=role==='admin'?'Admin|HTML':'PonteMarianna|HTML';
+              const template=fs.readFileSync(role==='admin'?'backend/Admin.html':'backend/PonteMarianna.html','utf8');
+              const updated={...prior,[key]:(role==='admin'?A.patchAdmin:A.patchPersonal)(prior[key],template)};
+              if(JSON.stringify(Object.keys(updated).sort())!==JSON.stringify(Object.keys(current).sort())||Object.keys(updated).some(k=>updated[k]!==current[k]))throw Error('approval_baseline_mismatch');
+              console.log('APPROVAL_BASELINE_EXACT',role);
+            }
             const anchors=[
               ['central','Codice|SERVER_JS','maintenance',"if(req&&req.action==='maintenanceNotificationsV1')return rispostaPonte_(notifRemoteCommandTest_(req));"],
               ['central','Codice|SERVER_JS','manager_allowlist',"'auditLeggiTest','homeMariannaTest'"],
@@ -97,9 +111,9 @@ jobs:
             console.log('CANDIDATE_REVIEW_OK protected central unit; editor deltas preserved; release blocked');
           }catch(e){console.log('CANDIDATE_REVIEW_STOP',typeof e.code==='string'&&/^(CANDIDATE|PORTAL|SERVICE_CANDIDATE)_[A-Z_]+$/.test(e.code)?e.code:e.name==='SyntaxError'?'SYNTAX_ERROR':'REVIEW_ERROR');process.exitCode=1;}
           """
-              p=subprocess.run(['node','-e',js],input=json.dumps({'web':web,'head':head}),text=True,capture_output=True,env={'PATH':os.environ['PATH']},timeout=30)
+              p=subprocess.run(['node','-e',js],input=json.dumps({'web':web,'head':head,'before':before}),text=True,capture_output=True,env={'PATH':os.environ['PATH']},timeout=30)
               for line in p.stdout.splitlines():
-                  if re.fullmatch(r'LEGACY_LOCAL_PATHS (admin|central|personal|staff) (web|head) [0-9]+',line) or re.fullmatch(r'ANCHOR_CHECK (admin|central|personal|staff) (web|head) [a-z_]+ -?[0-9]+',line) or re.fullmatch(r'CANDIDATE_SCOPE (admin|central|personal|staff) [0-9]+',line) or line=='CANDIDATE_REVIEW_OK protected central unit; editor deltas preserved; release blocked' or re.fullmatch(r'CANDIDATE_REVIEW_STOP [A-Z_]+',line):print(line,flush=True)
+                  if re.fullmatch(r'APPROVAL_BASELINE_EXACT (admin|personal)',line) or re.fullmatch(r'LEGACY_LOCAL_PATHS (admin|central|personal|staff) (web|head) [0-9]+',line) or re.fullmatch(r'ANCHOR_CHECK (admin|central|personal|staff) (web|head) [a-z_]+ -?[0-9]+',line) or re.fullmatch(r'CANDIDATE_SCOPE (admin|central|personal|staff) [0-9]+',line) or line=='CANDIDATE_REVIEW_OK protected central unit; editor deltas preserved; release blocked' or re.fullmatch(r'CANDIDATE_REVIEW_STOP [A-Z_]+',line):print(line,flush=True)
               require(p.returncode==0,'candidate_review_failed')
               print('READ_ONLY_REVIEW_COMPLETE; no publication or mutation',flush=True)
           except Exception as e:
