@@ -17,6 +17,13 @@ mock=r"""
  for(const [id,personId,start,end,mode,a] of [['one','sara','09:00','12:00','agreed',admin],['two','sonia','14:00','17:00','agreed',admin],['three','sara','15:00','16:00','proposed',role==='staff'?admin:staff]])
   apply(a,{id:'fixture-'+(++n),type:'createShift',entityId:id,personId,start:'2026-12-15T'+start+'+01:00',end:'2026-12-15T'+end+'+01:00',mode});
  apply(admin,{id:'fixture-request',type:'openAvailability',entityId:'request-one',from:'2026-12-15',to:'2026-12-20',recipients:roster});
+ if(role!=='staff'){
+  apply(admin,{id:'fixture-recovery',type:'createShift',entityId:'recovery',personId:'sara',start:'2026-12-15T12:15+01:00',end:'2026-12-15T13:15+01:00',mode:'agreed'});
+  apply(staff,{id:'fixture-recovery-in',type:'clockIn',entityId:'recovery',expectedRevision:1},Date.parse('2026-12-15T12:15+01:00'));
+  apply(staff,{id:'fixture-recovery-out',type:'clockOut',entityId:'recovery',expectedRevision:2},Date.parse('2026-12-15T13:15+01:00'));
+  const id='33333333-3333-4333-8333-333333333333',digest='a'.repeat(64);
+  state=D.reserveVerifiedPerformanceSave(state,staff,{id:'fixture-reservation',type:'reservePerformanceSave',entityId:'recovery',expectedRevision:3,performanceId:id,payloadDigest:digest},Date.parse('2026-12-15T13:16+01:00'),roster,{kind:'validatedPerformanceSave',id,shiftId:'recovery',personId:'sara',payloadDigest:digest}).state;
+ }
  window.turniLoseOnce=false;window.turniAnnulOnce=false;window.turniBellRead=false;
  window.turniCalls=[];window.turniDelay=10;window.turniWrongRole=false;window.turniFail=false;
  window.confirm=()=>true;
@@ -27,7 +34,7 @@ mock=r"""
   return (...args)=>{if(name===expected){
    const op=args[role==='staff'?1:0],payload=args[role==='staff'?2:1];window.turniCalls.push({op,payload});
    const response=()=>{if(window.turniFail){fail({message:'Fixture error'});return;}
-    if(op==='view'){const v=D.view(state,actor,roster);return ok({test:true,ok:true,role:window.turniWrongRole?'other':role,writeBlocked:false,context:{serverNow:now,performanceEnabled:true,personId:role==='staff'?'sara':null,people:roster.filter(id=>role!=='staff'||id===actor.id).map(id=>({id,name:people[id]}))},data:{...v,shifts:v.shifts.map(s=>({...s,attendance:role==='staff'?s.attendance:D.attendanceView(s)}))}});}
+    if(op==='view'){const v=D.view(state,actor,roster);return ok({test:true,ok:true,role:window.turniWrongRole?'other':role,writeBlocked:false,context:{serverNow:now,performanceEnabled:true,personId:role==='staff'?'sara':null,people:roster.filter(id=>role!=='staff'||id===actor.id).map(id=>({id,name:people[id]}))},data:{...v,shifts:v.shifts.map(s=>({...s,attendance:role==='staff'?s.attendance:D.attendanceView(s),...(role==='staff'?{}:{reservationState:s.performanceIntent?(['reserved','notWritten'].includes(s.performanceIntent.phase)?'closable':'uncertain'):null})}))}});}
     if(op==='command'){const c=payload.command;try{const result=apply(actor,c,c.type==='clockOut'?now+15*60000:now);
       if(window.turniLoseOnce){window.turniLoseOnce=false;return fail({message:'Synthetic response lost'});}
       return ok({test:true,ok:true,result:result.result,replayed:result.replayed});}catch(e){return ok({test:true,ok:false,code:e.code||'SERVICE_UNAVAILABLE'});}}
@@ -41,6 +48,13 @@ mock=r"""
      state=linked.state;
      // Simulate save success with response lost; next action must only reconcile.
      return fail({message:'Synthetic response lost'});
+    }
+    if(op==='retire'){
+     if(role==='staff')return fail({message:'Not allowed'});
+     const row=state.shifts.find(s=>s.id===payload.shiftId),p=row?.performanceIntent;
+     if(!p||!['reserved','notWritten'].includes(p.phase)||!payload.reason)return fail({message:'Invalid fixture retirement'});
+     try{state=D.fenceVerifiedPerformanceSave(state,actor,{id:payload.operationId,type:'retirePerformanceSave',entityId:row.id,expectedRevision:payload.expectedRevision,performanceId:p.id,reason:payload.reason},now+4*3600000,roster,{kind:'retirePerformanceSave',id:p.id,shiftId:row.id,personId:row.personId,payloadDigest:p.payloadDigest,unused:true}).state;
+     return ok({test:true,ok:true,role,data:{status:'retired'}});}catch(e){return fail({message:'Invalid retirement'});}
     }
     if(op==='associationoptions'){
      const row=state.shifts.find(s=>s.id===payload.shiftId);
@@ -184,6 +198,17 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             expect(panel.locator(".tu-detail").first).to_contain_text("Confermato")
             expect(panel.locator(".tu-detail").first).to_contain_text("Da verificare")
             print("PORTAL_VOID_LINK_OK",role,flush=True)
+            panel.locator("[data-turni-shift=recovery]").click()
+            expect(panel.get_by_role("button",name="Cerca prestazioni",exact=True)).to_have_count(0)
+            form=panel.locator("details").filter(has=page.get_by_text("Sblocca registrazione non eseguita",exact=True))
+            form.locator("summary").click()
+            form.locator("[name=reason]").fill("Archivio verificato")
+            page.screenshot(path=str(screens/(role+"-retire-reservation.png")),full_page=True)
+            form.get_by_role("button",name="Verifica e sblocca",exact=True).click()
+            expect(panel.locator(".tu-status")).to_contain_text("Tentativo chiuso")
+            expect(panel.get_by_role("button",name="Cerca prestazioni",exact=True)).to_be_visible()
+            assert page.evaluate("window.turniCalls.filter(x=>x.op==='retire').length===1 && window.turniCalls.filter(x=>x.op==='save').length===0")
+            print("PORTAL_RETIRE_RESERVATION_OK",role,flush=True)
         panel.locator("[data-turni-shift=three]").click()
         panel.get_by_role("button",name="Conferma turno",exact=True).click()
         expect(panel.locator(".tu-detail").first).to_contain_text("Confermato")
