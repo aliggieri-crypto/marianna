@@ -1,0 +1,48 @@
+name: Marianna TEST - publish isolated approvals hotfix
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['tools/approval-test-scoped-release-request.json']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    environment: marianna-dev
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: c33efe30e10acb5def039ebfc8fb59958385a6bf
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate single-use public request (no private identifiers)
+        run: |
+          git show "${GITHUB_SHA}:tools/approval-test-scoped-release-request.json" > "$RUNNER_TEMP/approval-request.json"
+          python3 - <<'PY'
+          import json,os,re
+          with open(os.path.join(os.environ['RUNNER_TEMP'],'approval-request.json')) as f: r=json.load(f)
+          assert set(r)=={'operation','request','executor'}
+          assert r['operation']=='TEST_APPROVAL_HOTFIX'
+          assert r['executor']=='c33efe30e10acb5def039ebfc8fb59958385a6bf'
+          assert re.fullmatch(r'[a-f0-9]{32}',r['request'])
+          with open(os.environ['GITHUB_ENV'],'a') as f:f.write('RELEASE_REQUEST='+r['request']+'\n')
+          PY
+      - name: Publish only approved HTML and verify native readback
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_DOC_ID }}
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_CREDENTIALS }}
+        run: python3 tools/approval-test-scoped-release.py --publish
