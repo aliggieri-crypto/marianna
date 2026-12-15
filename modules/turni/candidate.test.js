@@ -159,3 +159,46 @@ test('candidate admin email wiring uses the existing marker, fresh preferences a
   const x=fixture(scenario);assert.equal(x.calls,0);assert.equal(x.claims,0);
  }
 });
+
+test('native bell candidate merges role-scoped turni events and marks them under the same lock, without adding them to legacy mail',()=>{
+ const r=prepared(),src=r.web.central['NotificheComuniTest|SERVER_JS'];
+ const begin=src.indexOf('function notifRecipientTest_('),end=src.indexOf('/** Solo editor proprietario ponte TEST.',begin);
+ assert.ok(begin>=0&&end>begin);
+ const legacy={key:'a'.repeat(64),time:1,title:'Legacy',actorName:'A',description:'D',category:'gestione',section:'audit'};
+ const turni={key:'b'.repeat(64),time:2,title:'Turno da verificare',detail:'Dettaglio',turni:true,section:'turniplan'};
+ let locked=false,readRows=[],projections=0,appends=0;
+ const lock={tryLock(){assert.equal(locked,false);locked=true;return true;},hasLock:()=>locked,releaseLock(){locked=false;}};
+ const book={getSheetByName:()=>({appendRow(r){assert.ok(locked);readRows.push(r);appends++;}})};
+ const ctx=vm.createContext({book,LockService:{getScriptLock:()=>lock},NOTIF_TEST:{reads:'reads'},PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'false'})},
+  notifRowsTest_:()=>readRows,notifEventsTest_:()=>[legacy],notifVisibleTest_:()=>true,
+  turniBellEventsTest_(b,role,identity,held){projections++;if(held){assert.equal(held,lock);assert.ok(locked);}return identity==='manager@example.invalid'?[turni]:[];}});
+ vm.runInContext(src.slice(begin,end),ctx);
+ const run=expr=>JSON.parse(vm.runInContext('JSON.stringify('+expr+')',ctx));
+ let list=run("notifListCoreTest_(book,'admin','manager@example.invalid',false)");
+ assert.equal(list.total,2);assert.equal(list.entries[0].section,'turniplan');assert.equal(list.entries[0].detail,'Dettaglio');assert.equal(list.entries[0].correction,undefined);
+ const other=run("notifListCoreTest_(book,'admin','other@example.invalid',false)");assert.equal(other.total,1);
+ assert.throws(()=>run("notifMarkCoreTest_(book,'admin','other@example.invalid','"+turni.key+"',false)"));
+ const marked=run("notifMarkCoreTest_(book,'admin','manager@example.invalid','"+turni.key+"',false)");
+ assert.equal(marked.entries.find(e=>e.id===turni.key).read,true);assert.equal(appends,1);assert.equal(locked,false);
+ run("notifMarkCoreTest_(book,'admin','manager@example.invalid','"+turni.key+"',false)");assert.equal(appends,1);
+ assert.equal(run("notifMarkCoreTest_(book,'admin','manager@example.invalid','',true,1)").unread,0);
+ assert.equal(projections,6);
+ // The scheduler source still consumes only legacy events.
+ assert.ok(r.web.central['NotifichePonteTest|SERVER_JS'].includes('events=notifEventsTest_(book).slice().reverse()'));
+});
+test('staff bell bridge derives identity from signed envelope, bounds mark-all replay and retains disabled legacy path',()=>{
+ const r=prepared();let called=[];
+ const ctx=vm.createContext({archivioPonte_:()=>({}),verificaFirmaStaffCentraleTest_:req=>({person:req.person,payload:req.data}),
+  notifListCoreTest_:(b,role,person)=>{called.push([role,person]);return {test:true,entries:[]};},
+  notifMarkCoreTest_:(b,role,person,id,all,at)=>{called.push([role,person,id,all,at]);return {test:true,entries:[]};}});
+ vm.runInContext(read('modules/turni/apps-script-bridge.js'),ctx);
+ const run=body=>JSON.parse(vm.runInContext('JSON.stringify(turniStaffBellTest_('+JSON.stringify(body)+'))',ctx));
+ const base={action:'staffTurniBellTest',person:'sara',timestamp:123};
+ assert.equal(run({...base,data:{person:'sara',action:'list'}}).ok,true);
+ assert.equal(run({...base,data:{person:'sara',action:'mark',id:'',all:true}}).ok,true);
+ assert.equal(run({...base,data:{person:'sara',action:'mark',id:'',all:true,role:'admin'}}).ok,false);
+ assert.deepEqual(called,[['staff','sara'],['staff','sara','',true,123]]);
+ const staff=r.web.staff['Codice|SERVER_JS'];
+ assert.ok(staff.includes("getProperty('TURNI_BELL_CLIENT_TEST')==='true'?chiamaSegnalazioneCentraleTest_"));
+ assert.ok(r.web.central['Codice|SERVER_JS'].includes("req.action==='staffTurniBellTest'"));
+});
