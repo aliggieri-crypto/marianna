@@ -16,13 +16,34 @@ const TurniPerformanceHandoff=(()=>{
   check(uuid(out.id)&&keys.slice(1,8).every(k=>typeof out[k]==='string')&&Number.isSafeInteger(out.ticketCents)&&typeof out.withForfait==='boolean','INVALID_COMMAND');
   return out;
  }
- function create({repository,domain,integration,digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative,readManualAssociation=null}){
+ function create({repository,domain,integration,digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative,readManualAssociation=null,readLinkedStatus=null}){
   check(repository&&[digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
   const hash=v=>{const h=digest(canonical(v));check(/^[a-f0-9]{64}$/.test(h),'INVALID_DIGEST');return h;};
   function reconcile(actor,roster,shiftId){
    check(authorize(actor)===true,'FORBIDDEN');
    const row=repository.inspectPerformanceReservation(actor,shiftId,roster);
-   if(!row.intent)return {status:row.performance?.status==='registered'?'linked':'noReservation'};
+   if(!row.intent){
+    if(row.performance?.status==='annulled')return {status:'annulled'};
+    if(row.performance?.status!=='registered')return {status:'noReservation'};
+    if(typeof readLinkedStatus!=='function')return {status:'linked'};
+    try{
+     const query={shiftId,personId:row.personId,performanceId:row.performance.id};
+     const verify=q=>{
+      check(authorize(actor)===true,'FORBIDDEN');
+      const e=readLinkedStatus(q);
+      check(e&&e.id===q.performanceId&&e.personId===q.personId&&e.shiftId===q.shiftId&&['registered','annulled'].includes(e.status),'INVALID_PERFORMANCE_EVIDENCE');
+      return e;
+     };
+     const evidence=repository.readProjection(actor,roster,state=>{
+      const current=state.shifts.find(s=>s.id===shiftId);
+      check(current&&current.revision===row.revision&&current.performance?.id===query.performanceId&&current.performance.status==='registered','PERFORMANCE_SAVE_REVIEW_REQUIRED');
+      return verify(query);
+     });
+     if(evidence.status==='registered')return {status:'linked'};
+     repository.recordPerformance(actor,{id:'handoff-void-'+query.performanceId,type:'voidPerformanceLink',entityId:shiftId,expectedRevision:row.revision,performanceId:query.performanceId},clock(),roster,verify);
+     return {status:'annulled'};
+    }catch(e){return {status:'reviewRequired'};}
+   }
    const p=row.intent;
    if(actor.role==='staff')check(p.actorId===actor.id&&p.actorRole===actor.role,'FORBIDDEN');
    try{
