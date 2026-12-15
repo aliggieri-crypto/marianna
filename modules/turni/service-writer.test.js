@@ -56,7 +56,7 @@ test('private extended writer atomically saves one 24-field row and matching aud
  assert.equal(writer.deployable,false);assert.equal(writer.writerAllowed,false);
  assert.equal(run(f,p).hours,8);
  assert.equal(f.rows.length,1);assert.equal(f.auditRows.length,1);assert.equal(f.batches(),1);assert.equal(f.guards(),2);assert.equal(f.locked(),false);
- const row=f.rows[0];assert.equal(row.length,24);assert.equal(row[7],8);assert.equal(row[14],'In attesa');assert.equal(row[19],'=fixture');assert.equal(row[21],'Non saldato');assert.deepEqual(row.slice(22),[p.startLocal,p.endLocal]);
+ const row=f.rows[0];assert.equal(row.length,24);assert.equal(row[7],8);assert.equal(row[14],'In attesa');assert.equal(row[19],'=fixture');assert.equal(row[21],'Non saldato');assert.deepEqual(Array.from(row.slice(22)),[p.startLocal,p.endLocal]);
  assert.equal(f.auditRows[0][4],p.id);
  assert.throws(()=>run(f,p),/Identificativo già utilizzato/);assert.equal(f.batches(),1);
 });
