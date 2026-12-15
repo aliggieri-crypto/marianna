@@ -1,7 +1,7 @@
 'use strict';
 // Combined review-only candidate. No release API, no writer activation.
 // The accounting helpers are scoped and initialized lazily per project.
-const T=require('./candidate'),R=require('./service-readers'),C=require('./service-corrections'),J=require('./service-journal'),P=require('./service-reports'),G=require('./service-guards');
+const T=require('./candidate'),R=require('./service-readers'),C=require('./service-corrections'),J=require('./service-journal'),P=require('./service-reports'),G=require('./service-guards'),E=require('./service-evidence');
 const roles=['central','admin','personal','staff'],key=n=>n+'|SERVER_JS',helper=key('TurniServiceCandidateTest');
 const files=[...T.files,'service-interval.js'];
 const names=['turniExtendedRows_','turniServiceInterval_','turniServiceDuration_','turniServiceClock_','turniCorrectionInput_','turniCorrectionOverlap_','turniJournalRow_','turniJournalPlan_','turniJournalReadRow_','turniReportIntervalText_'];
@@ -66,12 +66,13 @@ function patch(input,sources){
  return out;
 }
 function prepare(web,head,sources){
- const base=T.prepare(web,head,sources),w=patch(base.web,sources),h=patch(base.head,sources);
+ const evidence=E.patch(sources);
+ const base=T.prepare(web,head,evidence),w=patch(base.web,sources),h=patch(base.head,sources);
  for(const role of roles){
   check(JSON.stringify(diff(w[role],h[role]))===JSON.stringify(diff(web[role],head[role])),'SERVICE_CANDIDATE_DELTA_CHANGED');
   for(const k of diff(web[role],head[role]))check(w[role][k]===web[role][k]&&h[role][k]===head[role][k],'SERVICE_CANDIDATE_DELTA_MODIFIED');
   check(w[role]['appsscript|JSON']===web[role]['appsscript|JSON'],'SERVICE_CANDIDATE_MANIFEST');
  }
- return {web:w,head:h,changes:Object.fromEntries(roles.map(r=>[r,diff(web[r],w[r])])),executable:false,releaseAllowed:false,writerAllowed:false,blockers:[...base.blockers,'EXTENDED_WRITER_NOT_IMPLEMENTED','EXTENDED_EVIDENCE_NOT_IMPLEMENTED','REMAINING_CONSUMERS','SCHEMA_CONSENT_REQUIRED']};
+ return {web:w,head:h,changes:Object.fromEntries(roles.map(r=>[r,diff(web[r],w[r])])),executable:false,releaseAllowed:false,writerAllowed:false,blockers:[...base.blockers,'EXTENDED_WRITER_NOT_IMPLEMENTED','EXTENDED_EVIDENCE_RUNTIME_NOT_VERIFIED','REMAINING_CONSUMERS','SCHEMA_CONSENT_REQUIRED']};
 }
 module.exports={files,prepare,scopedRuntime};
