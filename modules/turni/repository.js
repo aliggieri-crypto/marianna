@@ -102,14 +102,16 @@ const TurniRepository = (() => {
     function read() {
       const image=port.load();
       const state=decode(image,digest);
+      check(image.version===0?image.lastCommit===null:typeof image.lastCommit==='string'&&image.lastCommit.length>0,'INVALID_COMMIT_MARKER');
       return {image,state};
     }
     function recoverLocked() {
       const p=port.pending();
       if(!p)return {status:'clean'};
+      check(typeof p.operationId==='string'&&p.operationId.length>0&&Number.isSafeInteger(p.fromVersion)&&p.fromVersion>=0&&p.toVersion===p.fromVersion+1&&[p.fromDigest,p.toDigest].every(h=>typeof h==='string'&&/^[a-f0-9]{64}$/.test(h)),'INVALID_STORAGE_INTENT');
       const current=read().image;
       if(current.version===p.toVersion&&current.digest===p.toDigest&&current.lastCommit===p.operationId) {
-        port.finish(p);
+        check(port.finish(clone(p))===true&&!port.pending(),'STORAGE_FINISH_UNCONFIRMED');
         return {status:'committed',operationId:p.operationId};
       }
       // Even if baseline looks unchanged, a transport error is not proof
@@ -130,6 +132,7 @@ const TurniRepository = (() => {
         // begin must be durable and exclusive, and reject existing pending.
         // Do not invoke commit if durable acknowledgement is missing.
         check(port.begin(clone(intent))===true,'STORAGE_INTENT_UNCONFIRMED');
+        check(canonical(port.pending())===canonical(intent),'STORAGE_INTENT_UNCONFIRMED');
         let transportError=false;
         try {
           check(port.commit(clone(intent),clone(changes))===true,'STORAGE_COMMIT_UNCONFIRMED');
