@@ -12,7 +12,7 @@ const TurniExport=(()=>{
  const instant=ms=>ms==null?'':it(day(ms))+' '+tf.format(ms);
  const statuses={confirmed:'Confermato',proposed:'Da confermare',cancelled:'Annullato',declined:'Rifiutato'};
  const attendance={notClocked:'Non timbrato',clockedIn:'Entrata registrata',draftRequired:'Bozza da salvare',registered:'Prestazione registrata',reviewRequired:'Da verificare',notPerformed:'Non svolto'};
- const reasons={missingPerformance:'Prestazione mancante',missingClockOut:'Uscita non timbrata',draftNotSaved:'Bozza non salvata',performanceAnnulled:'Collegamento o salvataggio da verificare'};
+ const reasons={missingPerformance:'Turno senza timbrature o collegamento',missingClockOut:'Uscita non timbrata',missingClockIn:'Entrata non timbrata',timeCorrectionRequired:'Orari effettivi da verificare',overnightReview:'Prestazione oltre mezzanotte da verificare',dstReview:'Cambio ora / orario ambiguo da verificare',draftNotSaved:'Bozza non salvata',performanceAnnulled:'Prestazione collegata annullata',performanceSaveUncertain:'Esito registrazione incerto',performanceNotWritten:'Tentativo non eseguito da sbloccare'};
  function report(D,state,actor,roster,people,filters,now){
   const v=D.view(state,actor,roster),manager=actor.role!=='staff';
   check(filters&&date(filters.from)<=date(filters.to)&&date(filters.to)-date(filters.from)<=365*86400000,'INVALID_PERIOD');
@@ -29,7 +29,7 @@ const TurniExport=(()=>{
       const a=manager?D.attendanceView(s):s.attendance;
       return {id:s.id,personId:s.personId,person:name(s.personId),start:s.start,end:s.end,
         startText:instant(s.start),endText:instant(s.end),status:statuses[s.status],statusKey:s.status,
-        attendance:attendance[a.status]||a.status,clockIn:instant(a.clockInAt),clockOut:instant(a.clockOutAt),
+        attendance:attendance[a.status]||a.status,reviewReason:a.reviewReason||null,clockIn:instant(a.clockInAt),clockOut:instant(a.clockOutAt),
         plannedMinutes:s.status==='confirmed'?(s.end-s.start)/60000:0,
         clockedMinutes:a.clockInAt!=null&&a.clockOutAt!=null&&a.clockOutAt>a.clockInAt?(a.clockOutAt-a.clockInAt)/60000:null};
     });
@@ -55,11 +55,11 @@ const TurniExport=(()=>{
   // These are elapsed-time observations, not payable or approved hours.
   const summary=[...totals.values()].map(t=>[t.name,t.planned/60,t.complete?t.clocked/60:'',t.complete,'Non disponibile','Non disponibile']);
   const reviews=(manager?rows:[]).filter(r=>r.statusKey==='confirmed'&&now>=r.end+30*60000&&!['Prestazione registrata','Non svolto'].includes(r.attendance))
-   .map(r=>[r.person,r.startText,r.endText,r.attendance==='Entrata registrata'?reasons.missingClockOut:r.attendance==='Bozza da salvare'?reasons.draftNotSaved:r.attendance==='Da verificare'?reasons.performanceAnnulled:reasons.missingPerformance]);
+   .map(r=>[r.person,r.startText,r.endText,reasons[r.reviewReason]||'Verifica richiesta']);
   // Minimal history only for already-authorized selected shifts. No raw
   // snapshots, reasons, actor identity, receipt, performance ID or roster.
   const history=[];
-  const eventLabels={shiftCreated:'Creazione',shiftResponded:'Risposta alla proposta',shiftChangeProposed:'Proposta modifica',shiftCancelled:'Annullamento',shiftReplaced:'Sostituzione',impedimentReported:'Impedimento',clockedIn:'Entrata',clockedOut:'Uscita',performanceSaveReserved:'Riserva registrazione prestazione',performanceLinked:'Collegamento prestazione',performanceLinkAnnulled:'Annullamento collegamento',resolveNoService:'Turno non svolto',reopenReview:'Riapertura verifica',weeklySeriesCreated:'Creazione ricorrenza'};
+  const eventLabels={shiftCreated:'Creazione',shiftResponded:'Risposta alla proposta',shiftChangeProposed:'Proposta modifica',shiftCancelled:'Annullamento',shiftReplaced:'Sostituzione',impedimentReported:'Impedimento',clockedIn:'Entrata',clockedOut:'Uscita',performanceSaveReserved:'Riserva registrazione prestazione',armPerformanceSave:'Autorizzazione tentativo registrazione',markPerformanceNotWritten:'Tentativo rifiutato prima del salvataggio',retirePerformanceSave:'Chiusura tentativo non eseguito',performanceLinked:'Collegamento prestazione',performanceLinkAnnulled:'Annullamento collegamento',resolveNoService:'Turno non svolto',reopenReview:'Riapertura verifica',weeklySeriesCreated:'Creazione ricorrenza'};
   const byId=new Map(rows.map(r=>[r.id,r]));
   for(const e of manager?state.journal:[]){
    const affected=new Set([e.entityId,e.replacement?.id,e.originalAfter?.id,...(Array.isArray(e.next)?e.next.map(r=>r.id):[])]);
