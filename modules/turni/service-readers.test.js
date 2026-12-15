@@ -31,6 +31,9 @@ function context(rows,extended=true){
  const registration=read('backend/RegistrazionePrestazioniPonteTest.gs');
  const start=registration.indexOf('function calcolaCompensoPrestazionePonteTest_('),end=registration.indexOf('/** Configurazione riservata',start);
  vm.runInContext(registration.slice(start,end),ctx);
+ // The native source also declares the archive accessor and shared helpers.
+ // Replace only its I/O boundary, not the tested calculation functions.
+ Object.assign(ctx,{archivioPonte_:()=>book,controlloDatePonte_:p=>({from:p.from,to:p.to}),dataPonte_:v=>String(v),denaroPonte_:money});
  return ctx;
 }
 const call=(ctx,src)=>JSON.parse(vm.runInContext('JSON.stringify('+src+')',ctx));
