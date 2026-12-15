@@ -1,0 +1,30 @@
+name: Marianna turni - integrazione grafica portali sintetica
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - 'modules/turni/portal-*'
+      - '.github/workflows/marianna-turni-portal-browser.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: |
+          node --check modules/turni/portal-ui.js
+          node --check modules/turni/portal-patch.js
+          python -m py_compile modules/turni/portal-browser.py
+          python -m pip install playwright==1.51.0
+      - run: python modules/turni/portal-browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: turni-portal-synthetic
+          path: turni-portal-screenshots/
+          retention-days: 7
+          if-no-files-found: warn
