@@ -207,7 +207,7 @@ function turniStaffBellTest_(req){
   const book=archivioPonte_();
   let data;
   if(action==='list'&&keys==='action,person')data=notifListCoreTest_(book,'staff',person);
-  else if(action==='mark'&&keys==='action,all,id,person'&&typeof id==='string'&&typeof all==='boolean')data=notifMarkCoreTest_(book,'staff',person,id,all);
+  else if(action==='mark'&&keys==='action,all,id,person'&&typeof id==='string'&&typeof all==='boolean')data=notifMarkCoreTest_(book,'staff',person,id,all,req.timestamp);
   else throw Error('TURNI_BELL_COMMAND');
   return {ok:true,test:true,data};
  }catch(e){return {ok:false,test:true,error:'Notifiche non disponibili.'};}
