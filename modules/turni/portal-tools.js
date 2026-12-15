@@ -91,6 +91,9 @@ const TurniPortalTools=(()=>{
    }
    f.field('reason','Motivo della mancata timbratura');out.append(f.box);
   }
+  if(manager&&s.status==='confirmed'&&correction?.status==='approved'&&s.attendance.status==='draftRequired'&&!s.reservationState){
+   const f=form('Revoca correzione approvata',v=>submit({...base,type:'decideAttendanceCorrection',accept:false,reason:reason(v.reason)}),'Revoca approvazione');f.field('reason','Motivo della revoca');out.append(f.box);
+  }
   if(manager&&s.status==='confirmed'&&correction?.status==='pending'){
    const f=form('Decidi sulla richiesta di correzione',v=>submit({...base,type:'decideAttendanceCorrection',accept:v.decision==='approve',...(v.decision==='reject'?{reason:reason(v.reason)}:{})}),'Conferma decisione');
    f.field('decision','Esito','approve',[['approve','Approva orari dichiarati'],['reject','Rifiuta richiesta']]);f.field('reason','Motivo del rifiuto (se rifiutata)');out.append(f.box);
