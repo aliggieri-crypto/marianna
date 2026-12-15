@@ -55,6 +55,8 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
         nav=page.locator("["+attr+"=turniplan]")
         if not nav.is_visible():page.locator("#menuToggle").click()
         nav.click()
+        if role=="staff":
+            print("STAFF_NAV_DIAG",page.evaluate("""()=>({section:typeof section==='undefined'?null:section,sectionExists:typeof sectionNames!=='undefined'&&Object.hasOwn(sectionNames,'turniplan'),rootHidden:document.getElementById('turniPortalRoot').hidden,appHidden:document.getElementById('app').hidden,authorized:document.body.classList.contains('authorized'),mounted:!!window.turniPortalUI_})"""),"errors",errors,flush=True)
         panel=page.locator("#turniPortalRoot")
         expect(panel).to_be_visible()
         expect(panel.locator(".tu-status")).to_have_text("Turni aggiornati.")
