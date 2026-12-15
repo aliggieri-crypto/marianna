@@ -123,4 +123,17 @@ test('native payment confirmation rejects payment before actual end date, settle
  assert.equal(rows[0][22],'2026-12-15T22:00+01:00');assert.equal(rows[0][23],'2026-12-16T06:00+01:00');
  assert.equal(payments.length,1);assert.equal(details.length,1);assert.equal(payments[0][5],8);assert.equal(payments[0][9],'CONFERMATO_TEST');
  const count=mutations.length;assert.equal(run().duplicate,true);assert.equal(mutations.length,count);
+ // Reconcile the actual writes against both independent accounting readers,
+ // including day-of-start attribution and the next day after midnight.
+ const preview=call(ctx,"anteprimaPagamentoPonteTest_({person:'sara',from:'2026-12-15',to:'2026-12-16'})");
+ assert.equal(preview.items.length,0);assert.equal(preview.totalCents,0);
+ const report=call(ctx,"datiReportPrestazioniPonteTest_({person:'sara',from:'2026-12-15',to:'2026-12-15',filter:'paid'})");
+ assert.equal(report.rows.length,1);assert.equal(report.rows[0].endLocal,'2026-12-16T06:00+01:00');
+ assert.deepEqual(report.totals,{minutes:480,paid:8000,approvedDue:0,unquantified:0});
+ assert.equal(details[0][0],payments[0][0]);assert.equal(details[0][1],id);
+ assert.equal(details[0][2],payments[0][6]);assert.equal(rows[0][20],payments[0][0]);
+ const nextDay=call(ctx,"datiReportPrestazioniPonteTest_({person:'sara',from:'2026-12-16',to:'2026-12-16',filter:'all'})");
+ assert.equal(nextDay.rows.length,0);assert.equal(nextDay.totals.paid,0);
+ assert.equal(mutations.length,count);
+
 });
