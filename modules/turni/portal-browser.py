@@ -91,7 +91,7 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
         if role=="staff":
             form=panel.locator("details").filter(has=page.get_by_text("Comunica o aggiorna disponibilità",exact=True))
             form.locator("summary").click()
-            form.locator("[name=slots]").fill("16/12/2026 09:00 16/12/2026 10:30\\n16/12/2026 15:00 16/12/2026 17:00")
+            form.locator("[name=slots]").fill("16/12/2026 09:00 16/12/2026 10:30\n16/12/2026 15:00 16/12/2026 17:00")
             form.get_by_role("button",name="Conferma",exact=True).click()
             expect(panel).to_contain_text("Disponibile")
             panel.locator("[data-turni-shift=three]").click()
