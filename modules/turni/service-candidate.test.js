@@ -14,7 +14,7 @@ test('combined candidate composes all accounting builders with existing turni ca
  const {web,head}=fixture(),before=JSON.stringify({web,head}),r=C.prepare(web,head,sources);
  assert.equal(JSON.stringify({web,head}),before);
  assert.equal(r.executable,false);assert.equal(r.releaseAllowed,false);assert.equal(r.writerAllowed,false);
- assert.ok(r.blockers.includes('EXTENDED_WRITER_NOT_IMPLEMENTED'));
+ assert.ok(r.blockers.includes('EXTENDED_WRITER_RUNTIME_NOT_VERIFIED'));
  assert.deepEqual(r.changes.central.map(x=>x.split('|')[0]),['ArchivioAdminMultiTest','ArchivioCorrezioniPrestazioniTest','Codice','CorrezioniPrestazioniTest','FlussoCorrezioniPrestazioniTest','NotificheComuniTest','NotifichePonteTest','PagamentiCentraliPonteTest','RegistrazionePrestazioniPonteTest','ReportPrestazioniPonteTest','RettificheSaldateTest','TurniBridgeCandidateTest','TurniServiceCandidateTest']);
  assert.deepEqual(r.changes.staff,['AreaPersonale|HTML',k('Codice'),k('NotificheComuniTest'),k('TurniServiceCandidateTest')]);
  for(const role of Object.keys(web)){
@@ -71,4 +71,7 @@ test('combined candidate fences extended archive before turni or correction writ
  assert.equal((bridge.match(/turniServiceSchemaGuardTest_\(/g)||[]).length,5);
  assert.equal((bridge.match(/readServiceRows:turniExtendedRows_/g)||[]).length,2);
  assert.ok(bridge.includes('out.startLocal=v.startLocal;out.endLocal=v.endLocal;'));
+ assert.ok(bridge.includes('return registraPrestazioneEstesaTurniTest_(p,who,r,guard);'));
+ assert.ok(r.web.central[k('RegistrazionePrestazioniPonteTest')].includes('function registraPrestazioneEstesaTurniTest_('));
+ assert.ok(bridge.includes("props.getProperty('TURNI_EXTENDED_WRITE_TEST')==='true'"));
 });
