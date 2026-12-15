@@ -332,7 +332,7 @@ const TurniDomain = (() => {
           requireThat(!row.performance||row.performance.status==='annulled','PERFORMANCE_ALREADY_LINKED');
           requireThat(!row.noService,'REVIEW_CLOSED');
           // Check current AND historical links, so a voided ID cannot be reused.
-          requireThat(!s.shifts.some(x=>(x.performanceHistory||[]).some(y=>y.id===c.performanceId)||
+          requireThat(!s.shifts.some(x=>x.id!==row.id&&x.performanceIntent&&x.performanceIntent.id===c.performanceId||(x.performanceHistory||[]).some(y=>y.id===c.performanceId)||
             x.performance&&x.performance.id===c.performanceId),'PERFORMANCE_ID_ALREADY_USED');
           if(row.performance) {
             row.performanceHistory=(row.performanceHistory||[]).concat([copy(row.performance)]);
@@ -540,7 +540,7 @@ const TurniDomain = (() => {
       const att=attendanceView(row);
       const reviewCycle=row.reviewCycle||0;
       if(row.end>=config.activeFrom&&now>=row.end+config.graceMinutes*60000) {
-        const reason=att.status==='reviewRequired'?'performanceAnnulled':
+        const reason=row.performanceIntent?'performanceSaveUncertain':att.status==='reviewRequired'?'performanceAnnulled':
           att.status==='draftRequired'?'draftNotSaved':
           att.status==='clockedIn'?'missingClockOut':'missingPerformance';
         reviews.push({shiftId:row.id,personId:row.personId,reason,due:row.end+config.graceMinutes*60000});
