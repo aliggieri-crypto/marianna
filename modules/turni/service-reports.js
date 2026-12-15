@@ -19,9 +19,9 @@ function runtimeSource(){
 function monte(s){
  s=once(s,'const original=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,22).getValues():[];','const original=turniExtendedRows_(sh);');
  s=once(s,'const a=mins(time(r[5])),b=mins(time(r[6]));return','const a=mins(time(r[5])),b=mins(time(r[6])),interval=turniServiceInterval_(r,dataPonte_(r[2]),turniServiceClock_(r[5]),turniServiceClock_(r[6]));return');
- s=once(s,'minutes:a!==null&&b!==null&&b>a?b-a:null};','minutes:interval?interval.minutes:a!==null&&b!==null&&b>a?b-a:null,...(interval?{endDate:interval.endDate}: {})};');
+ s=once(s,'minutes:a!==null&&b!==null&&b>a?b-a:null};','minutes:interval?interval.minutes:a!==null&&b!==null&&b>a?b-a:null,...(interval?{endDate:interval.endDate,endMs:interval.endMs}: {})};');
  // Do not count a service that is still in progress (future end day).
- s=once(s,"r.date>today||!['Approvato'","r.date>today||r.endDate&&r.endDate>today||!['Approvato'");
+ s=once(s,"r.date>today||!['Approvato'","r.date>today||r.endDate&&r.endDate>today||r.endMs!==undefined&&r.endMs>Date.now()||!['Approvato'");
  return s;
 }
 function render(s){
