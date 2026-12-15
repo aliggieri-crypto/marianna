@@ -85,3 +85,23 @@ test('second paid correction requires prior settlement and computes only remaini
  const detail=call(ctx,"dettagliRettificheReportTest_(plans,'sara','2026-12-15','2026-12-16','paid')",{plans:[p,x,q]})[0];
  assert.equal(detail.historicalCents,8000);assert.equal(detail.correctedCents,10000);assert.equal(detail.settledDeltaCents,1000);assert.equal(detail.pendingDeltaCents,1000);
 });
+
+test('native notification events retain legacy keys and show both extended dates; audit-less extended row does not invent an event',()=>{
+ const ctx=setup(),r=night(),oldRow=old();oldRow[0]=nextId;
+ const audit=[['2026-12-17T10:00:00Z','REGISTRA_PRESTAZIONE_TEST','sara','assistente',id,'Registrazione area personale (TEST)'],['2026-12-17T11:00:00Z','REGISTRA_PRESTAZIONE_TEST','sara','assistente',nextId,'Registrazione area personale (TEST)']];
+ const fixed=Date.parse('2026-12-20T12:00:00Z');
+ class FixedDate extends Date{constructor(...a){super(...(a.length?a:[fixed]));}static now(){return fixed;}}
+ const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+ const sh={getLastColumn:()=>24},book={getSheetByName:n=>n==='Prestazioni'?sh:null};
+ const missing=night();missing[0]=reqId;missing[1]='2026-12-17T12:00:00Z';
+ Object.assign(ctx,{Date:FixedDate,book,turniExtendedRows_:()=>[r,oldRow,missing],notifRowsTest_:(b,n)=>n==='Audit'?audit:[],notifRegistroPrestazioniTest_:()=>[],notifStartTest_:()=>Date.parse('2026-12-01T00:00:00Z'),notifHashTest_:hash});
+ const events=call(ctx,'notifEventsTest_(book)');
+ assert.equal(events.length,2);
+ const explicit=events.find(e=>e.description.includes('2026-12-16T06:00+01:00'));
+ assert.ok(explicit);assert.match(explicit.description,/2026-12-15T22:00\+01:00/);
+ assert.equal(explicit.key,hash(JSON.stringify([Date.parse(audit[0][0]),audit[0][1],'sara',id,audit[0][5]])));
+ const legacy=events.find(e=>!e.description.includes('T22:00'));
+ assert.equal(legacy.description,'Sara · 2026-12-15 · Assistenza');
+ assert.equal(legacy.key,hash(JSON.stringify([Date.parse(audit[1][0]),audit[1][1],'sara',nextId,audit[1][5]])));
+ assert.equal(call(ctx,"notifVisibleTest_(event,'staff','sonia')",{event:explicit}),false);
+});
