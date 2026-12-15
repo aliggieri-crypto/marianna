@@ -42,6 +42,11 @@ mock=r"""
      // Simulate save success with response lost; next action must only reconcile.
      return fail({message:'Synthetic response lost'});
     }
+    if(op==='associationoptions'){
+     const row=state.shifts.find(s=>s.id===payload.shiftId);
+     if(role==='staff'||!row||row.revision!==payload.expectedRevision||row.performance)return ok({test:true,ok:false,code:'ACCESS_DENIED'});
+     return ok({test:true,ok:true,role,data:{shiftId:row.id,revision:row.revision,personId:row.personId,date:payload.date,options:[{performanceId:'11111111-1111-4111-8111-111111111111',date:payload.date,start:'09:00',end:'10:00',activity:'Assistenza',state:'Approvato'}]}});
+    }
     if(op==='associationpreview'||op==='associate'){
      const row=state.shifts.find(s=>s.id===payload.shiftId),id='11111111-1111-4111-8111-111111111111';
      if(role==='staff'||!row||row.revision!==payload.expectedRevision||payload.performanceId!==id||row.performance)return ok({test:true,ok:false,code:'ACCESS_DENIED'});
@@ -130,8 +135,11 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             expect(panel.locator("[data-turni-shift=one]")).to_have_count(0)
             panel.get_by_label("Filtra collaboratrice").select_option("")
             panel.locator("[data-turni-shift=one]").click()
-            panel.get_by_label("ID della prestazione già registrata").fill("11111111-1111-4111-8111-111111111111")
-            panel.get_by_role("button",name="Verifica prestazione",exact=True).click()
+            expect(panel.get_by_label("Data della prestazione")).to_have_value("2026-12-15")
+            panel.get_by_role("button",name="Cerca prestazioni",exact=True).click()
+            expect(panel).to_contain_text("Ricerca completata. Nessun collegamento automatico.")
+            assert page.evaluate("window.turniCalls.filter(x=>x.op==='associate').length===0")
+            panel.get_by_role("button",name="Verifica 09:00–10:00",exact=True).click()
             expect(panel.get_by_role("button",name="Conferma associazione",exact=True)).to_be_visible()
             expect(panel).to_contain_text("09:00–10:00")
             assert page.evaluate("window.turniCalls.filter(x=>x.op==='associate').length===0")
