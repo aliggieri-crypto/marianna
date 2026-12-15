@@ -59,6 +59,7 @@ test('actual payment preview uses exact minutes, single forfait and no historic 
  const result=call(ctx,"anteprimaPagamentoPonteTest_({person:'sara',from:'2026-12-15',to:'2026-12-17'})");
  assert.equal(result.items.length,3);assert.equal(result.minutes,1020);
  assert.equal(result.totalCents,12000);assert.equal(result.items[0].minutes,480);assert.equal(result.items[0].workCents,8000);
+ assert.equal(result.items[0].endDate,'2026-12-16');assert.equal(result.items[0].endLocal,'2026-12-16T06:00+01:00');
  assert.equal(result.items[2].workCents,0);assert.equal(result.items[2].forfaitCents,2500);assert.equal(result.items[2].refundCents,500);
 });
 test('report keeps historical civil minutes and exposes end date and offsets for explicit DST',()=>{
@@ -77,4 +78,43 @@ test('paid historical rate recovery uses actual explicit duration, rejects tampe
  assert.equal(call(ctx,'rettificaMinutiTest_(row)'),480);
  assert.equal(call(ctx,'rettificaTariffaStoricaTest_(row)'),1000);
  n[7]=7;assert.throws(()=>call(ctx,'rettificaMinutiTest_(row)'),/SERVICE_DURATION_MISMATCH/);
+});
+
+test('native payment confirmation rejects payment before actual end date, settles one synthetic record once',()=>{
+ const n=night(),id='11111111-1111-4111-8111-111111111111';
+ n[0]=id;
+ const ctx=context([n]),payments=[],details=[],audit=[],rows=[n],mutations=[];
+ const make=(name,rows,h)=>{
+  const sh=sheet(rows,h),get=sh.getRange;
+  sh.appendRow=r=>{rows.push(Array.from(r));mutations.push(name+':append');};
+  sh.getRange=(r,c,n=1,w=1)=>{
+   const base=get(r,c,n,w);
+   const set=values=>{assert.equal(values.length,n);for(let i=0;i<n;i++){if(!rows[r-2+i])rows[r-2+i]=Array(h.length).fill('');for(let j=0;j<w;j++)rows[r-2+i][c-1+j]=values[i][j];}mutations.push(name+':set');};
+   return {...base,setValues:set,setValue:v=>set([[v]]),getValue:()=>rows[r-2]?.[c-1]};
+  };
+  return sh;
+ };
+ const sheets={
+  Prestazioni:make('Prestazioni',rows,[...head,...R.headers]),
+  Persone:ctx.book.getSheetByName('Persone'),
+  Pagamenti:make('Pagamenti',payments,['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al','Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento']),
+  'Dettaglio saldi':make('Dettaglio saldi',details,['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione']),
+  Audit:make('Audit',audit,['Data e ora','Operazione','Identità verificata','Ruolo','ID oggetto','Dettaglio'])
+ };
+ const book={getSheetByName:name=>sheets[name]};
+ let locked=false;
+ Object.assign(ctx,{archivioPonte_:()=>book,Utilities:{formatDate:(v,z,f)=>f==='yyyy-MM-dd'?'2026-12-20':String(v)},
+  LockService:{getScriptLock:()=>({tryLock(){assert.equal(locked,false);locked=true;return true;},releaseLock(){locked=false;}})},
+  SpreadsheetApp:{flush(){assert.ok(locked);}}});
+ vm.runInContext(candidate.sources['PagamentiCentraliPonteTest.gs'],ctx);
+ const req={requestId:'mpay-22222222-2222-4222-8222-222222222222',person:'sara',from:'2026-12-15',to:'2026-12-15',ids:[id],expectedCents:8000,source:'Contanti',paymentDate:'2026-12-15'};
+ ctx.req=req;
+ const run=()=>call(ctx,"confermaPagamentoCentralePonteTest_(req,'fixture@example.invalid','amministratore')");
+ assert.throws(run,/precede una prestazione/);assert.equal(mutations.length,0);assert.equal(locked,false);
+ req.paymentDate='2026-12-16';
+ const saved=run();assert.equal(saved.duplicate,false);assert.equal(saved.count,1);assert.equal(saved.totalCents,8000);
+ assert.equal(rows[0][12],80);assert.equal(rows[0][13],80);assert.equal(rows[0][21],'Saldato');
+ assert.equal(rows[0][22],'2026-12-15T22:00+01:00');assert.equal(rows[0][23],'2026-12-16T06:00+01:00');
+ assert.equal(payments.length,1);assert.equal(details.length,1);assert.equal(payments[0][5],8);assert.equal(payments[0][9],'CONFERMATO_TEST');
+ const count=mutations.length;assert.equal(run().duplicate,true);assert.equal(mutations.length,count);
 });
