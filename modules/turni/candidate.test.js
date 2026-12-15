@@ -206,3 +206,36 @@ test('staff bell bridge derives identity from signed envelope, bounds mark-all r
  assert.ok(staff.includes("getProperty('TURNI_BELL_CLIENT_TEST')==='true'?chiamaSegnalazioneCentraleTest_"));
  assert.ok(r.web.central['Codice|SERVER_JS'].includes("req.action==='staffTurniBellTest'"));
 });
+
+test('journal mail uses the existing daily digest and immediate selection without duplicate or cross-recipient events',()=>{
+ const r=prepared(),src=r.web.central['NotifichePonteTest|SERVER_JS'];
+ const begin=src.indexOf('function inviaNotificheCorpoTest_(){'),end=src.indexOf('/** Ripristino protetto',begin);
+ assert.ok(begin>=0&&end>begin);
+ const who='a@example.invalid',other='b@example.invalid';
+ const legacy={key:'a'.repeat(64),time:1,actor:'legacy',actorRole:'amministratore',category:'gestione',actorName:'Legacy',title:'Evento legacy',description:'Legacy'};
+ const event=(key,title)=>({key:key.repeat(64),time:2,actor:'turni-system',actorRole:'amministratore',category:'gestione',actorName:'Calendario turni',title,description:'Consulta il calendario'});
+ let rows=[],sent=[],held=false,mode='daily',hour=18,quota=10;
+ const lock={tryLock(){assert.equal(held,false);held=true;return true;},releaseLock(){held=false;},hasLock:()=>held};
+ const log={getLastRow:()=>1+rows.length,getMaxRows:()=>1000,getRange(start,col,n,width){return {setValues(values){assert.equal(values.length,n);for(let i=0;i<n;i++){const pos=start-2+i;if(col===1)rows[pos]=values[i].slice();else{rows[pos][2]=values[i][0];rows[pos][3]=values[i][1];}}}};}};
+ const book={getSheetByName:()=>log};
+ const ctx=vm.createContext({archivioPonte_:()=>book,notifAdminRecipientsTest_:()=>[who,other],LockService:{getScriptLock:()=>lock},
+  NOTIF_TEST:{mail:'mail',prefs:'prefs'},notifRowsTest_:(b,n)=>n==='mail'?rows.map(r=>r.slice()):[],notifEventsTest_:()=>[legacy],
+  turniJournalMailEventsTest_(b,recipient,l){assert.ok(held&&l===lock);return recipient===who?[event('b','Turno confermato')]:[event('c','Turno annullato')];},
+  notifPrefsTest_:(b,recipient)=>({mode:recipient===who?mode:'off'}),
+  notifMailAllowedTest_:(e,p)=>p.mode!=='off',notifTimeTest_:v=>new Date(v).getTime(),
+  Utilities:{formatDate(d,z,f){return f==='HH'?String(hour):f==='yyyy-MM-dd'?'2026-12-15':'15/12/2026 19:00';}},
+  SpreadsheetApp:{flush(){assert.ok(held);}},MailApp:{getRemainingDailyQuota:()=>quota,sendEmail(p){assert.equal(held,false);sent.push(p);}},console});
+ vm.runInContext(src.slice(begin,end),ctx);
+ const run=()=>vm.runInContext('inviaNotificheCorpoTest_()',ctx);
+ run();assert.equal(sent.length,0);
+ hour=19;run();assert.equal(sent.length,1);assert.equal(sent[0].to,who);assert.match(sent[0].subject,/Riepilogo notifiche \(2\)/);assert.match(sent[0].body,/Turno confermato/);assert.doesNotMatch(sent[0].body,/Turno annullato/);
+ run();assert.equal(sent.length,1);
+ mode='immediate';run();assert.equal(sent.length,1);
+ assert.ok(rows.some(x=>x[0]===other&&x[1]==='c'.repeat(64)&&x[2]==='ESCLUSA'));
+ assert.ok(src.includes('turniJournalMailEventsTest_(book,who,lock,true)'));
+});
+test('journal mail projection defaults off before archive access',()=>{
+ const ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})}});
+ vm.runInContext(read('modules/turni/apps-script-bridge.js'),ctx);
+ assert.equal(vm.runInContext("JSON.stringify(turniJournalMailEventsTest_(null,'fixture',null))",ctx),'[]');
+});
