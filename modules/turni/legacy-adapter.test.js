@@ -90,3 +90,17 @@ test('existing link survives corrections, but annulment requires coherent row, e
  f.rows[0][5]='09:46';assert.throws(()=>f.manager.readLinkedStatus(q));
  assert.equal(f.calls(),1);
 });
+
+test('choice list only returns same person/date, excludes used IDs, duplicates and corrected rows',()=>{
+ const f=fixture();f.api.saveLegacy(p,actor);
+ const q={personId:'sara',date:p.date,excludedIds:[]};
+ const q2='22222222-2222-4222-8222-222222222222',q3='33333333-3333-4333-8333-333333333333';
+ const other=f.rows[0].slice();other[0]=q2;other[3]='sonia';f.rows.push(other);
+ const later=f.rows[0].slice();later[0]=q3;later[2]='2026-12-16';f.rows.push(later);
+ assert.deepEqual(f.manager.readManualCandidates(q),[{performanceId:id,date:p.date,start:p.start,end:p.end,activity:p.activity,state:'In attesa'}]);
+ assert.deepEqual(f.manager.readManualCandidates({...q,excludedIds:[id]}),[]);
+ assert.deepEqual(f.manager.readManualCandidates({...q,date:'2026-12-16'}).map(x=>x.performanceId),[q3]);
+ assert.throws(()=>f.api.readManualCandidates(q),/FORBIDDEN/);
+ f.rows.push(f.rows[0]);assert.deepEqual(f.manager.readManualCandidates(q),[]);f.rows.pop();
+ f.plans.push({event:{shiftId:id,action:'CORREGGI'}});assert.deepEqual(f.manager.readManualCandidates(q),[]);
+});
