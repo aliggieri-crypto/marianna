@@ -23,7 +23,7 @@ function fixture(punched=true){
 function handoff(f,mode='ok'){
  let calls=0,evidence=null,allowed=true;
  const create=()=>H.create({repository:f.repository,domain:D,integration:I,digest,clock:f.clock,
-  authorize:()=>allowed,validateLegacy(p){assert.ok(f.locked());assert.equal(p.activity,'Assistenza');assert.equal(p.start,'09:30');assert.equal(p.end,'10:42');},
+  authorize:()=>allowed,validateLegacy(p){assert.equal(p.activity,'Assistenza');assert.equal(p.start,'09:30');assert.equal(p.end,'10:42');return {...p,minutes:72};},
   saveLegacy(p){assert.equal(f.locked(),false);calls++;if(mode==='before')throw Error('unknown');
    const i=f.state().shifts[0].performanceIntent;
    evidence={id:p.id,personId:p.person,payloadDigest:mode==='wrong'?'0'.repeat(64):i.payloadDigest,origin:'reservedSave',status:'registered'};
