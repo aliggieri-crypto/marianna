@@ -7,7 +7,7 @@ const digest=s=>crypto.createHash('sha256').update(s,'utf8').digest('hex');
 const copy=x=>JSON.parse(JSON.stringify(x));
 const now=Date.parse('2026-12-15T10:00:00+01:00');
 const admin={id:'fixture-admin',role:'admin'},a={id:'staff-a',role:'staff'},roster=['staff-a','staff-b'];
-function fixture(withPerformance=false){
+function fixture(withPerformance=false,noWrite=false){
  let state=D.empty();
  const add=(actor,command,clock=now)=>{state=D.apply(state,actor,command,clock,roster).state;};
  for(const [id,personId] of [['one','staff-a'],['two','staff-b']])
@@ -32,8 +32,8 @@ function fixture(withPerformance=false){
  const performance={enabled:()=>withPerformance&&allowed&&enabled,make(identity,role,actor,repository){
   const H=require('./performance-handoff');
   return H.create({repository,domain:D,integration:I,digest,clock:()=>now,authorize:()=>allowed&&enabled&&withPerformance,
-   validateLegacy:p=>p,assertUnused:()=>{assert.ok(locked);return !saved;},
-   saveLegacy(p){assert.equal(locked,false);stats.saves++;saved=copy(p);},
+   validateLegacy:p=>p,assertUnused:()=>{assert.ok(locked);return !saved;},assertRetirable:()=>{assert.ok(locked);return !saved;},
+   saveLegacy(p){assert.equal(locked,false);stats.saves++;if(noWrite)return {status:'definitelyNotWritten'};saved=copy(p);},
    readAuthoritative(q){assert.ok(locked);if(!saved)return null;return {id:saved.id,personId:saved.person,shiftId:q.shiftId,payloadDigest:digest(H.canonical(H.normalized(saved))),origin:'reservedSave',status:'registered'};},
    readManualCandidates(q){assert.ok(locked);assert.equal(q.personId,'staff-a');return ['11111111-1111-4111-8111-111111111111'].filter(id=>!q.excludedIds.includes(id)).map(performanceId=>({performanceId,date:q.date,start:'09:30',end:'10:42',activity:'Assistenza',state:'Approvato',privateNotes:'never expose'}));},
    readManualAssociation(q){assert.ok(locked);assert.equal(q.preview,true);return {id:q.performanceId,personId:q.personId,shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered',preview:{performanceId:q.performanceId,date:'2026-12-15',start:'09:30',end:'10:42',activity:'Assistenza',state:'Approvato',fingerprint:legacyFingerprint}};}
@@ -140,4 +140,20 @@ test('association options are bounded read-only choices scoped by shift, date an
  assert.equal(r.data.options[0].privateNotes,undefined);assert.equal(f.stats.commits,0);assert.equal(f.stats.saves,0);
  const preview=f.manage('adminTurniAssociationPreviewTest',{shiftId:'one',expectedRevision:3,performanceId:r.data.options[0].performanceId});
  assert.equal(preview.ok,true);
+});
+
+test('retirement route manager-only with minimized reservation state and fresh revision',()=>{
+ const f=fixture(true,true),payload={shiftId:'one',expectedRevision:3,operationId:'22222222-2222-4222-8222-222222222222',payload:{id:'11111111-1111-4111-8111-111111111111',person:'staff-a',date:'2026-12-15',start:'09:30',end:'10:42',activity:'Assistenza',notes:'',mezzo:'',ticketCents:0,withForfait:false}};
+ assert.equal(f.staff('staffTurniSaveTest',payload).data.status,'reviewRequired');
+ const row=f.manage('adminTurniViewTest').data.shifts.find(s=>s.id==='one');
+ assert.equal(row.reservationState,'closable');assert.equal(row.performanceIntent,undefined);assert.equal(row.retiredPerformanceIds,undefined);
+ assert.equal(f.staff('staffTurniViewTest').data.shifts[0].reservationState,undefined);
+ const req={shiftId:'one',expectedRevision:row.revision,operationId:crypto.randomUUID(),reason:'Verifica'};
+ assert.equal(f.staff('staffTurniRetireTest',req).ok,false);
+ assert.equal(f.manage('adminTurniRetireTest',{...req,expectedRevision:row.revision-1}).ok,false);
+ assert.equal(f.manage('adminTurniRetireTest',{...req,reason:''}).ok,false);
+ assert.equal(f.manage('turniRetireTest',req,'owner@example.invalid').data.status,'retired');
+ assert.equal(f.manage('adminTurniViewTest').data.shifts.find(s=>s.id==='one').reservationState,null);
+ assert.equal(f.staff('staffTurniDraftTest',{shiftId:'one'}).data.canSubmit,true);
+ assert.equal(f.stats.saves,1);
 });
