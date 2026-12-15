@@ -56,6 +56,10 @@ const TurniCandidate=(()=>{
   const noticeKey=key('NotifichePonteTest');
   const runAnchor='return notifMaintenanceRunTest_(props,inviaNotificheCorpoTest_);';
   c[noticeKey]=once(c[noticeKey],runAnchor,"return notifMaintenanceRunTest_(props,()=>{const result=inviaNotificheCorpoTest_();try{turniSyncLinkedTest_();turniNoticeTickTest_();}catch(e){console.error('Avvisi turni TEST non confermati.');}return result;});");
+  // Journal notices join the existing recipient-specific mail selection.
+  // Never inject them into the shared notification source or due-review path.
+  c[noticeKey]=once(c[noticeKey],'unseen=events.filter(e=>e.actor!==who&&!handled.has(who+\'|\'+e.key));','unseen=events.concat(turniJournalMailEventsTest_(book,who,lock)).sort((a,b)=>a.time-b.time).filter(e=>e.actor!==who&&!handled.has(who+\'|\'+e.key));');
+  c[noticeKey]=once(c[noticeKey],'events.filter(e=>e.actor!==who&&!handled.has(who+\'|\'+e.key)).forEach(e=>{','events.concat(turniJournalMailEventsTest_(book,who,lock)).filter(e=>e.actor!==who&&!handled.has(who+\'|\'+e.key)).forEach(e=>{');
   // Bell-only events never enter notifEventsTest_, which feeds legacy mail.
   const commonKey=key('NotificheComuniTest');let common=c[commonKey];
   common=once(common,'function notifViewTest_(e,role,read){','function notifViewTest_(e,role,read){\n if(e.turni===true)return {id:e.key,at:new Date(e.time).toISOString(),title:e.title,detail:e.detail,read,section:\'turniplan\',...(e.target?{target:e.target}:{})};');
