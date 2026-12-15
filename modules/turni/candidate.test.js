@@ -9,7 +9,7 @@ const sources=Object.fromEntries(C.files.map(n=>[n,read('modules/turni/'+n)]));
 const m='appsscript|JSON';
 function fixture(){
  const web={
-  central:{'RegistrazionePrestazioniPonteTest|SERVER_JS':read('backend/RegistrazionePrestazioniPonteTest.gs'),'Codice|SERVER_JS':read('backend/PonteArchivioPrivatoTest.gs'),[m]:'{"runtimeVersion":"V8"}','NotifichePonteTest|SERVER_JS':'// retained'},
+  central:{'RegistrazionePrestazioniPonteTest|SERVER_JS':read('backend/RegistrazionePrestazioniPonteTest.gs'),'Codice|SERVER_JS':read('backend/PonteArchivioPrivatoTest.gs'),[m]:'{"runtimeVersion":"V8"}','NotifichePonteTest|SERVER_JS':read('backend/NotifichePonteTest.gs')},
   admin:{'Admin|HTML':read('backend/Admin.html'),'PonteAdminClientTest|SERVER_JS':read('backend/PonteAdminClientTest.gs'),[m]:'{}'},
   personal:{'PonteMarianna|HTML':read('backend/PonteMarianna.html'),'Codice|SERVER_JS':read('backend/PonteIdentitaMariannaTest.gs'),[m]:'{}'},
   staff:{'AreaPersonale|HTML':read('backend/AreaPersonale.html'),'Codice|SERVER_JS':read('backend/Prestazioni.gs'),[m]:'{}'}
@@ -25,9 +25,9 @@ test('offline candidate preserves manifests, maintenance route and all editor-on
  assert.equal(JSON.stringify({web,head}),before);
  assert.equal(r.executable,false);assert.equal(r.releaseAllowed,false);
  assert.ok(r.blockers.includes('PROTECTED_CENTRAL_UNIT'));
- assert.deepEqual(r.changes,{central:['Codice|SERVER_JS','RegistrazionePrestazioniPonteTest|SERVER_JS','TurniBridgeCandidateTest|SERVER_JS'],admin:['Admin|HTML','PonteAdminClientTest|SERVER_JS'],personal:['Codice|SERVER_JS','PonteMarianna|HTML'],staff:['AreaPersonale|HTML','Codice|SERVER_JS']});
+ assert.deepEqual(r.changes,{central:['Codice|SERVER_JS','NotifichePonteTest|SERVER_JS','RegistrazionePrestazioniPonteTest|SERVER_JS','TurniBridgeCandidateTest|SERVER_JS'],admin:['Admin|HTML','PonteAdminClientTest|SERVER_JS'],personal:['Codice|SERVER_JS','PonteMarianna|HTML'],staff:['AreaPersonale|HTML','Codice|SERVER_JS']});
  for(const role of Object.keys(web)){assert.equal(r.web[role][m],web[role][m]);assert.equal(r.head[role][m],head[role][m]);}
- assert.equal(r.web.central['NotifichePonteTest|SERVER_JS'],'// retained');
+ assert.ok(r.web.central['NotifichePonteTest|SERVER_JS'].includes('const result=inviaNotificheCorpoTest_();try{turniNoticeTickTest_();}'));
  assert.equal(r.web.staff['VerificaCanaleCorrezioniTest|SERVER_JS'],undefined);
  assert.equal(r.head.staff['VerificaCanaleCorrezioniTest|SERVER_JS'],head.staff['VerificaCanaleCorrezioniTest|SERVER_JS']);
  assert.ok(r.web.central['Codice|SERVER_JS'].includes("if(req&&req.action==='maintenanceNotificationsV1')return rispostaPonte_(notifRemoteCommandTest_(req));"));
