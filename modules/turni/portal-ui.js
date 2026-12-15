@@ -13,6 +13,7 @@ const TurniPortalUI=(()=>{
  const nextMonth=(d,n)=>{const a=date(month(d));a.setUTCMonth(a.getUTCMonth()+n);return a.toISOString().slice(0,10);};
  const human=d=>date(d).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
  const span=s=>human(day(s.start))+' '+fmt.format(s.start)+' – '+human(day(s.end))+' '+fmt.format(s.end);
+ const punchText=ms=>{const utc=Date.parse(day(ms)+'T'+fmt.format(ms)+':00Z'),offset=(utc-Math.floor(ms/60000)*60000)/60000;return human(day(ms))+' '+fmt.format(ms)+(offset===60?' (UTC+01:00)':offset===120?' (UTC+02:00)':'');};
  const el=(tag,value,cls)=>{const x=document.createElement(tag);if(value!==undefined)x.textContent=value;if(cls)x.className=cls;return x;};
  function mount(root,role,rpc,ready,openLegacy=null){
   if(!root||!['admin','owner','staff'].includes(role)||typeof rpc!=='function'||typeof ready!=='function')throw Error('Turni UI non configurata');
@@ -103,8 +104,8 @@ const TurniPortalUI=(()=>{
   function renderDetail(){
    detail.replaceChildren();const s=data?.shifts.find(x=>x.id===selected);if(!s)return;
    detail.append(el('h3',person(s.personId)),el('p',span(s)),el('p',(text[s.status]||s.status)+' · '+(text[s.attendance.status]||s.attendance.status)));
-   if(s.attendance.clockInAt!=null)detail.append(el('p','Entrata effettiva: '+span({start:s.attendance.clockInAt,end:s.attendance.clockInAt})));
-   if(s.attendance.clockOutAt!=null)detail.append(el('p','Uscita effettiva: '+span({start:s.attendance.clockOutAt,end:s.attendance.clockOutAt})));
+   if(s.attendance.clockInAt!=null)detail.append(el('p','Entrata effettiva: '+punchText(s.attendance.clockInAt)));
+   if(s.attendance.clockOutAt!=null)detail.append(el('p','Uscita effettiva: '+punchText(s.attendance.clockOutAt)));
    if(s.impediment)detail.append(el('p','Impedimento: '+s.impediment.reason));
    const review=s.attendance.reviewReason,explanations={
     missingClockIn:'Entrata non timbrata. L’uscita è conservata; l’orario di entrata non viene inventato.',
@@ -116,7 +117,7 @@ const TurniPortalUI=(()=>{
     performanceSaveUncertain:'Registrazione dall’esito incerto. Verifica prima di qualsiasi nuovo invio.',
     performanceNotWritten:'Tentativo non eseguito. Chiedi ai gestori di verificare e sbloccare la registrazione.'
    };
-   if(explanations[review])detail.append(el('p',explanations[review],'tu-box'));
+   if(explanations[review]&&(review!=='missingClockOut'||context.serverNow>=s.end))detail.append(el('p',explanations[review],'tu-box'));
    if(review==='missingPerformance'&&context.serverNow>=s.end)detail.append(el('p','Non risultano timbrature o un collegamento. Verificare anche eventuali prestazioni registrate manualmente.','tu-box'));
    const canWrite=!busy&&!blocked&&!pending;
    const act=(label,type,extra={})=>{const b=button(label,()=>prepare(s,type,extra));b.disabled=!canWrite;detail.append(b);};
