@@ -35,6 +35,7 @@ function fixture(withPerformance=false){
    validateLegacy:p=>p,assertUnused:()=>{assert.ok(locked);return !saved;},
    saveLegacy(p){assert.equal(locked,false);stats.saves++;saved=copy(p);},
    readAuthoritative(q){assert.ok(locked);if(!saved)return null;return {id:saved.id,personId:saved.person,shiftId:q.shiftId,payloadDigest:digest(H.canonical(H.normalized(saved))),origin:'reservedSave',status:'registered'};},
+   readManualCandidates(q){assert.ok(locked);assert.equal(q.personId,'staff-a');return ['11111111-1111-4111-8111-111111111111'].filter(id=>!q.excludedIds.includes(id)).map(performanceId=>({performanceId,date:q.date,start:'09:30',end:'10:42',activity:'Assistenza',state:'Approvato',privateNotes:'never expose'}));},
    readManualAssociation(q){assert.ok(locked);assert.equal(q.preview,true);return {id:q.performanceId,personId:q.personId,shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered',preview:{performanceId:q.performanceId,date:'2026-12-15',start:'09:30',end:'10:42',activity:'Assistenza',state:'Approvato',fingerprint:legacyFingerprint}};}
   });
  }};
@@ -126,4 +127,17 @@ test('manager preview is read-only and association requires unchanged evidence, 
  assert.equal(f.stats.commits,1);assert.equal(f.stats.saves,0);
  assert.equal(f.manage('adminTurniAssociationPreviewTest',req).ok,false);
  assert.equal(f.staff('staffTurniViewTest').data.shifts[0].attendance.status,'registered');
+});
+
+test('association options are bounded read-only choices scoped by shift, date and authenticated manager',()=>{
+ const f=fixture(true),req={shiftId:'one',expectedRevision:3,date:'2026-12-15'};
+ assert.equal(f.staff('staffTurniAssociationOptionsTest',req).ok,false);
+ assert.equal(f.manage('adminTurniAssociationOptionsTest',{...req,personId:'staff-b'}).ok,false);
+ assert.equal(f.manage('adminTurniAssociationOptionsTest',{...req,date:'2026-02-31'}).ok,false);
+ assert.equal(f.manage('adminTurniAssociationOptionsTest',{...req,expectedRevision:2}).ok,false);
+ const r=f.manage('adminTurniAssociationOptionsTest',req);
+ assert.equal(r.ok,true);assert.equal(r.data.personId,'staff-a');assert.equal(r.data.options.length,1);
+ assert.equal(r.data.options[0].privateNotes,undefined);assert.equal(f.stats.commits,0);assert.equal(f.stats.saves,0);
+ const preview=f.manage('adminTurniAssociationPreviewTest',{shiftId:'one',expectedRevision:3,performanceId:r.data.options[0].performanceId});
+ assert.equal(preview.ok,true);
 });
