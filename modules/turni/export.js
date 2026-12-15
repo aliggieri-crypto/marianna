@@ -12,7 +12,7 @@ const TurniExport=(()=>{
  const instant=ms=>ms==null?'':it(day(ms))+' '+tf.format(ms);
  const statuses={confirmed:'Confermato',proposed:'Da confermare',cancelled:'Annullato',declined:'Rifiutato'};
  const attendance={notClocked:'Non timbrato',clockedIn:'Entrata registrata',draftRequired:'Bozza da salvare',registered:'Prestazione registrata',reviewRequired:'Da verificare',notPerformed:'Non svolto'};
- const reasons={missingPerformance:'Turno senza timbrature o collegamento',missingClockOut:'Uscita non timbrata',missingClockIn:'Entrata non timbrata',timeCorrectionRequired:'Orari effettivi da verificare',overnightReview:'Prestazione oltre mezzanotte da verificare',dstReview:'Cambio ora / orario ambiguo da verificare',draftNotSaved:'Bozza non salvata',performanceAnnulled:'Prestazione collegata annullata',performanceSaveUncertain:'Esito registrazione incerto',performanceNotWritten:'Tentativo non eseguito da sbloccare'};
+ const reasons={attendanceCorrectionPending:'Correzione timbrature in attesa di verifica',missingPerformance:'Turno senza timbrature o collegamento',missingClockOut:'Uscita non timbrata',missingClockIn:'Entrata non timbrata',timeCorrectionRequired:'Orari effettivi da verificare',overnightReview:'Prestazione oltre mezzanotte da verificare',dstReview:'Cambio ora / orario ambiguo da verificare',draftNotSaved:'Bozza non salvata',performanceAnnulled:'Prestazione collegata annullata',performanceSaveUncertain:'Esito registrazione incerto',performanceNotWritten:'Tentativo non eseguito da sbloccare'};
  function report(D,state,actor,roster,people,filters,now){
   const v=D.view(state,actor,roster),manager=actor.role!=='staff';
   check(filters&&date(filters.from)<=date(filters.to)&&date(filters.to)-date(filters.from)<=365*86400000,'INVALID_PERIOD');
@@ -29,7 +29,7 @@ const TurniExport=(()=>{
       const a=manager?D.attendanceView(s):s.attendance;
       return {id:s.id,personId:s.personId,person:name(s.personId),start:s.start,end:s.end,
         startText:instant(s.start),endText:instant(s.end),status:statuses[s.status],statusKey:s.status,
-        attendance:attendance[a.status]||a.status,reviewReason:a.reviewReason||null,clockIn:instant(a.clockInAt),clockOut:instant(a.clockOutAt),
+        attendance:attendance[a.status]||a.status,reviewReason:a.reviewReason||null,correctionStatus:a.correction?.status||'',declaredStart:a.correction?.status==='approved'?instant(a.correction.start):'',declaredEnd:a.correction?.status==='approved'?instant(a.correction.end):'',declaredMinutes:a.correction?.status==='approved'?(a.correction.end-a.correction.start)/60000:null,clockIn:instant(a.clockInAt),clockOut:instant(a.clockOutAt),
         plannedMinutes:s.status==='confirmed'?(s.end-s.start)/60000:0,
         clockedMinutes:a.clockInAt!=null&&a.clockOutAt!=null&&a.clockOutAt>a.clockInAt?(a.clockOutAt-a.clockInAt)/60000:null};
     });
@@ -59,7 +59,7 @@ const TurniExport=(()=>{
   // Minimal history only for already-authorized selected shifts. No raw
   // snapshots, reasons, actor identity, receipt, performance ID or roster.
   const history=[];
-  const eventLabels={shiftCreated:'Creazione',shiftResponded:'Risposta alla proposta',shiftChangeProposed:'Proposta modifica',shiftCancelled:'Annullamento',shiftReplaced:'Sostituzione',impedimentReported:'Impedimento',clockedIn:'Entrata',clockedOut:'Uscita',performanceSaveReserved:'Riserva registrazione prestazione',armPerformanceSave:'Autorizzazione tentativo registrazione',markPerformanceNotWritten:'Tentativo rifiutato prima del salvataggio',retirePerformanceSave:'Chiusura tentativo non eseguito',performanceLinked:'Collegamento prestazione',performanceLinkAnnulled:'Annullamento collegamento',resolveNoService:'Turno non svolto',reopenReview:'Riapertura verifica',weeklySeriesCreated:'Creazione ricorrenza'};
+  const eventLabels={shiftCreated:'Creazione',shiftResponded:'Risposta alla proposta',shiftChangeProposed:'Proposta modifica',shiftCancelled:'Annullamento',shiftReplaced:'Sostituzione',impedimentReported:'Impedimento',clockedIn:'Entrata',clockedOut:'Uscita',attendanceCorrectionRequested:'Richiesta correzione timbrature',attendanceCorrectionApproved:'Correzione timbrature approvata',attendanceCorrectionRejected:'Correzione timbrature rifiutata',performanceSaveReserved:'Riserva registrazione prestazione',armPerformanceSave:'Autorizzazione tentativo registrazione',markPerformanceNotWritten:'Tentativo rifiutato prima del salvataggio',retirePerformanceSave:'Chiusura tentativo non eseguito',performanceLinked:'Collegamento prestazione',performanceLinkAnnulled:'Annullamento collegamento',resolveNoService:'Turno non svolto',reopenReview:'Riapertura verifica',weeklySeriesCreated:'Creazione ricorrenza'};
   const byId=new Map(rows.map(r=>[r.id,r]));
   for(const e of manager?state.journal:[]){
    const affected=new Set([e.entityId,e.replacement?.id,e.originalAfter?.id,...(Array.isArray(e.next)?e.next.map(r=>r.id):[])]);
@@ -68,7 +68,7 @@ const TurniExport=(()=>{
   const sheets=[
    {name:'Periodo',rows:[['Marianna - Turni'],['Dal',it(filters.from)],['Al',it(filters.to)],['Collaboratrice',manager?(person?name(person):'Tutte'):name(actor.id)],['Stato',status?statuses[status]:'Tutti'],['Generato',instant(now)],['Nota','Turni che intersecano il periodo; orari completi, fuso Europe/Rome. Ore timbrate non equivalgono a ore liquidabili. Dati contabili non collegati.']]},
    {name:'Calendario',rows:[['Data inizio','Collaboratrice','Inizio previsto','Fine prevista','Stato','Esito'],...rows.map(r=>[it(day(r.start)),r.person,r.startText,r.endText,r.status,r.attendance])]},
-   {name:'Turni',rows:[['Collaboratrice','Inizio previsto','Fine prevista','Stato','Esito','Entrata effettiva','Uscita effettiva','Ore programmate confermate','Ore timbrate'],...rows.map(r=>[r.person,r.startText,r.endText,r.status,r.attendance,r.clockIn,r.clockOut,r.plannedMinutes/60,r.clockedMinutes===null?'':r.clockedMinutes/60])]},
+   {name:'Turni',rows:[['Collaboratrice','Inizio previsto','Fine prevista','Stato','Esito','Entrata effettiva','Uscita effettiva','Ore programmate confermate','Ore timbrate','Inizio dichiarato approvato','Fine dichiarata approvata','Ore dichiarate approvate'],...rows.map(r=>[r.person,r.startText,r.endText,r.status,r.attendance,r.clockIn,r.clockOut,r.plannedMinutes/60,r.clockedMinutes===null?'':r.clockedMinutes/60,r.declaredStart,r.declaredEnd,r.declaredMinutes===null?'':r.declaredMinutes/60])]},
    {name:'Disponibilità',rows:[['Collaboratrice','Richiesta dal','Richiesta al','Risposta','Dalle','Alle'],...availabilityRows]},
    {name:'Riepilogo ore',rows:[['Collaboratrice','Ore programmate confermate','Ore timbrate','Timbrature complete','Ore approvate','Ore liquidate'],...summary]},
    {name:'Anomalie',rows:[['Collaboratrice','Inizio previsto','Fine prevista','Motivo'],...reviews]},
