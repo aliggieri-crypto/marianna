@@ -1,0 +1,224 @@
+'use strict';
+
+/**
+ * Turni T02a: pure domain, no Google services, network, storage or UI.
+ * actor, roster and now are trusted inputs from the future server adapter.
+ * Persist returned state atomically with CAS on state.version; never expose
+ * the raw state, command receipts or journal to browser clients.
+ */
+const TurniDomain = (() => {
+  const fail = code => { throw Object.assign(new Error(code), {code}); };
+  const requireThat = (ok, code) => { if (!ok) fail(code); };
+  const copy = v => JSON.parse(JSON.stringify(v));
+  const id = v => {
+    requireThat(typeof v === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(v), 'INVALID_ID');
+    return v;
+  };
+  const text = v => {
+    requireThat(typeof v === 'string' && v.trim().length > 0 && v.length <= 500, 'INVALID_REASON');
+    return v.trim();
+  };
+  const day = v => {
+    requireThat(typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v), 'INVALID_DATE');
+    const t = Date.parse(v + 'T00:00:00Z');
+    requireThat(Number.isFinite(t) && new Date(t).toISOString().slice(0,10) === v &&
+      v >= '2000-01-01' && v <= '2100-12-31', 'INVALID_DATE');
+    return v;
+  };
+  const rome = new Intl.DateTimeFormat('en-GB', {
+    timeZone:'Europe/Rome', year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+  });
+  const local = ms => {
+    const p = Object.fromEntries(rome.formatToParts(new Date(ms)).map(x=>[x.type,x.value]));
+    return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;
+  };
+  // Explicit local offset disambiguates the autumn repeated hour. Spring
+  // nonexistent local times and offsets not valid in Rome are rejected.
+  function instant(v) {
+    requireThat(typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d[+-]\d{2}:[0-5]\d$/.test(v), 'INVALID_TIME');
+    day(v.slice(0,10));
+    const ms = Date.parse(v);
+    requireThat(Number.isSafeInteger(ms) && local(ms) === v.slice(0,16), 'INVALID_LOCAL_TIME');
+    return ms;
+  }
+  function interval(start,end) {
+    const a=instant(start), b=instant(end);
+    requireThat(a<b,'INVALID_INTERVAL');
+    return {start:a,end:b};
+  }
+  const overlaps = (a,b) => a.start<b.end && b.start<a.end;
+  const active = s => s.status==='proposed'||s.status==='confirmed';
+  const empty = () => ({version:0,requests:[],shifts:[],journal:[],receipts:[]});
+  const manager = a => a.role==='admin'||a.role==='owner';
+  function authenticate(a,roster) {
+    requireThat(a && ['admin','owner','staff'].includes(a.role),'FORBIDDEN');
+    id(a.id);
+    requireThat(Array.isArray(roster) && new Set(roster).size===roster.length,'INVALID_ROSTER');
+    roster.forEach(id);
+    if(a.role==='staff') requireThat(roster.includes(a.id),'FORBIDDEN');
+  }
+  function manage(a) { requireThat(manager(a),'FORBIDDEN'); }
+  function own(a,staffId) { requireThat(manager(a)||a.id===staffId,'FORBIDDEN'); }
+  function staff(roster,person) { id(person); requireThat(roster.includes(person),'UNKNOWN_STAFF'); return person; }
+  function lookup(rows,key) {
+    id(key); const matches=rows.filter(x=>x.id===key);
+    requireThat(matches.length===1,'NOT_FOUND_OR_DUPLICATE'); return matches[0];
+  }
+  function unique(rows,key) { id(key); requireThat(!rows.some(x=>x.id===key),'DUPLICATE_ID'); }
+  function revision(row,expected) { requireThat(Number.isSafeInteger(expected)&&row.revision===expected,'STALE_REVISION'); }
+  function conflict(s,person,span,except) {
+    requireThat(!s.shifts.some(x=>x.id!==except && x.personId===person && active(x)&&overlaps(x,span)), 'SHIFT_OVERLAP');
+  }
+  function canonical(v) {
+    if(v===null||typeof v==='string'||typeof v==='boolean') return JSON.stringify(v);
+    if(typeof v==='number'&&Number.isSafeInteger(v)) return JSON.stringify(v);
+    if(Array.isArray(v)) return '['+v.map(canonical).join(',')+']';
+    requireThat(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype,'INVALID_COMMAND');
+    return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
+  }
+  function fields(c,allowed) {
+    requireThat(Object.keys(c).every(k=>['id','type',...allowed].includes(k)),'INVALID_COMMAND_FIELDS');
+  }
+  function mark(s,a,c,row,now,previous,kind) {
+    const event={id:c.id,kind,entityId:row.id,revision:row.revision,
+      actorId:a.id,actorRole:a.role,at:new Date(now).toISOString(),
+      previous:previous===null?null:copy(previous),next:copy(row)};
+    s.journal.push(event);
+    return {entityId:row.id,revision:row.revision,status:row.status};
+  }
+  function apply(state,a,c,now,roster) {
+    authenticate(a,roster);
+    requireThat(Number.isSafeInteger(now)&&Number.isFinite(new Date(now).getTime()),'INVALID_CLOCK');
+    requireThat(c&&typeof c==='object'&&!Array.isArray(c),'INVALID_COMMAND');
+    id(c.id); const fingerprint=canonical(c);
+    const prior=state.receipts.find(x=>x.id===c.id);
+    if(prior) {
+      requireThat(prior.actorId===a.id&&prior.actorRole===a.role&&prior.fingerprint===fingerprint,'COMMAND_ID_CONFLICT');
+      return {state, result:copy(prior.result),replayed:true};
+    }
+    const s=copy(state); let row,prev,result;
+    switch(c.type) {
+      case 'openAvailability': {
+        fields(c,['entityId','from','to','recipients','deadline']);
+        manage(a); unique(s.requests,c.entityId); day(c.from); day(c.to);
+        requireThat(c.from<=c.to,'INVALID_PERIOD');
+        requireThat(Array.isArray(c.recipients)&&c.recipients.length>0&&new Set(c.recipients).size===c.recipients.length,'INVALID_RECIPIENTS');
+        const recipients=c.recipients.map(x=>staff(roster,x));
+        const deadline=c.deadline===undefined||c.deadline===null?null:instant(c.deadline);
+        requireThat(deadline===null||deadline>now,'INVALID_DEADLINE');
+        row={id:c.entityId,revision:1,status:'open',from:c.from,to:c.to,deadline,
+          responses:recipients.map(personId=>({personId,revision:0,status:'pending',slots:[]}))};
+        s.requests.push(row); result=mark(s,a,c,row,now,null,'availabilityOpened'); break;
+      }
+      case 'answerAvailability': {
+        fields(c,['entityId','expectedRevision','status','slots']);
+        requireThat(a.role==='staff','FORBIDDEN');
+        row=lookup(s.requests,c.entityId);
+        const answer=row.responses.find(x=>x.personId===a.id);
+        requireThat(answer,'FORBIDDEN'); revision(answer,c.expectedRevision);
+        requireThat(row.status==='open'&&(row.deadline===null||now<=row.deadline),'REQUEST_CLOSED');
+        requireThat(['available','unavailable'].includes(c.status)&&Array.isArray(c.slots),'INVALID_RESPONSE');
+        const slots=c.slots.map(x=>{
+          requireThat(x&&Object.keys(x).sort().join(',')==='end,start','INVALID_SLOT');
+          const span=interval(x.start,x.end);
+          requireThat(local(span.start).slice(0,10)>=row.from&&local(span.end-1).slice(0,10)<=row.to,'OUTSIDE_PERIOD');
+          return span;
+        }).sort((x,y)=>x.start-y.start);
+        requireThat(c.status==='available'?slots.length>0:slots.length===0,'INVALID_RESPONSE');
+        requireThat(slots.every((x,i)=>i===0||!overlaps(x,slots[i-1])),'AVAILABILITY_OVERLAP');
+        prev=copy(row); Object.assign(answer,{status:c.status,slots,revision:answer.revision+1});
+        row.revision++; result=mark(s,a,c,row,now,prev,'availabilityAnswered');
+        result.responseRevision=answer.revision; break;
+      }
+      case 'closeAvailability': {
+        fields(c,['entityId','expectedRevision','cancel']);
+        manage(a); row=lookup(s.requests,c.entityId); revision(row,c.expectedRevision);
+        requireThat(row.status==='open'&&typeof c.cancel==='boolean','INVALID_TRANSITION');
+        prev=copy(row); row.status=c.cancel?'cancelled':'closed'; row.revision++;
+        result=mark(s,a,c,row,now,prev,'availabilityClosed'); break;
+      }
+      case 'createShift': {
+        fields(c,['entityId','personId','start','end','mode']);
+        unique(s.shifts,c.entityId); const personId=staff(roster,c.personId); own(a,personId);
+        requireThat(['agreed','proposed'].includes(c.mode),'INVALID_MODE');
+        if(c.mode==='agreed') manage(a);
+        const span=interval(c.start,c.end); conflict(s,personId,span);
+        row={id:c.entityId,personId,...span,revision:1,
+          status:c.mode==='agreed'?'confirmed':'proposed',
+          proposerRole:manager(a)?'manager':'staff',confirmation:c.mode==='agreed'?{mode:'recordedAgreement',actorId:a.id,at:now}:null,
+          impediment:null, supersedes:null, replacedBy:null};
+        s.shifts.push(row); result=mark(s,a,c,row,now,null,'shiftCreated'); break;
+      }
+      case 'respondShift': {
+        fields(c,['entityId','expectedRevision','accept']);
+        row=lookup(s.shifts,c.entityId); own(a,row.personId); staff(roster,row.personId); revision(row,c.expectedRevision);
+        requireThat(row.status==='proposed'&&typeof c.accept==='boolean','INVALID_TRANSITION');
+        requireThat(row.proposerRole==='manager'?a.role==='staff':manager(a),'FORBIDDEN');
+        if(c.accept) conflict(s,row.personId,row,row.id);
+        prev=copy(row); row.status=c.accept?'confirmed':'declined'; row.revision++;
+        row.confirmation=c.accept?{mode:'digital',actorId:a.id,at:now}:null;
+        result=mark(s,a,c,row,now,prev,'shiftResponded'); break;
+      }
+      case 'reportImpediment': {
+        fields(c,['entityId','expectedRevision','reason','alternative']);
+        row=lookup(s.shifts,c.entityId); own(a,row.personId);
+        requireThat(a.role==='staff','FORBIDDEN'); revision(row,c.expectedRevision);
+        requireThat(row.status==='confirmed','INVALID_TRANSITION');
+        const alternative=c.alternative==null?null:interval(c.alternative.start,c.alternative.end);
+        prev=copy(row); row.impediment={reason:text(c.reason),alternative,at:now}; row.revision++;
+        result=mark(s,a,c,row,now,prev,'impedimentReported'); break;
+      }
+      case 'cancelShift': {
+        fields(c,['entityId','expectedRevision','reason']);
+        manage(a); row=lookup(s.shifts,c.entityId); revision(row,c.expectedRevision);
+        requireThat(active(row),'INVALID_TRANSITION');
+        prev=copy(row); row.status='cancelled'; row.cancellationReason=text(c.reason); row.revision++;
+        result=mark(s,a,c,row,now,prev,'shiftCancelled'); break;
+      }
+      case 'replaceAgreedShift': {
+        fields(c,['entityId','expectedRevision','replacementId','personId','start','end','reason']);
+        manage(a); row=lookup(s.shifts,c.entityId); revision(row,c.expectedRevision);
+        requireThat(row.status==='confirmed','INVALID_TRANSITION');
+        unique(s.shifts,c.replacementId); const personId=staff(roster,c.personId),span=interval(c.start,c.end);
+        conflict(s,personId,span,row.id); prev=copy(row);
+        const replacement={id:c.replacementId,personId,...span,revision:1,status:'confirmed',
+          proposerRole:'manager',confirmation:{mode:'recordedAgreement',actorId:a.id,at:now},
+          impediment:null,supersedes:row.id,replacedBy:null};
+        row.status='cancelled'; row.cancellationReason=text(c.reason); row.replacedBy=replacement.id; row.revision++;
+        s.shifts.push(replacement);
+        result=mark(s,a,c,row,now,prev,'shiftReplaced');
+        s.journal[s.journal.length-1].replacement=copy(replacement);
+        result.replacementId=replacement.id; break;
+      }
+      default: fail('UNKNOWN_COMMAND');
+    }
+    s.version++; s.receipts.push({id:c.id,actorId:a.id,actorRole:a.role,fingerprint,result:copy(result)});
+    return {state:s,result,replayed:false};
+  }
+  // Staff receives only its own entities, not raw receipts or other responses.
+  // No manager-only cancellation reasons or identities are exposed to staff.
+  function view(state,a,roster) {
+    authenticate(a,roster);
+    if(manager(a)) return copy({version:state.version,requests:state.requests,shifts:state.shifts});
+    return copy({
+      requests:state.requests.filter(x=>x.responses.some(y=>y.personId===a.id)).map(x=>({
+        id:x.id,from:x.from,to:x.to,status:x.status,deadline:x.deadline,
+        response:x.responses.find(y=>y.personId===a.id)
+      })),
+      shifts:state.shifts.filter(x=>x.personId===a.id).map(x=>({
+        id:x.id,personId:x.personId,start:x.start,end:x.end,revision:x.revision,status:x.status,
+        proposerRole:x.proposerRole,impediment:x.impediment
+      }))
+    });
+  }
+  function upcoming(state,a,now,roster) {
+    requireThat(Number.isSafeInteger(now),'INVALID_CLOCK');
+    const shifts=view(state,a,roster).shifts.filter(x=>x.status==='confirmed')
+      .sort((x,y)=>x.start-y.start||x.id.localeCompare(y.id));
+    return {scheduledNow:shifts.filter(x=>x.start<=now&&now<x.end),
+      next:shifts.filter(x=>x.start>now).slice(0,2)};
+  }
+  return Object.freeze({empty,instant,interval,overlaps,apply,view,upcoming});
+})();
+if(typeof module!=='undefined'&&module.exports) module.exports=TurniDomain;
