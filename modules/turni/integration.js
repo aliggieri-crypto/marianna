@@ -5,8 +5,8 @@ const TurniIntegration=(()=>{
  const fail=code=>{throw Object.assign(Error(code),{code});};
  const check=(v,code)=>{if(!v)fail(code);};
  const roles=Object.freeze({
-  adminTurniViewTest:'admin',adminTurniCommandTest:'admin',adminTurniRecoveryTest:'admin',adminTurniReportTest:'admin',adminTurniDraftTest:'admin',adminTurniReconcileTest:'admin',adminTurniAssociationOptionsTest:'admin',adminTurniAssociationPreviewTest:'admin',adminTurniAssociateTest:'admin',
-  turniViewTest:'owner',turniCommandTest:'owner',turniReportTest:'owner',turniDraftTest:'owner',turniReconcileTest:'owner',turniAssociationOptionsTest:'owner',turniAssociationPreviewTest:'owner',turniAssociateTest:'owner',
+  adminTurniViewTest:'admin',adminTurniCommandTest:'admin',adminTurniRecoveryTest:'admin',adminTurniReportTest:'admin',adminTurniDraftTest:'admin',adminTurniReconcileTest:'admin',adminTurniAssociationOptionsTest:'admin',adminTurniAssociationPreviewTest:'admin',adminTurniAssociateTest:'admin',adminTurniRetireTest:'admin',
+  turniViewTest:'owner',turniCommandTest:'owner',turniReportTest:'owner',turniDraftTest:'owner',turniReconcileTest:'owner',turniAssociationOptionsTest:'owner',turniAssociationPreviewTest:'owner',turniAssociateTest:'owner',turniRetireTest:'owner',
   staffTurniViewTest:'staff',staffTurniCommandTest:'staff',staffTurniReportTest:'staff',staffTurniDraftTest:'staff',staffTurniSaveTest:'staff',staffTurniReconcileTest:'staff'
  });
  const own=(obj,key)=>Object.prototype.hasOwnProperty.call(obj,key);
@@ -62,7 +62,7 @@ const TurniIntegration=(()=>{
     const lockedPort={...port,exclusive:fn=>port.exclusive(()=>{recheck();return fn();})};
     const repository=R.create(D,lockedPort,digest);
     const perfEnabled=()=>performance?.enabled(role,identity)===true;
-    if(action.endsWith('SaveTest')||action.endsWith('ReconcileTest')||action.endsWith('AssociationOptionsTest')||action.endsWith('AssociationPreviewTest')||action.endsWith('AssociateTest')){
+    if(action.endsWith('SaveTest')||action.endsWith('ReconcileTest')||action.endsWith('AssociationOptionsTest')||action.endsWith('AssociationPreviewTest')||action.endsWith('AssociateTest')||action.endsWith('RetireTest')){
      check(perfEnabled()&&JSON.stringify(payload).length<=1800,'INVALID_COMMAND');
      const actor={role,id:role==='staff'?identity:'mgr-'+digest('turni-manager-v1:'+identity.trim().toLowerCase())};
      const handoff=performance.make(identity,role,actor,repository);
@@ -71,6 +71,9 @@ const TurniIntegration=(()=>{
       check(role==='staff'&&Object.keys(payload).sort().join(',')==='expectedRevision,operationId,payload,shiftId','INVALID_COMMAND');
       check(payload.payload&&payload.payload.person===identity,'FORBIDDEN');
       result=handoff.submit(actor,roster,payload);
+     }else if(action.endsWith('RetireTest')){
+      check(role!=='staff','FORBIDDEN');
+      result=handoff.retire(actor,roster,payload);
      }else if(action.endsWith('AssociationOptionsTest')){
       check(role!=='staff','FORBIDDEN');
       result=handoff.listManual(actor,roster,payload);
@@ -114,6 +117,7 @@ const TurniIntegration=(()=>{
      const shifts=result.data.shifts.map(s=>({
       id:s.id,personId:s.personId,start:s.start,end:s.end,revision:s.revision,status:s.status,
       proposerRole:s.proposerRole,changeProposal:manager?Boolean(s.changeOf):s.changeProposal,
+      ...(manager?{reservationState:s.performanceIntent?(['reserved','notWritten'].includes(s.performanceIntent.phase)?'closable':'uncertain'):null}:{}),
       impediment:s.impediment?{reason:s.impediment.reason,alternative:s.impediment.alternative||null}:null,
       attendance:manager?D.attendanceView(s):s.attendance
      })).map(s=>({...s,attendance:{status:s.attendance.status,clockInAt:s.attendance.clockInAt,clockOutAt:s.attendance.clockOutAt}}));
