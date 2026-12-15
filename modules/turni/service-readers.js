@@ -21,9 +21,13 @@ function readRows(sheet){
  if(n<2)return [];
  const rows=sheet.getRange(2,1,n-1,width).getValues();
  if(width===22)return rows;
- const formulas=sheet.getRange(2,23,n-1,2).getFormulas();
- if(rows.length!==n-1||formulas.length!==rows.length||formulas.some(r=>r.length!==2||r.some(Boolean)))throw Error('Estensione prestazioni con formule o incompleta.');
- return rows.map(r=>blank(r[22])&&blank(r[23])?r.slice(0,22):r);
+ const formulas=sheet.getRange(2,1,n-1,24).getFormulas();
+ if(rows.length!==n-1||formulas.length!==rows.length||rows.some(r=>r.length!==24)||formulas.some(r=>r.length!==24||r[22]||r[23]))throw Error('Estensione prestazioni con formule o incompleta.');
+ return rows.map((r,i)=>{
+  if(blank(r[22])&&blank(r[23]))return r.slice(0,22);
+  if(blank(r[22])||blank(r[23])||[0,2,3,5,6,7].some(k=>formulas[i][k]))throw Error('Intervallo esteso da verificare.');
+  return r;
+ });
 }
 function once(s,a,b){
  if(typeof s!=='string'||s.split(a).length!==2)throw Error('READER_ANCHOR_MISMATCH: '+a.slice(0,100));
@@ -45,7 +49,7 @@ function patch(sources){
  s=out['PagamentiCentraliPonteTest.gs'];
  s=once(s,'const rows=prest.getLastRow()>1?\n      prest.getRange(2,1,prest.getLastRow()-1,22).getValues():[];','const rows=turniExtendedRows_(prest);');
  s=once(s,"if(dataPonte_(row[2])>paymentDate)throw Error('La data del pagamento precede una prestazione selezionata.');","const interval=turniServiceInterval_(row,dataPonte_(row[2]),turniServiceClock_(row[5]),turniServiceClock_(row[6]));\n      if((interval?interval.endDate:dataPonte_(row[2]))>paymentDate)throw Error('La data del pagamento precede una prestazione selezionata.');\n      if(interval&&interval.minutes!==item.minutes)throw Error('Durata prestazione cambiata.');");
- s=once(s,"if(startTime===null||endTime===null||endTime<=startTime)","if(turniServiceDuration_(raw,startTime!==null&&endTime!==null&&endTime>startTime?endTime-startTime:null,dataPonte_(raw[2]),turniServiceClock_(raw[5]),turniServiceClock_(raw[6]))!==item.minutes)");
+ s=once(s,"if(startTime===null||endTime===null||endTime<=startTime)","if(turniServiceDuration_(raw,startTime!==null&&endTime!==null&&endTime>startTime?endTime-startTime:null,dataPonte_(raw[2]),turniServiceClock_(raw[5]),turniServiceClock_(raw[6]))===null)");
  out['PagamentiCentraliPonteTest.gs']=s;
  // Report model and monte ore, central copy; staff sharedRead and historical
  // correction overlays remain a separate mandatory gate.
@@ -59,4 +63,15 @@ function patch(sources){
  out['RettificheSaldateTest.gs']=s;
  return Object.freeze({sources:out,deployable:false,writerAllowed:false});
 }
-module.exports={headers,extended,duration,readRows,patch};
+// Standalone generated helper for the offline VM. Do not install it yet.
+function runtimeSource(domainSource,intervalSource){
+ if(typeof domainSource!=='string'||typeof intervalSource!=='string')throw Error('Sorgente mancante.');
+ return domainSource+'\n;\n'+intervalSource+'\n;\n'+
+ 'const D=TurniDomain,S=TurniServiceInterval,headers='+JSON.stringify(headers)+',blank='+blank.toString()+';\n'+
+ [extended,duration,readRows].map(f=>f.toString()).join('\n')+
+ '\nfunction turniExtendedRows_(sh){return readRows(sh);}\n'+
+ 'function turniServiceInterval_(r,d,a,b){return extended(r,d,a,b);}\n'+
+ 'function turniServiceDuration_(r,m,d,a,b){return duration(r,m,d,a,b);}\n'+
+ "function turniServiceClock_(v){if(v instanceof Date)return Utilities.formatDate(v,'Europe/Rome','HH:mm');const m=/^(\\d{1,2}):(\\d{2})(?::\\d{2})?$/.exec(String(v||'').trim());return m?m[1].padStart(2,'0')+':'+m[2]:null;}\n";
+}
+module.exports={headers,extended,duration,readRows,patch,runtimeSource};
