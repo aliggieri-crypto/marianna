@@ -236,6 +236,34 @@ function turniJournalMailEventsTest_(book,who,lock,strict=false){
   return rows.filter(e=>NOTIF_TEST.actors.includes(e.mailActor)).map(e=>({key:e.key,time:e.time,actor:'turni-system',actorRole:e.mailActor,category:'gestione',actorName:'Calendario turni',title:e.title,description:'È presente un aggiornamento. Consulta la sezione Turni del portale TEST.'}));
  }catch(e){if(strict)throw Error('TURNI_MAIL_PROJECTION');console.error('Aggiornamenti turni TEST non disponibili.');return [];}
 }
+// Separate staff journal channel. No reuse of report or reminder addresses.
+// Read-only projection; the existing native mail ledger reserves delivery.
+function turniStaffJournalMailTest_(book,lock){
+ const props=PropertiesService.getScriptProperties(),flag='TURNI_STAFF_JOURNAL_EMAIL_TEST';
+ if(props.getProperty(flag)!=='true')return [];
+ if(!lock||!lock.hasLock())throw Error('TURNI_MAIL_GUARD');
+ const from=String(props.getProperty('TURNI_STAFF_JOURNAL_EMAIL_FROM_TEST')||''),directoryRaw=String(props.getProperty('TURNI_STAFF_JOURNAL_RECIPIENTS_TEST')||'');
+ if(!/^\d{13}$/.test(from)||!Number.isSafeInteger(Number(from))||Number(from)<=0)throw Error('TURNI_MAIL_CUTOVER');
+ const archiveId=String(props.getProperty('TURNI_ARCHIVE_ID_TEST')||''),sheetBinding=String(props.getProperty('TURNI_SHEET_IDS_TEST')||''),raw=String(props.getProperty('TURNI_NOTICE_CONFIG_TEST')||'');
+ const owner=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
+ const marker=notifMaintenanceReadTest_(props);
+ if(!owner||String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==owner||marker.pause||!marker.active)throw Error('TURNI_MAIL_GUARD');
+ const {D,R,P,V,Q,B}=turniBuildModulesTest_(),digest=V.digestFromUtilities(Utilities);
+ const lease=Q.lease(()=>notifMaintenanceReadTest_(props),marker.active.id);
+ const bound=()=>{lease.assertActive();return props.getProperty(flag)==='true'&&String(props.getProperty('TURNI_STAFF_JOURNAL_EMAIL_FROM_TEST')||'')===from&&String(props.getProperty('TURNI_STAFF_JOURNAL_RECIPIENTS_TEST')||'')===directoryRaw&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&props.getProperty('ENVIRONMENT')==='DEV'&&archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&props.getProperty('SPREADSHEET_ID')===archiveId&&props.getProperty('TURNI_SHEET_IDS_TEST')===sheetBinding&&props.getProperty('TURNI_NOTICE_CONFIG_TEST')===raw&&String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase()===owner;};
+ const title='Marianna – archivio test prestazioni (non usare per dati reali)';
+ if(!bound()||book.getId()!==archiveId||book.getName()!==title||book.getSpreadsheetTimeZone()!=='Europe/Rome')throw Error('TURNI_MAIL_GUARD');
+ V.check(D,R,P,Utilities);
+ const parsed=JSON.parse(raw);
+ if(!parsed||Object.keys(parsed).sort().join(',')!=='activeFrom,graceMinutes,reminderMinutes')throw Error('TURNI_NOTICE_CONFIG');
+ const cfg=Q.settings({...parsed,enabled:true});cfg.activeFrom=Math.max(cfg.activeFrom,Number(from));
+ const roster=leggiPersoneRegistrazioneAdminPonteTest_(book.getSheetByName('Persone')).map(p=>p.id);
+ const directory=Q.staffDirectory(JSON.parse(directoryRaw),roster,notifAdminRecipientsTest_());
+ const port=P.create(R,{SpreadsheetApp,Sheets,LockService},{environment:'TEST',archiveId,archiveTitle:title,sheetIds:JSON.parse(sheetBinding),assertWriter:bound},digest);
+ const state=port.readForBell(lock),now=Date.now();
+ if(!bound()||!lock.hasLock())throw Error('TURNI_MAIL_GUARD');
+ return [...directory].map(([person,who])=>({person,who,events:B.staffMail(D,state,person,roster,now,cfg,digest)}));
+}
 // Staff bell is routed through the existing dedicated signed transport only
 // when the separate client flag is enabled. No browser identity accepted.
 function turniStaffBellTest_(req){
