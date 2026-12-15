@@ -23,13 +23,13 @@ const TurniInstallPlan=(()=>{
    requests.push({addSheet:{properties:{sheetId:ids[key],title:names[key],gridProperties:{rowCount:1000,columnCount:width,frozenRowCount:1}}}});
    requests.push({updateCells:{start:{sheetId:ids[key],rowIndex:0,columnIndex:0},rows:rows[key].map(r=>({values:r.map(cell)})),fields:'userEnteredValue'}});
   }
-  return {environment:'TEST',schemaVersion:R.schemaVersion,ids:{...ids},requests,initialDigest:rows.meta[1][2],
+  return {environment:'TEST',schemaVersion:R.schemaVersion,ids:{...ids},names:{...names},requests,initialDigest:rows.meta[1][2],
    preserved:existing.map(s=>({id:s.id,name:s.name})),requiresSeparateAuthorization:true,executable:false};
  }
  // An observation is NOT authority to retry installation.
  function inspect(plan,observed){
   const sheets=inventory(observed);
-  const added=Object.entries(plan.ids).map(([key,id])=>({id,name:observed.expectedNames?.[key]}));
+  const added=Object.entries(plan.ids).map(([key,id])=>({id,name:plan.names?.[key]}));
   check(added.every(s=>typeof s.name==='string'),'INVALID_INVENTORY');
   const intact=plan.preserved.every(s=>sheets.some(x=>x.id===s.id&&x.name===s.name));
   if(!intact)return 'LEGACY_INVENTORY_CHANGED';
