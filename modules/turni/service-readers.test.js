@@ -23,7 +23,7 @@ function context(rows,extended=true){
   'Pagamenti':sheet([],['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al','Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento']),
   'Dettaglio saldi':sheet([],['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione'])
  };
- const ctx=vm.createContext({book,archivioPonte_:()=>book,controlloDatePonte_:p=>({from:p.from,to:p.to}),dataPonte_:v=>String(v),denaroPonte_:money,
+ const ctx=vm.createContext({Date:class extends Date{static now(){return Date.parse('2027-01-03T00:00:00Z');}},book,archivioPonte_:()=>book,controlloDatePonte_:p=>({from:p.from,to:p.to}),dataPonte_:v=>String(v),denaroPonte_:money,
  PropertiesService:{getScriptProperties:()=>({getProperty:()=> 'true'})},notifRegistroPrestazioniTest_:()=>[],dettagliRettificheReportTest_:()=>[],console});
  vm.runInContext(R.runtimeSource(read('modules/turni/domain.js'),read('modules/turni/service-interval.js')),ctx);
  // Execute actual Git implementations, without providing any live credentials.
