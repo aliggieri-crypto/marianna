@@ -55,12 +55,12 @@ function event(s,d){
  const b=el('button',undefined,'event '+(s.personId==='staff-b'?'b ':'')+(s.status==='proposed'?'proposed':['cancelled','declined'].includes(s.status)?'inactive':''));
  b.type='button';b.dataset.shift=s.id;b.setAttribute('aria-label',title(s)+' '+display(d)+' '+time(s)+' '+describe(s));
  append(b,el('span',title(s),'person-label'),el('small',time(s)),el('small',describe(s)),el('span',s.personId==='staff-a'?'A':'B','compact-event'));
- b.addEventListener('click',()=>{selected=s.id;renderDetail(view());});return b;
+ b.addEventListener('click',()=>{selected=s.id;$('detailStatus').textContent='';renderDetail(view());$('detail').scrollIntoView({block:'nearest'});});return b;
 }
 function renderDetail(v){
  const s=v.shifts.find(s=>s.id===selected),box=$('detail');box.replaceChildren();box.hidden=!s;
  if(!s)return;
- append(box,el('strong',title(s)),el('p',display(iso(s.start))+' · '+time(s)),el('p',describe(s),'muted'));
+ append(box,el('strong',title(s)),el('p',spanText(s)),el('p',describe(s),'muted'));
  const att=attendance(s);
  if(s.impediment){box.append(el('p','Impedimento segnalato: '+s.impediment.reason));if(s.impediment.alternative)box.append(el('p','Alternativa: '+spanText(s.impediment.alternative),'muted'));}
  if(att.clockInAt!==null)box.append(el('p','Entrata effettiva: '+italian(iso(att.clockInAt))+' '+fmt.format(att.clockInAt)));
@@ -124,7 +124,10 @@ function renderDetail(v){
     panel.append(el('p','Il modulo prestazioni esistente non è ancora collegato: questa bozza non crea compensi né registrazioni.','muted'));box.append(panel);
    }
   }
-  if(NOW<s.end)action('Segnala impedimento',()=>formBlock('Comunica impedimento',[reason],'Invia segnalazione di prova',f=>command('reportImpediment',{reason:f.reason,alternative:null})));
+  if(NOW<s.end)action('Segnala impedimento',()=>formBlock('Comunica impedimento',[reason,...intervalFields.map(x=>({...x,label:'Alternativa facoltativa · '+x.label,value:'',required:false}))],'Invia segnalazione di prova',f=>feedback(()=>{
+   const alternative=[f.day,f.start,f.endDay,f.end].some(Boolean)?spanFrom(f):null;
+   apply(actor(),{type:'reportImpediment',entityId:s.id,expectedRevision:s.revision,reason:f.reason,alternative});
+  },'detailStatus')));
  }
  action('Chiudi dettagli',()=>{selected=null;box.hidden=true;$('detailStatus').textContent='';});
 }
@@ -153,6 +156,7 @@ function slotInput(d='2026-12-21',start='09:00',end='12:00',endDay=d){
  }
  const remove=el('button','Rimuovi');remove.type='button';remove.addEventListener('click',()=>row.remove());row.append(remove);$('slots').append(row);
 }
+function resetCreate(){for(const [id,value] of Object.entries({createDay:'19/12/2026',createEndDay:'19/12/2026',createStart:'09:00',createEnd:'12:00',createPerson:'staff-a',createMode:'agreed',repeatCount:'1',skipWeeks:''}))$(id).value=value;}
 function selectRequest(){
  $('slots').replaceChildren();
  const req=view().requests.find(r=>r.id===$('requestSelect').value);
@@ -185,13 +189,13 @@ function render(){
  $('heading').textContent=manager()?'Gestione turni':'I miei turni';$('roleLabel').textContent=manager()?actor().role==='admin'?'Area amministratori':'Portale Marianna':people[actor().id];
  $('todayText').textContent=italian(iso(NOW))+' · '+fmt.format(NOW)+' · orologio di prova';
  $('createTitle').textContent=manager()?'Nuovo turno':'Proponi un turno';$('createPersonWrap').hidden=!manager();$('createModeWrap').hidden=!manager();$('repeatWrap').hidden=!manager();$('skipWrap').hidden=!manager();$('createSubmit').textContent=manager()?'Salva turno':'Invia proposta di prova';$('coverageCard').hidden=!manager();$('reviewCard').hidden=!manager();renderReviews();
- $('filterWrap').hidden=!manager();renderSummary(v);renderCalendar(v);renderAvailability(v);
+ $('filterWrap').hidden=!manager();for(const id of ['createPerson','createMode','repeatCount','skipWeeks'])$(id).disabled=!manager();$('coverageResult').textContent='';renderSummary(v);renderCalendar(v);renderAvailability(v);
 }
 function feedback(fn,target='status'){
  try{fn();$(target).textContent='Salvato nell’anteprima. Nessun dato reale modificato.';render();}
  catch(e){$(target).textContent='Non salvato: '+({AVAILABILITY_OVERLAP:'le fasce si sovrappongono.',OUTSIDE_PERIOD:'fascia fuori dal periodo richiesto.',INVALID_INTERVAL:'controlla gli orari.',INVALID_RESPONSE:'inserisci almeno una fascia.',INVALID_PERIOD:'controlla le date.',INVALID_DATE:'inserisci una data valida (gg/mm/aaaa).',SHIFT_OVERLAP:'esiste già un turno sovrapposto per questa collaboratrice.',CHANGE_PENDING:'ritira prima la proposta di modifica pendente.',STALE_CHANGE:'il turno originale è cambiato; occorre una nuova proposta.',INVALID_CLOCK_ORDER:'avanza l’orologio di prova prima di timbrare l’uscita.',INVALID_SERIES_EXCEPTION:'controlla le settimane da saltare.',AMBIGUOUS_SERIES_TIME:'la ricorrenza incontra un orario ambiguo: escludi la settimana interessata.',NONEXISTENT_SERIES_TIME:'la ricorrenza incontra un orario inesistente: escludi la settimana interessata.',INVALID_LOCAL_TIME:'orario inesistente o ambiguo al cambio dell’ora; scegli un’altra fascia.'}[e.code]||'controlla i dati inseriti.');}
 }
-$('role').addEventListener('change',()=>{selected=null;$('filter').value='';for(const id of ['status','createStatus','detailStatus','coverageResult'])$(id).textContent='';render();});
+$('role').addEventListener('change',()=>{resetCreate();selected=null;$('filter').value='';for(const id of ['status','createStatus','detailStatus','coverageResult'])$(id).textContent='';render();});
 $('filter').addEventListener('change',()=>{selected=null;renderCalendar(view());});
 document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.mode;selected=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderCalendar(view());}));
 for(const [id,n] of [['prev',-1],['next',1]])$(id).addEventListener('click',()=>{anchor=mode==='month'?addMonth(anchor,n):shiftDay(anchor,n*7);selected=null;renderCalendar(view());});
