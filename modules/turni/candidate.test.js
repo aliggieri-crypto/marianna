@@ -297,6 +297,20 @@ test('all three generated portals preserve legacy labels and show exact overnigh
   assert.equal(fmt({startLocal:'2026-10-25T02:30+02:00',endLocal:'2026-10-25T02:30+01:00'}),'25/10/2026 02:30 (UTC+02:00) – 25/10/2026 02:30 (UTC+01:00)');
   assert.equal(fmt({startLocal:night.startLocal}),'Intervallo da verificare');
   assert.equal(fmt({startLocal:night.endLocal,endLocal:night.startLocal}),'Intervallo da verificare');
+  if(role==='staff'){
+   const fn=html.match(/const fmt=v=>v\?[^;]+;/)?.[0];
+   assert.ok(fn);
+   vm.runInContext("const dateIt=x=>x.split('-').reverse().join('/');"+fn,ctx);
+   ctx.before={date:'2026-12-15',start:'22:00',end:'06:00',activity:'Pulizie',mezzo:'',status:'Approvato',...night};
+   assert.equal(vm.runInContext('fmt(before)',ctx),fmt(night)+' · Pulizie · Approvato');
+   ctx.before={date:'2026-12-15',start:'09:00',end:'10:00',activity:'Pulizie',mezzo:'',status:'Approvato'};
+   assert.equal(vm.runInContext('fmt(before)',ctx),'15/12/2026 · 09:00–10:00 · Pulizie · Approvato');
+   const original=html.match(/'Originale: '\+(turniHistoryInterval_\(\{startLocal:a\.originalStartLocal,endLocal:a\.originalEndLocal\},dateIt\(a\.originalDate\)\+' · '\+a\.originalStart\+'–'\+a\.originalEnd\))/)?.[1];
+   assert.ok(original);
+   ctx.a={originalDate:'2026-12-15',originalStart:'22:00',originalEnd:'06:00',originalStartLocal:night.startLocal,originalEndLocal:night.endLocal};
+   assert.equal(vm.runInContext(original,ctx),fmt(night));
+   assert.ok(html.includes("turniHistoryInterval_(a,dateIt(a.date)+' · '+a.start+'–'+a.end)"));
+  }
  }
 });
 
