@@ -78,7 +78,24 @@ const TurniPortalTools=(()=>{
  }
  function changes(s,ctx,manager,submit){
   const out=el('div'),base={entityId:s.id,expectedRevision:s.revision};
-  if(manager&&['confirmed','proposed'].includes(s.status)&&s.attendance.status==='notClocked'){
+  const correction=s.attendance.correction;
+  if(s.status==='confirmed'&&ctx.serverNow>=s.end&&['notClocked','clockedIn','draftRequired'].includes(s.attendance.status)&&(!correction||correction.status==='rejected')&&!manager&&(s.attendance.clockInAt==null||s.attendance.clockOutAt==null)){
+   const f=form('Comunica timbratura mancante',v=>submit({...base,type:'requestAttendanceCorrection',...interval(v),reason:reason(v.reason)}),'Invia richiesta');
+   const offsets=[['','Automatico se univoco'],['+01:00','Ora solare (+01:00)'],['+02:00','Ora legale (+02:00)']];
+   for(const [key,ms,label] of [['start',s.attendance.clockInAt,'inizio'],['end',s.attendance.clockOutAt,'fine']]){
+    const value=ms==null?'':local(ms);
+    const d=f.field(key+'Day','Data '+label+' effettiva (gg/mm/aaaa)',value?it(value.slice(0,10)):'');
+    const t=f.field(key+'Time','Ora '+label+' effettiva (hh:mm)',value?value.slice(11):'');
+    const z=f.field(key+'Offset','Fuso '+label,ms==null?'':offsetAt(ms),offsets);
+    if(ms!=null){d.readOnly=true;t.readOnly=true;z.disabled=true;}
+   }
+   f.field('reason','Motivo della mancata timbratura');out.append(f.box);
+  }
+  if(manager&&s.status==='confirmed'&&correction?.status==='pending'){
+   const f=form('Decidi sulla richiesta di correzione',v=>submit({...base,type:'decideAttendanceCorrection',accept:v.decision==='approve',...(v.decision==='reject'?{reason:reason(v.reason)}:{})}),'Conferma decisione');
+   f.field('decision','Esito','approve',[['approve','Approva orari dichiarati'],['reject','Rifiuta richiesta']]);f.field('reason','Motivo del rifiuto (se rifiutata)');out.append(f.box);
+  }
+  if(manager&&['confirmed','proposed'].includes(s.status)&&s.attendance.status==='notClocked'&&!correction){
    const cancel=form('Annulla o ritira turno',v=>submit({...base,type:'cancelShift',reason:reason(v.reason)}));cancel.field('reason','Motivazione');out.append(cancel.box);
    if(s.status==='confirmed'){
     const f=form('Modifica o sostituisci',v=>submit({...base,type:v.mode==='agreed'?'replaceAgreedShift':'proposeShiftChange',replacementId:crypto.randomUUID(),personId:v.person,...interval(v),reason:reason(v.reason)}));
@@ -89,7 +106,7 @@ const TurniPortalTools=(()=>{
    const f=form('Segnala impedimento o cambio orario',v=>{const alt=v.slots.trim()?slots(v.slots):[];if(alt.length>1)fail();submit({...base,type:'reportImpediment',reason:reason(v.reason),alternative:alt[0]||null});});
    f.field('reason','Motivazione');f.field('slots','Alternativa facoltativa: data ora data ora (fusi facoltativi)');out.append(f.box);
   }
-  if(manager&&s.status==='confirmed'&&ctx.serverNow>=s.end&&s.attendance.status!=='registered'){
+  if(manager&&s.status==='confirmed'&&ctx.serverNow>=s.end&&s.attendance.status!=='registered'&&(!correction||correction.status==='rejected')){
    const reopen=s.attendance.status==='notPerformed',f=form(reopen?'Riapri verifica':'Registra turno non svolto',v=>submit({...base,type:reopen?'reopenReview':'resolveNoService',reason:reason(v.reason)}));f.field('reason','Motivazione');out.append(f.box);
   }
   return out;
