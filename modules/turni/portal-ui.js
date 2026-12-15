@@ -97,9 +97,13 @@ const TurniPortalUI=(()=>{
    }
    if(s.status==='confirmed'&&['registered','reviewRequired'].includes(s.attendance.status)&&context.performanceEnabled===true){const b=button('Verifica registrazione',()=>reconcilePerformance(s));b.disabled=busy||blocked||!!pending;detail.append(b);}
    if(manager&&canWrite&&s.status==='confirmed'&&context.performanceEnabled===true&&!['registered','notPerformed'].includes(s.attendance.status)){
-    const box=el('div',undefined,'tu-box'),label=el('label','ID della prestazione già registrata'),input=el('input');
-    input.type='text';input.autocomplete='off';input.maxLength=36;label.append(input);
-    box.append(el('strong','Associa prestazione esistente'),label,button('Verifica prestazione',()=>previewAssociation(s,input.value.trim())));
+    const box=el('div',undefined,'tu-box tu-association'),label=el('label','Data della prestazione'),input=el('input');
+    input.type='date';input.value=day(s.start);label.append(input);
+    const search=button('Cerca prestazioni',()=>listAssociation(s,input.value));
+    const direct=el('details'),directLabel=el('label','ID della prestazione già registrata'),idInput=el('input');
+    idInput.type='text';idInput.autocomplete='off';idInput.maxLength=36;directLabel.append(idInput);
+    direct.append(el('summary','Ricerca per identificativo'),directLabel,button('Verifica prestazione',()=>previewAssociation(s,idInput.value.trim())));
+    box.append(el('h4','Associa prestazione esistente'),el('p','Scegli una prestazione già registrata per questa collaboratrice.'),label,search,direct);
     detail.append(box);
    }
    if(canWrite)detail.append(TurniPortalTools.changes(s,context,manager,submitCommand));
@@ -165,6 +169,28 @@ const TurniPortalUI=(()=>{
    }catch(e){if(seq===epoch&&visible())status.textContent='Report non disponibile.';}
    finally{if(seq===epoch){busy=false;controls();renderDetail();}}
   }
+  async function listAssociation(s,date){
+   if(!manager||!visible()||busy||blocked||pending||context.performanceEnabled!==true||selected!==s.id)return;
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){status.textContent='Scegli una data valida.';return;}
+   const seq=++epoch;busy=true;controls();renderDetail();status.textContent='Ricerca prestazioni…';
+   try{
+    const r=await rpc('associationoptions',{shiftId:s.id,expectedRevision:s.revision,date});
+    if(seq!==epoch||!visible()||selected!==s.id)return;
+    const d=r?.data;
+    if(r?.test!==true||r.ok!==true||r.role!==role||d?.shiftId!==s.id||d.revision!==s.revision||d.personId!==s.personId||d.date!==date||!Array.isArray(d.options)||d.options.length>20||!d.options.every(p=>p&&p.date===date&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(p.performanceId)&&['start','end','activity','state'].every(k=>typeof p[k]==='string')))throw Error('options');
+    busy=false;controls();renderDetail();
+    const box=detail.querySelector('.tu-association'),list=el('div',undefined,'tu-list');
+    box.querySelector('input[type=date]').value=date;
+    list.append(el('p',d.options.length?'Scegli la prestazione da verificare.':'Nessuna prestazione associabile trovata per questa data.'));
+    for(const p of d.options){
+     const choice=el('div',undefined,'tu-box');
+     choice.append(el('p',p.start+'–'+p.end+' · '+p.activity+' · '+p.state),button('Verifica '+p.start+'–'+p.end,()=>previewAssociation(s,p.performanceId)));
+     list.append(choice);
+    }
+    box.append(list);status.textContent='Ricerca completata. Nessun collegamento automatico.';
+   }catch(e){if(seq===epoch&&visible())status.textContent='Ricerca non disponibile. Controlla data e prestazioni.';}
+   finally{if(seq===epoch&&busy){busy=false;controls();if(visible())renderDetail();}}
+  }
   async function previewAssociation(s,id){
    if(!manager||!visible()||busy||blocked||pending||context.performanceEnabled!==true||selected!==s.id)return;
    if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)){status.textContent='Inserisci un identificativo prestazione valido.';return;}
@@ -178,7 +204,7 @@ const TurniPortalUI=(()=>{
     const box=el('div',undefined,'tu-box');
     box.append(el('strong','Conferma associazione'),el('p',person(s.personId)+' · '+d.date+' · '+d.start+'–'+d.end),el('p',d.activity+' · '+d.state),el('p','ID: '+d.performanceId),el('p','Non verrà creata una nuova prestazione né modificata la contabilità.'));
     box.append(button('Conferma associazione',()=>associate(s,d)),button('Annulla anteprima',()=>box.remove()));
-    detail.append(box);status.textContent='Controlla i dati prima di confermare.';
+    detail.querySelector('.tu-association')?.append(box);status.textContent='Controlla i dati prima di confermare.';
    }catch(e){if(seq===epoch&&visible())status.textContent='Prestazione non associabile o da verificare. Nessuna scrittura.';}
    finally{if(seq===epoch){busy=false;controls();if(visible()&&!detail.textContent.includes('Conferma associazione'))renderDetail();}}
   }
