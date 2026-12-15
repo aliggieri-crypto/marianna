@@ -340,3 +340,35 @@ test('staff journal projection uses dedicated TEST config and active owner lease
  settings.TURNI_STAFF_JOURNAL_RECIPIENTS_TEST=JSON.stringify({sara:'staff@example.invalid'});marker.pause={};assert.throws(run,/TURNI_MAIL_GUARD/);
  settings.TURNI_STAFF_JOURNAL_EMAIL_TEST='false';assert.deepEqual(run(),[]);assert.equal(reads,2);
 });
+
+test('approval hotfix comparisons and cross-portal notification refresh survive turni composition',()=>{
+ const r=prepared(),a=r.web.admin['Admin|HTML'],p=r.web.personal['PonteMarianna|HTML'];
+ const slice=(s,x,y)=>{const i=s.indexOf(x),j=s.indexOf(y,i+1);assert.ok(i>=0&&j>i,x);return s.slice(i,j);};
+ const ac=vm.createContext({}),pc=vm.createContext({});
+ for(const [html,before,after,ctx] of [[a,'function adminEqualPrestazioneData_(','function setBusy(',ac],[p,'function mariannaEqualReviewData_(','function samePaymentItems_(',pc]]){
+  vm.runInContext(slice(html,before,after),ctx);
+  for(const [,script] of html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi))new vm.Script(script);
+ }
+ const row={id:'fixture',date:'2026-12-15',start:'22:00',end:'06:00',status:'In attesa',paid:'Non saldato',startLocal:'2026-12-15T22:00+01:00',endLocal:'2026-12-16T06:00+01:00',compensation:{totalCents:8000,rateCents:1000}};
+ const reordered=Object.fromEntries(Object.entries(row).reverse());
+ assert.equal(ac.adminSamePrestazione_({test:true,rows:[reordered]},row),true);
+ assert.equal(pc.mariannaSamePendingReview_({test:true,pending:[reordered]},row),true);
+ for(const changed of [{...row,status:'Approvato'},{...row,endLocal:'2026-12-16T07:00+01:00'}]){
+  assert.equal(ac.adminSamePrestazione_({test:true,rows:[changed]},row),false);
+  assert.equal(pc.mariannaSamePendingReview_({test:true,pending:[changed]},row),false);
+ }
+ const doc={hidden:false,querySelector:()=>null};let adminLoads=0,personalLoads=0;
+ Object.assign(ac,{document:doc,$:()=>({hidden:false}),busy:false,scrittureVisteEconomicheAdmin_:0,load:()=>{adminLoads++;vm.runInContext('adminApprovalRefreshPending_=false',ac);}});
+ Object.assign(pc,{document:doc,tab:'turniplan',simplePayBusy:false,simpleReviewBusy:false,mariannaWrites:0,simpleLoad:()=>{personalLoads++;vm.runInContext('mariannaApprovalRefreshPending_=false',pc);}});
+ vm.runInContext("const adminSessionReads_=new Map([['prestazioni',{}],['pressione',{}]]);"+slice(a,'function adminReadForget_(','function adminInvalidateSession_('),ac);
+ vm.runInContext(slice(p,'const mariannaReadViews=new Map();','function mariannaInvalidateReads_(')+"mariannaReadViews.set('home',{});mariannaReadViews.set('review',{});mariannaReadViews.set('budget',{});",pc);
+ const notice={id:'turni-event',section:'turniplan',title:'Turno confermato',read:false,target:{kind:'shift',id:'fixture'}};
+ ac.adminObserveApprovals_([notice]);pc.mariannaObserveApprovals_([notice]);ac.adminApprovalTryRefresh_();pc.mariannaApprovalTryRefresh_();
+ assert.equal(adminLoads,0);assert.equal(personalLoads,0);
+ ac.adminObserveApprovals_([{...notice,id:'approval',section:'prestazioni',title:'Prestazione approvata'}]);ac.adminApprovalTryRefresh_();
+ pc.mariannaObserveApprovals_([{...notice,id:'approval',section:'review',title:'Prestazione approvata'}]);pc.mariannaApprovalTryRefresh_();
+ assert.equal(adminLoads,1);assert.equal(personalLoads,0);
+ pc.tab='review';pc.mariannaApprovalTryRefresh_();assert.equal(personalLoads,1);
+ assert.equal(vm.runInContext("adminSessionReads_.has('pressione')",ac),true);
+ assert.equal(vm.runInContext("mariannaReadViews.has('budget')",pc),true);
+});
