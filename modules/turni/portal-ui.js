@@ -167,7 +167,7 @@ const TurniPortalUI=(()=>{
     b.append(el('strong','Bozza prestazione'));
     if(d?.legacyFields)b.append(el('p',d.legacyFields.date+' · '+d.legacyFields.start+'–'+d.legacyFields.end));
     else b.append(el('p','Orari da verificare o correggere.'));
-    b.append(el('p','Nessuna prestazione salvata. Il collegamento al modulo di registrazione è ancora da completare.'));detail.append(b);
+    b.append(el('p',s.attendance.status==='reviewRequired'?'Verifica l’esito della registrazione prima di qualsiasi nuovo invio.':'Nessuna prestazione salvata. Il collegamento al modulo di registrazione è ancora da completare.'));detail.append(b);
    }catch(e){if(seq===epoch&&visible())status.textContent='Bozza non disponibile.';}
    finally{if(seq===epoch){busy=false;controls();}}
   }
