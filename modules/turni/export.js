@@ -54,14 +54,14 @@ const TurniExport=(()=>{
   }
   // These are elapsed-time observations, not payable or approved hours.
   const summary=[...totals.values()].map(t=>[t.name,t.planned/60,t.complete?t.clocked/60:'',t.complete,'Non disponibile','Non disponibile']);
-  const reviews=rows.filter(r=>r.statusKey==='confirmed'&&now>=r.end+30*60000&&!['Prestazione registrata','Non svolto'].includes(r.attendance))
+  const reviews=(manager?rows:[]).filter(r=>r.statusKey==='confirmed'&&now>=r.end+30*60000&&!['Prestazione registrata','Non svolto'].includes(r.attendance))
    .map(r=>[r.person,r.startText,r.endText,r.attendance==='Entrata registrata'?reasons.missingClockOut:r.attendance==='Bozza da salvare'?reasons.draftNotSaved:r.attendance==='Da verificare'?reasons.performanceAnnulled:reasons.missingPerformance]);
   // Minimal history only for already-authorized selected shifts. No raw
   // snapshots, reasons, actor identity, receipt, performance ID or roster.
   const history=[];
   const eventLabels={shiftCreated:'Creazione',shiftResponded:'Risposta alla proposta',shiftChangeProposed:'Proposta modifica',shiftCancelled:'Annullamento',shiftReplaced:'Sostituzione',impedimentReported:'Impedimento',clockedIn:'Entrata',clockedOut:'Uscita',performanceLinked:'Collegamento prestazione',performanceLinkAnnulled:'Annullamento collegamento',resolveNoService:'Turno non svolto',reopenReview:'Riapertura verifica',weeklySeriesCreated:'Creazione ricorrenza'};
   const byId=new Map(rows.map(r=>[r.id,r]));
-  for(const e of state.journal){
+  for(const e of manager?state.journal:[]){
    const affected=new Set([e.entityId,e.replacement?.id,e.originalAfter?.id,...(Array.isArray(e.next)?e.next.map(r=>r.id):[])]);
    for(const id of affected)if(ids.has(id)&&eventLabels[e.kind])history.push([byId.get(id).person,byId.get(id).startText,instant(Date.parse(e.at)),eventLabels[e.kind]]);
   }
@@ -74,7 +74,7 @@ const TurniExport=(()=>{
    {name:'Anomalie',rows:[['Collaboratrice','Inizio previsto','Fine prevista','Motivo'],...reviews]},
    {name:'Storico',rows:[['Collaboratrice','Turno dal','Evento del','Evento'],...history]}
   ];
-  return {period:it(filters.from)+' - '+it(filters.to),generated:instant(now),person:sheets[0].rows[3][1],status:sheets[0].rows[4][1],rows,sheets};
+  return {period:it(filters.from)+' - '+it(filters.to),generated:instant(now),person:sheets[0].rows[3][1],status:sheets[0].rows[4][1],rows,sheets:manager?sheets:sheets.filter(s=>!['Anomalie','Storico'].includes(s.name))};
  }
  // Minimal genuine XLSX (OOXML ZIP stored, no external scripts or network).
  // Strings are inlineStr, never formulas; numeric hours remain numbers.
@@ -83,8 +83,8 @@ const TurniExport=(()=>{
  const declaration='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
  const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
  function worksheet(s){
-  const width=Math.max(...s.rows.map(r=>r.length));
-  const cols=Array.from({length:width},(_,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(i===0?26:24)+'" customWidth="1"/>').join('');
+  const width=s.rows.reduce((max,r)=>Math.max(max,r.length),0);
+  const cols=Array.from({length:width},(_,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+(s.name==='Periodo'&&i===1?85:i===0?27:27)+'" customWidth="1"/>').join('');
   const data=s.rows.map((r,i)=>'<row r="'+(i+1)+'">'+r.map((v,j)=>{
    const ref=String.fromCharCode(65+j)+(i+1),style=i===0?' s="1"':typeof v==='number'?' s="2"':'';
    return typeof v==='number'&&Number.isFinite(v)?'<c r="'+ref+'"'+style+'><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"'+style+'><is><t xml:space="preserve">'+xml(v)+'</t></is></c>';
