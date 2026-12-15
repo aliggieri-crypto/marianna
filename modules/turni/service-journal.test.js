@@ -105,3 +105,27 @@ test('native notification events retain legacy keys and show both extended dates
  assert.equal(legacy.key,hash(JSON.stringify([Date.parse(audit[1][0]),audit[1][1],'sara',nextId,audit[1][5]])));
  assert.equal(call(ctx,"notifVisibleTest_(event,'staff','sonia')",{event:explicit}),false);
 });
+
+test('central and staff notification copies preserve approval identity and recipient isolation for overnight service',()=>{
+ const row=night(),at='2026-12-17T10:00:00Z',op='MODIFICA_STATO_PRESTAZIONE',actor='fixture@example.invalid',detail='In attesa → Approvato';
+ const audit=[[at,op,actor,'amministratore',id,detail]];
+ const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
+ const expected=hash(JSON.stringify([Date.parse(at),op,actor,id,detail]));
+ const staff=J.patch(backend('ArchivioCorrezioniPrestazioniTest'),backend('NotificheAssistentiTest'),readers.sources['RettificheSaldateTest.gs'],c.flow);
+ const outputs=[];
+ for(const src of [j.common,staff.common]){
+  const ctx=vm.createContext({dataPonte_:v=>String(v)});
+  vm.runInContext(R.runtimeSource(read('modules/turni/domain.js'),read('modules/turni/service-interval.js'))+J.runtimeSource()+src,ctx);
+  const fixed=Date.parse('2026-12-20T12:00:00Z');
+  const sh={getLastColumn:()=>24},book={getSheetByName:n=>n==='Prestazioni'?sh:null};
+  Object.assign(ctx,{Date:class extends Date{static now(){return fixed;}},book,turniExtendedRows_:()=>[row],notifRowsTest_:(b,n)=>n==='Audit'?audit:[],notifRegistroPrestazioniTest_:()=>[],notifStartTest_:()=>Date.parse('2026-12-01T00:00:00Z'),notifHashTest_:hash});
+  const events=call(ctx,'notifEventsTest_(book)');assert.equal(events.length,1);
+  const event=events[0];assert.equal(event.key,expected);
+  assert.match(event.staffDetail,/2026-12-15T22:00\+01:00/);assert.match(event.staffDetail,/2026-12-16T06:00\+01:00/);
+  assert.equal(call(ctx,"notifVisibleTest_(event,'staff','sara')",{event}),true);
+  assert.equal(call(ctx,"notifVisibleTest_(event,'staff','sonia')",{event}),false);
+  assert.equal(call(ctx,"notifVisibleTest_(event,'admin',actor)",{event,actor}),false);
+  outputs.push(event);
+ }
+ assert.deepEqual(outputs[0],outputs[1]);
+});
