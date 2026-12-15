@@ -224,3 +224,40 @@ test('availability bell is scoped to invited staff and managers; journal mail pr
  assert.ok(notice.some(e=>e.title==='Richiesta di disponibilità annullata'));
  assert.ok(!notice.some(e=>e.title==='Disponibilità aggiornata'));
 });
+
+test('review reason distinguishes missing entrance, same-minute punches, night and DST without changing attendance',()=>{
+ const missing=punch(shift(),'clockOut',at('10:42'));
+ assert.equal(D.reviewReason(missing.shifts[0]),'missingClockIn');
+ assert.equal(plan(missing,at('11:12')).reviews[0].reason,'missingClockIn');
+ const cases=[
+  ['2026-12-16T09:30+01:00','2026-12-16T09:30+01:00',1000,'timeCorrectionRequired'],
+  ['2026-12-16T23:00+01:00','2026-12-17T01:00+01:00',0,'overnightReview'],
+  ['2027-10-31T02:10+02:00','2027-10-31T02:40+01:00',0,'dstReview'],
+  ['2027-03-28T01:30+01:00','2027-03-28T03:30+02:00',0,'dstReview']
+ ];
+ for(const [start,end,extra,reason] of cases){
+  const row={...shift().shifts[0],attendance:{inAt:D.instant(start),outAt:D.instant(end)+extra}};
+  const before=JSON.stringify(row);
+  assert.equal(D.reviewReason(row),reason);
+  assert.equal(D.attendanceView(row).reviewReason,reason);
+  assert.equal(JSON.stringify(row),before);
+ }
+ const row=shift().shifts[0];
+ for(const phase of ['reserved','notWritten','armed',undefined]){
+  assert.equal(D.reviewReason({...row,performanceIntent:{phase}}),['reserved','notWritten'].includes(phase)?'performanceNotWritten':'performanceSaveUncertain');
+ }
+});
+test('review messages distinguish authoritative overlap and pending attempt, but ambiguous evidence remains suppressed',()=>{
+ const row=shift().shifts[0],notice={kind:'review',channel:'email',shiftId:row.id,personId:row.personId,recipientId:admin.id};
+ const record={id:'manual',personId:row.personId,date:'2026-12-16',start:'09:45',end:'10:00',status:'Approvato'};
+ const opts={directory:new Map([[admin.id,'fixture@example.invalid']]),prefs:()=>({mode:'immediate',actors:[row.personId],categories:['prestazioni']})};
+ const classify=(r,records,anomalies=true)=>Q.reviewMessage(D,notice,{row:r,linkedIds:[]},{...opts,records:()=>records,anomalies});
+ assert.equal(classify(row,[]),'review');
+ assert.equal(classify(row,[record]),'possibleManual');
+ assert.equal(classify(row,[record],false),null);
+ assert.equal(classify(row,[record,{...record,id:'invalid',start:'bad'}]),null);
+ assert.equal(classify({...row,performanceIntent:{phase:'armed'}},[]),'uncertain');
+ assert.equal(classify({...row,performanceIntent:{phase:'notWritten'}},[]),'notWritten');
+ assert.equal(classify({...row,performanceIntent:{phase:'reserved'}},[],false),null);
+ assert.equal(Q.absence(D,row,[record]),false);
+});
