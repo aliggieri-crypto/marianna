@@ -181,10 +181,12 @@ function turniBellEventsTest_(book,role,identity,heldLock,journalOnly=false){
  const props=PropertiesService.getScriptProperties(),flag=journalOnly?'TURNI_JOURNAL_EMAIL_TEST':'TURNI_BELL_ENABLED_TEST';
  if(props.getProperty(flag)!=='true')return [];
  if(journalOnly&&(role!=='admin'||!heldLock||!heldLock.hasLock()))throw Error('TURNI_MAIL_GUARD');
+ const mailFrom=journalOnly?String(props.getProperty('TURNI_JOURNAL_EMAIL_FROM_TEST')||''):'';
+ if(journalOnly&&(!/^\d{13}$/.test(mailFrom)||!Number.isSafeInteger(Number(mailFrom))||Number(mailFrom)<=0))throw Error('TURNI_MAIL_CUTOVER');
  let lock=heldLock,acquired=false;
  try{
   const archiveId=String(props.getProperty('TURNI_ARCHIVE_ID_TEST')||''),sheetBinding=String(props.getProperty('TURNI_SHEET_IDS_TEST')||''),raw=String(props.getProperty('TURNI_NOTICE_CONFIG_TEST')||'');
-  const bound=()=>props.getProperty(flag)==='true'&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&props.getProperty('ENVIRONMENT')==='DEV'&&archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&props.getProperty('SPREADSHEET_ID')===archiveId&&props.getProperty('TURNI_SHEET_IDS_TEST')===sheetBinding&&props.getProperty('TURNI_NOTICE_CONFIG_TEST')===raw;
+  const bound=()=>props.getProperty(flag)==='true'&&(!journalOnly||String(props.getProperty('TURNI_JOURNAL_EMAIL_FROM_TEST')||'')===mailFrom)&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&props.getProperty('ENVIRONMENT')==='DEV'&&archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&props.getProperty('SPREADSHEET_ID')===archiveId&&props.getProperty('TURNI_SHEET_IDS_TEST')===sheetBinding&&props.getProperty('TURNI_NOTICE_CONFIG_TEST')===raw;
   const authorized=()=>role==='admin'?notifAdminRecipientsTest_().includes(identity):role==='marianna'?identity===String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase():role==='staff'&&['sara','sonia'].includes(identity)&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&String(props.getProperty('STAFF_CENTRAL_SECRET_TEST')||'').length>=64&&props.getProperty('STAFF_CENTRAL_SECRET_TEST')!==props.getProperty('BRIDGE_SECRET');
   if(!bound()||!authorized()){if(journalOnly)throw Error('TURNI_MAIL_GUARD');return [];}
   if(!lock){lock=LockService.getScriptLock();if(!lock.tryLock(1000))return [];acquired=true;}
@@ -196,6 +198,7 @@ function turniBellEventsTest_(book,role,identity,heldLock,journalOnly=false){
   const parsed=JSON.parse(raw);
   if(!parsed||Object.keys(parsed).sort().join(',')!=='activeFrom,graceMinutes,reminderMinutes')throw Error('TURNI_NOTICE_CONFIG');
   const cfg=Q.settings({...parsed,enabled:true});
+  if(journalOnly)cfg.activeFrom=Math.max(cfg.activeFrom,Number(mailFrom));
   const people=leggiPersoneRegistrazioneAdminPonteTest_(book.getSheetByName('Persone')),roster=people.map(p=>p.id),names=Object.fromEntries(people.map(p=>[p.id,p.name]));
   const actor={role:role==='marianna'?'owner':role,id:role==='staff'?identity:'mgr-'+digest('turni-manager-v1:'+identity.trim().toLowerCase())};
   const port=P.create(R,{SpreadsheetApp,Sheets,LockService},{environment:'TEST',archiveId,archiveTitle:title,sheetIds:JSON.parse(sheetBinding),assertWriter:()=>bound()&&authorized()},digest);
