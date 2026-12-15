@@ -96,3 +96,19 @@ test('both central decision paths enforce actual end before any mutation',()=>{
   assert.equal(n[22],'2026-12-15T22:00+01:00');assert.equal(n[23],'2026-12-16T06:00+01:00');
  }
 });
+
+test('home separates unfinished explicit shifts from pending and approved services',()=>{
+ const pending=night();pending[14]='In attesa';
+ const approved=night();approved[0]=next;approved[14]='Approvato';
+ const f=fixture([pending,approved]);
+ vm.runInContext(g.archive,f.ctx);
+ Object.assign(f.ctx,{archivioPonte_:()=>f.book,dataPonte_:v=>String(v),Utilities:{formatDate:()=> '2026-12-16'},
+ auditIndiceTest_:()=>({payments:new Map()}),auditRigheTest_:()=>[],auditPrestazioneTest_:()=>null,
+ correzioniRiservateAdminTest_:()=>new Set(),homeDisponibilitaTest_:()=>null});
+ const run=()=>call(f.ctx,'homeMariannaPonteTest_({})');
+ f.ctx.Date=class extends Date{static now(){return Date.parse('2026-12-16T04:59:59Z');}};
+ const early=run();assert.equal(early.futurePending,1);assert.equal(early.futureApproved,1);assert.equal(early.pendingCount,0);
+ f.ctx.Date=class extends Date{static now(){return Date.parse('2026-12-16T05:00:00Z');}};
+ const done=run();assert.equal(done.futurePending,0);assert.equal(done.futureApproved,0);assert.equal(done.pendingCount,1);
+ assert.equal(done.pending[0].compensation.durationMinutes,480);
+});
