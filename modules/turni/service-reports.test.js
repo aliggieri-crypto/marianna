@@ -126,3 +126,25 @@ test('monte ore excludes an explicit interval until its exact end instant',()=>{
   }
  }
 });
+
+test('report and monte ore reconcile elapsed minutes at both Rome daylight saving transitions',()=>{
+ for(const [start,end,day,minutes,cents] of [
+  ['2026-03-29T01:30+01:00','2026-03-29T03:30+02:00','2026-03-29',60,1000],
+  ['2026-10-25T02:30+02:00','2026-10-25T02:30+01:00','2026-10-25',60,1000],
+  ['2026-10-24T22:00+02:00','2026-10-25T06:00+01:00','2026-10-24',540,9000]
+ ]){
+  const n=I.extend(D,old(id),start,end);
+  for(const role of ['central','staff']){
+   const ctx=context(role,[n]);
+   const input={person:'sara',from:day,to:day,filter:'all'};
+   const report=call(ctx,'datiReportPrestazioniPonteTest_(input)',{input});
+   assert.equal(report.rows.length,1);assert.equal(report.totals.minutes,minutes);
+   assert.equal(report.totals.approvedDue,cents);
+   const m={person:'sara',from:day,to:day};
+   assert.equal(call(ctx,'leggiMonteOrePonteTest_(m)',{m}).people[0].total.actual,minutes);
+   const text=call(ctx,'testoReportPrestazioniPonteTest_(report)',{report}).body;
+   assert.ok(text.includes('(UTC'+start.slice(-6)+')'));
+   assert.ok(text.includes('(UTC'+end.slice(-6)+')'));
+  }
+ }
+});
