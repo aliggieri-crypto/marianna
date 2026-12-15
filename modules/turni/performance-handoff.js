@@ -16,7 +16,7 @@ const TurniPerformanceHandoff=(()=>{
   check(uuid(out.id)&&keys.slice(1,8).every(k=>typeof out[k]==='string')&&Number.isSafeInteger(out.ticketCents)&&typeof out.withForfait==='boolean','INVALID_COMMAND');
   return out;
  }
- function create({repository,domain,integration,digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative,readManualAssociation=null,readLinkedStatus=null}){
+ function create({repository,domain,integration,digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative,readManualAssociation=null,readLinkedStatus=null,readManualCandidates=null}){
   check(repository&&[digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
   const hash=v=>{const h=digest(canonical(v));check(/^[a-f0-9]{64}$/.test(h),'INVALID_DIGEST');return h;};
   function reconcile(actor,roster,shiftId){
@@ -64,7 +64,7 @@ const TurniPerformanceHandoff=(()=>{
    // A previous reservation is resolved only through readback. Never send
    // another save, even after restart or when the authoritative row is absent.
    if(current.intent)return reconcile(actor,roster,request.shiftId);
-   if(current.performance?.status==='registered')return {status:'linked'};
+   if(current.performance?.status==='registered')return reconcile(actor,roster,request.shiftId);
    const payload=normalized(validateLegacy({...request.payload},actor)),digestValue=hash(payload);
    check(payload.id===request.payload.id,'INVALID_COMMAND');
    const command={id:request.operationId,type:'reservePerformanceSave',entityId:request.shiftId,expectedRevision:request.expectedRevision,performanceId:payload.id,payloadDigest:digestValue};
@@ -94,6 +94,22 @@ const TurniPerformanceHandoff=(()=>{
   }
   // Private manager operations. The preview is read-only and the confirmed
   // fingerprint is checked again inside the writer lock.
+  function listManual(actor,roster,request){
+   check(actor&&['admin','owner'].includes(actor.role)&&authorize(actor)===true,'FORBIDDEN');
+   check(typeof readManualCandidates==='function','SERVER_NOT_CONFIGURED');
+   check(request&&Object.keys(request).sort().join(',')==='date,expectedRevision,shiftId'&&typeof request.shiftId==='string'&&Number.isSafeInteger(request.expectedRevision)&&typeof request.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(request.date)&&request.date>='2020-01-01'&&request.date<='2100-12-31','INVALID_COMMAND');
+   const ms=Date.parse(request.date+'T00:00:00Z');
+   check(Number.isFinite(ms)&&new Date(ms).toISOString().slice(0,10)===request.date,'INVALID_COMMAND');
+   return repository.readProjection(actor,roster,state=>{
+    check(authorize(actor)===true,'FORBIDDEN');
+    const row=state.shifts.find(s=>s.id===request.shiftId);
+    check(row&&row.revision===request.expectedRevision&&row.status==='confirmed'&&!row.noService&&!row.performanceIntent&&(!row.performance||row.performance.status==='annulled'),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+    const excludedIds=state.shifts.flatMap(s=>[s.performanceIntent?.id,s.performance?.id,...(s.performanceHistory||[]).map(p=>p.id)]).filter(Boolean);
+    const list=readManualCandidates({personId:row.personId,date:request.date,excludedIds});
+    check(Array.isArray(list)&&list.length<=20&&list.every(p=>p&&uuid(p.performanceId)&&p.date===request.date&&!excludedIds.includes(p.performanceId)&&['start','end','activity','state'].every(k=>typeof p[k]==='string')),'INVALID_PERFORMANCE_EVIDENCE');
+    return {shiftId:row.id,revision:row.revision,personId:row.personId,date:request.date,options:list.map(({performanceId,date,start,end,activity,state})=>({performanceId,date,start,end,activity,state}))};
+   });
+  }
   function previewManual(actor,roster,request){
    check(actor&&['admin','owner'].includes(actor.role)&&authorize(actor)===true,'FORBIDDEN');
    check(typeof readManualAssociation==='function','SERVER_NOT_CONFIGURED');
@@ -124,7 +140,7 @@ const TurniPerformanceHandoff=(()=>{
    });
    return {status:'linked'};
   }
-  return Object.freeze({submit,reconcile,previewManual,associateManual});
+  return Object.freeze({submit,reconcile,listManual,previewManual,associateManual});
  }
  return Object.freeze({create,normalized,canonical});
 })();
