@@ -112,20 +112,21 @@ const TurniPortalUI=(()=>{
   }
   async function send(command){
    if(!visible()||busy||blocked||pending!==command)return;
-   const seq=++epoch;busy=true;status.textContent='Verifica operazione…';controls();renderDetail();renderRequests();renderTools();
+   let outcome='';const seq=++epoch;busy=true;status.textContent='Verifica operazione…';controls();renderDetail();renderRequests();renderTools();
    try{
     const r=await rpc('command',{command});
     if(seq!==epoch||!visible())return;
     if(!r||r.test!==true||typeof r.ok!=='boolean')throw Error('invalid');
-    if(r.ok!==true){if(r.code==='SERVICE_UNAVAILABLE'||r.code==='STORAGE_RECONCILIATION_REQUIRED')throw Error('uncertain');pending=null;status.textContent='Operazione non eseguita. Aggiorna i turni.';}
-    else{pending=null;status.textContent='Operazione confermata.';}
+    if(r.ok!==true){if(r.code==='SERVICE_UNAVAILABLE'||r.code==='STORAGE_RECONCILIATION_REQUIRED')throw Error('uncertain');pending=null;outcome='Operazione non eseguita: '+({SHIFT_OVERLAP:'orari sovrapposti',STALE_REVISION:'turno modificato nel frattempo',REQUEST_CLOSED:'richiesta chiusa',AMBIGUOUS_SERIES_TIME:'ora ambigua in una ricorrenza',NONEXISTENT_SERIES_TIME:'ora inesistente in una ricorrenza'}[r.code]||'controlla i dati e i permessi')+'.';}
+    else{pending=null;outcome='Operazione confermata.';}
    }catch(e){if(seq===epoch&&visible())status.textContent='Esito non confermato. Nessun nuovo comando automatico.';}
-   finally{if(seq===epoch&&visible()){busy=false;blocked=true;controls();await load();}}
+   finally{if(seq===epoch&&visible()){busy=false;blocked=true;controls();await load();if(outcome&&visible()&&data)status.textContent=outcome+' Turni aggiornati.';}}
   }
   function renderTools(){
    planning.replaceChildren();reports.replaceChildren();
    if(!data||busy)return;
    if(!blocked&&!pending)planning.append(TurniPortalTools.planning(context,manager,submitCommand));
+   if(manager)planning.append(TurniPortalTools.coverage(context,data.shifts));
    const f=TurniPortalTools.form('Esporta turni e riepiloghi',v=>exportReport(v),'Prepara report');
    const from=mode==='month'?month(anchor):week(anchor),to=mode==='month'?add(nextMonth(anchor,1),-1):add(from,6);
    f.field('from','Dal (gg/mm/aaaa)',TurniPortalTools.it(from));f.field('to','Al (gg/mm/aaaa)',TurniPortalTools.it(to));
