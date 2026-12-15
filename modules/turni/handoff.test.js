@@ -172,3 +172,21 @@ test('notification preflight skips without durable claim, checks freshness again
  allow=true;assert.equal(app().run().sent,2);assert.equal(fresh,2);assert.equal(attempts,2);
  assert.equal(app().run().attempted,0);
 });
+
+test('automatic annulment reconciliation selects only journal hints and requires fresh authoritative proof',()=>{
+ const f=fixture(),h=handoff(f);assert.equal(h.create().submit(staff,roster,h.request).status,'linked');
+ const original=f.state().shifts[0];let mode='registered',hints=[],allowed=true,reads=0;
+ const app=H.create({repository:f.repository,domain:D,integration:I,digest,clock:f.clock,
+  authorize:()=>allowed,validateLegacy(){assert.fail('no validation');},assertUnused(){assert.fail('no reservation');},saveLegacy(){assert.fail('no save');},readAuthoritative(){assert.fail('no reservation');},
+  readLinkedStatus(q){assert.ok(f.locked());reads++;if(mode==='unknown')throw Error('uncertain');return {id:q.performanceId,shiftId:q.shiftId,personId:q.personId,status:mode};}});
+ const read=()=>{assert.ok(f.locked());return hints;};
+ assert.throws(()=>app.syncAnnulments(staff,roster,read),/FORBIDDEN/);
+ assert.deepEqual(app.syncAnnulments(admin,roster,read),{checked:0,annulled:0,reviewRequired:0});assert.equal(reads,0);
+ hints=[perf];assert.deepEqual(app.syncAnnulments(admin,roster,read),{checked:1,annulled:0,reviewRequired:1});
+ mode='unknown';assert.equal(app.syncAnnulments(admin,roster,read).reviewRequired,1);
+ assert.deepEqual(f.state().shifts[0],original);
+ mode='annulled';assert.deepEqual(app.syncAnnulments(admin,roster,read),{checked:1,annulled:1,reviewRequired:0});
+ assert.equal(f.state().shifts[0].performance.status,'annulled');assert.deepEqual(f.state().shifts[0].attendance,original.attendance);assert.equal(h.calls(),1);
+ assert.equal(app.syncAnnulments(admin,roster,read).checked,0);
+ allowed=false;assert.throws(()=>app.syncAnnulments(admin,roster,read),/FORBIDDEN/);
+});
