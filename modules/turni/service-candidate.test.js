@@ -68,7 +68,7 @@ test('combined candidate fences extended archive before turni or correction writ
  assert.equal(called,0);
 
  const bridge=r.web.central[k('TurniBridgeCandidateTest')];
- assert.equal((bridge.match(/turniServiceSchemaGuardTest_\(/g)||[]).length,6);
+ assert.equal((bridge.match(/turniServiceSchemaGuardTest_\(/g)||[]).length,7);
  assert.ok(bridge.includes("if(typeof turniServiceSchemaGuardTest_==='function')turniServiceSchemaGuardTest_(book);"));
  assert.equal((bridge.match(/readServiceRows:turniExtendedRows_/g)||[]).length,3);
  assert.ok(bridge.includes('proof.make(owner,\'admin\',actor).verifiedAnnulments(personId)'));
