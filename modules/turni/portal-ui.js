@@ -27,11 +27,11 @@ const TurniPortalUI=(()=>{
   const previous=button('‹',()=>move(-1)),following=button('›',()=>move(1)),today=button('Oggi',()=>{if(context){anchor=day(context.serverNow);selected=null;render();}}),period=el('strong');
   previous.setAttribute('aria-label','Periodo precedente');following.setAttribute('aria-label','Periodo successivo');
   const select=el('select');select.setAttribute('aria-label','Filtra collaboratrice');select.addEventListener('change',()=>{filter=select.value;selected=null;render();});
-  const requestBox=el('div',undefined,'tu-detail');
+  const requestBox=el('div',undefined,'tu-detail'),planning=el('div'),reports=el('div',undefined,'tu-detail');
   toolbar.append(refresh,retry,...modes,previous,today,following,period,select);
-  root.replaceChildren(heading,status,toolbar,summary,cal,detail,requestBox);
+  root.replaceChildren(heading,status,toolbar,summary,planning,cal,detail,requestBox,reports);
   function visible(){return active&&ready()===true&&!root.hidden;}
-  function clear(){data=null;context=null;selected=null;filter='';anchor=null;summary.replaceChildren();cal.replaceChildren();cal.className='';detail.replaceChildren();requestBox.replaceChildren();select.replaceChildren();period.textContent='';}
+  function clear(){data=null;context=null;selected=null;filter='';anchor=null;summary.replaceChildren();cal.replaceChildren();cal.className='';detail.replaceChildren();requestBox.replaceChildren();planning.replaceChildren();reports.replaceChildren();select.replaceChildren();period.textContent='';}
   function controls(){for(const b of [...modes,previous,following,today,select])b.disabled=!data||busy;refresh.disabled=busy;retry.hidden=!pending;retry.disabled=busy||!data||blocked;select.hidden=!manager; }
   function enter(){active=true;epoch++;busy=false;clear();load();}
   function leave(){active=false;epoch++;busy=false;clear();status.textContent='';controls();}
@@ -54,7 +54,7 @@ const TurniPortalUI=(()=>{
     status.textContent=blocked?'Consultazione disponibile. Scritture bloccate.':pending?'Esito precedente da verificare: puoi riprovare la stessa operazione.':'Turni aggiornati.';
     render();
    }catch(e){if(seq===epoch&&visible()){clear();status.textContent='Turni non disponibili. Riprova con Aggiorna turni.';}}
-   finally{if(seq===epoch){busy=false;controls();if(visible()&&data)renderDetail();}}
+   finally{if(seq===epoch){busy=false;controls();if(visible()&&data){renderDetail();renderRequests();renderTools();}}}
   }
   function move(n){if(anchor){anchor=mode==='month'?nextMonth(anchor,n):add(anchor,n*7);selected=null;render();}}
   const person=id=>context?.people.find(p=>p.id===id)?.name||id;
@@ -74,12 +74,12 @@ const TurniPortalUI=(()=>{
    function event(s){const b=button(person(s.personId)+' · '+fmt.format(s.start)+'–'+fmt.format(s.end)+' · '+(text[s.status]||s.status),()=>show(s));b.className='tu-event';b.dataset.turniShift=s.id;return b;}
    if(mode==='list'){cal.className='tu-list';for(const s of rows){const row=el('div',undefined,'tu-box');row.append(el('strong',span(s)),event(s));cal.append(row);}if(!rows.length)cal.append(el('p','Nessun turno in questo periodo.'));}
    else{cal.className='tu-calendar '+(mode==='month'?'tu-month':'tu-week');for(let d=first;d<last;d=add(d,1)){const cell=el('div',undefined,'tu-box');cell.append(el('strong',human(d)));for(const s of rows.filter(x=>day(x.start)<=d&&day(x.end-1)>=d))cell.append(event(s));cal.append(cell);}}
-   renderDetail();renderRequests();controls();
+   renderDetail();renderRequests();renderTools();controls();
   }
   function renderRequests(){
    requestBox.replaceChildren(el('h3','Disponibilità'));
    if(!data.requests.length)requestBox.append(el('p','Nessuna richiesta.'));
-   for(const r of data.requests){const box=el('div',undefined,'tu-box');box.append(el('strong',r.from+' – '+r.to+' · '+({open:'Aperta',closed:'Chiusa',cancelled:'Annullata'}[r.status]||r.status)));for(const a of manager?r.responses:[r.response]){box.append(el('p',person(a.personId)+' · '+({pending:'In attesa',available:'Disponibile',unavailable:'Non disponibile'}[a.status]||a.status)));for(const s of a.slots||[])box.append(el('p',span(s)));}requestBox.append(box);}
+   for(const r of data.requests){const box=el('div',undefined,'tu-box');box.append(el('strong',r.from+' – '+r.to+' · '+({open:'Aperta',closed:'Chiusa',cancelled:'Annullata'}[r.status]||r.status)));for(const a of manager?r.responses:[r.response]){box.append(el('p',person(a.personId)+' · '+({pending:'In attesa',available:'Disponibile',unavailable:'Non disponibile'}[a.status]||a.status)));for(const s of a.slots||[])box.append(el('p',span(s)));}const form=TurniPortalTools.availability(r,manager,submitCommand);if(form&&!busy&&!blocked&&!pending)box.append(form);requestBox.append(box);}
   }
   function renderDetail(){
    detail.replaceChildren();const s=data?.shifts.find(x=>x.id===selected);if(!s)return;
@@ -95,7 +95,14 @@ const TurniPortalUI=(()=>{
     if(s.attendance.status==='clockedIn')act('Timbra uscita','clockOut');
     if(['draftRequired','reviewRequired'].includes(s.attendance.status)){const b=button('Visualizza bozza prestazione',()=>draft(s));b.disabled=busy;detail.append(b);}
    }
+   if(canWrite)detail.append(TurniPortalTools.changes(s,context,manager,submitCommand));
    detail.append(button('Chiudi dettagli',()=>{selected=null;detail.replaceChildren();}));
+  }
+  function submitCommand(command){
+   if(!visible()||busy||blocked||pending||!globalThis.crypto?.randomUUID)throw Error('Operazione non disponibile. Aggiorna i turni.');
+   if(!window.confirm('Confermi questa operazione?'))return;
+   const next={id:crypto.randomUUID(),...command};if(JSON.stringify({command:next}).length>1800)throw Error('Richiesta troppo grande: riduci il numero di fasce.');
+   pendingPerson=context.personId;pending=next;send(pending);
   }
   function prepare(s,type,extra){
    if(!visible()||busy||blocked||pending||!globalThis.crypto?.randomUUID)return;
@@ -105,7 +112,7 @@ const TurniPortalUI=(()=>{
   }
   async function send(command){
    if(!visible()||busy||blocked||pending!==command)return;
-   const seq=++epoch;busy=true;status.textContent='Verifica operazione…';controls();renderDetail();
+   const seq=++epoch;busy=true;status.textContent='Verifica operazione…';controls();renderDetail();renderRequests();renderTools();
    try{
     const r=await rpc('command',{command});
     if(seq!==epoch||!visible())return;
@@ -114,6 +121,41 @@ const TurniPortalUI=(()=>{
     else{pending=null;status.textContent='Operazione confermata.';}
    }catch(e){if(seq===epoch&&visible())status.textContent='Esito non confermato. Nessun nuovo comando automatico.';}
    finally{if(seq===epoch&&visible()){busy=false;blocked=true;controls();await load();}}
+  }
+  function renderTools(){
+   planning.replaceChildren();reports.replaceChildren();
+   if(!data||busy)return;
+   if(!blocked&&!pending)planning.append(TurniPortalTools.planning(context,manager,submitCommand));
+   const f=TurniPortalTools.form('Esporta turni e riepiloghi',v=>exportReport(v),'Prepara report');
+   const from=mode==='month'?month(anchor):week(anchor),to=mode==='month'?add(nextMonth(anchor,1),-1):add(from,6);
+   f.field('from','Dal (gg/mm/aaaa)',TurniPortalTools.it(from));f.field('to','Al (gg/mm/aaaa)',TurniPortalTools.it(to));
+   if(manager)f.field('person','Collaboratrice',filter,[['','Tutte'],...context.people.map(p=>[p.id,p.name])]);
+   f.field('status','Stato','',[['','Tutti'],['confirmed','Confermato'],['proposed','Da confermare'],['cancelled','Annullato'],['declined','Rifiutato']]);
+   f.field('format','Formato','xlsx',[['xlsx','Excel'],['pdf','Anteprima PDF'],...(manager?[['anomalies','Anomalie nel periodo']]:[])]);
+   reports.append(f.box);
+  }
+  async function exportReport(v){
+   if(!visible()||busy)return;
+   let filters;try{filters={from:TurniPortalTools.date(v.from),to:TurniPortalTools.date(v.to),personId:manager?v.person:context.personId,status:v.status};if(filters.from>filters.to)throw Error('period');}catch(e){status.textContent='Controlla il periodo del report.';return;}
+   const seq=++epoch;busy=true;controls();renderDetail();status.textContent='Preparazione report…';
+   try{
+    const r=await rpc('report',filters);if(seq!==epoch||!visible())return;
+    if(r?.test!==true||r.ok!==true||r.role!==role||!Array.isArray(r.data?.sheets))throw Error('report');
+    const allowed=new Set(['Periodo','Calendario','Turni','Disponibilità','Riepilogo ore',...(manager?['Anomalie','Storico']:[])]);
+    if(r.data.sheets.some(s=>!allowed.has(s.name)||!Array.isArray(s.rows)))throw Error('report');
+    if(v.format==='xlsx'){
+     const bytes=TurniExport.xlsx(r.data),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+     const a=el('a');a.href=url;a.download='turni-'+filters.from+'-'+filters.to+'.xlsx';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }else{
+     const box=el('div',undefined,'tu-print');box.append(el('h3',v.format==='anomalies'?'Anomalie dei turni':'Marianna · turni'),el('p',r.data.period+' · '+r.data.person),el('p','Dati TEST. Ore approvate e liquidate non ancora collegate.'));
+     const sheet=r.data.sheets.find(s=>s.name===(v.format==='anomalies'?'Anomalie':'Turni'));if(!sheet)throw Error('report');
+     const table=el('table');for(const [i,row] of sheet.rows.entries()){const tr=el('tr');for(const cell of row)tr.append(el(i?'td':'th',String(cell)));table.append(tr);}box.append(table);
+     const print=button('Stampa / salva in PDF',()=>{document.body.classList.add('tu-printing');try{window.print();}finally{document.body.classList.remove('tu-printing');}});box.append(print,button('Chiudi report',()=>{box.remove();}));
+     reports.querySelector('.tu-print')?.remove();reports.append(box);
+    }
+    status.textContent='Report generato.';
+   }catch(e){if(seq===epoch&&visible())status.textContent='Report non disponibile.';}
+   finally{if(seq===epoch){busy=false;controls();renderDetail();}}
   }
   async function draft(s){
    if(!visible()||busy)return;
