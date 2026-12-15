@@ -10,11 +10,11 @@ mock=r"""
 (()=>{
  const role=ROLE;
  const now=Date.parse('2026-12-15T10:00:00+01:00');
- const D=TurniDomain,roster=['staff-a','staff-b'],people={'staff-a':'Collaboratrice A','staff-b':'Collaboratrice B'};
- const admin={id:'fixture-admin',role:'admin'},staff={id:'staff-a',role:'staff'},actor=role==='staff'?staff:role==='owner'?{id:'fixture-owner',role:'owner'}:admin;
+ const D=TurniDomain,roster=['sara','sonia'],people={'sara':'Collaboratrice A','sonia':'Collaboratrice B'};
+ const admin={id:'fixture-admin',role:'admin'},staff={id:'sara',role:'staff'},actor=role==='staff'?staff:role==='owner'?{id:'fixture-owner',role:'owner'}:admin;
  let state=D.empty(),n=0;
  function apply(a,c,clock=now){const r=D.apply(state,a,c,clock,roster);state=r.state;return r;}
- for(const [id,personId,start,end,mode,a] of [['one','staff-a','09:00','12:00','agreed',admin],['two','staff-b','14:00','17:00','agreed',admin],['three','staff-a','15:00','16:00','proposed',role==='staff'?admin:staff]])
+ for(const [id,personId,start,end,mode,a] of [['one','sara','09:00','12:00','agreed',admin],['two','sonia','14:00','17:00','agreed',admin],['three','sara','15:00','16:00','proposed',role==='staff'?admin:staff]])
   apply(a,{id:'fixture-'+(++n),type:'createShift',entityId:id,personId,start:'2026-12-15T'+start+'+01:00',end:'2026-12-15T'+end+'+01:00',mode});
  apply(admin,{id:'fixture-request',type:'openAvailability',entityId:'request-one',from:'2026-12-15',to:'2026-12-20',recipients:roster});
  window.turniLoseOnce=false;
@@ -27,11 +27,22 @@ mock=r"""
   return (...args)=>{if(name===expected){
    const op=args[role==='staff'?1:0],payload=args[role==='staff'?2:1];window.turniCalls.push({op,payload});
    const response=()=>{if(window.turniFail){fail({message:'Fixture error'});return;}
-    if(op==='view'){const v=D.view(state,actor,roster);return ok({test:true,ok:true,role:window.turniWrongRole?'other':role,writeBlocked:false,context:{serverNow:now,personId:role==='staff'?'staff-a':null,people:roster.filter(id=>role!=='staff'||id===actor.id).map(id=>({id,name:people[id]}))},data:{...v,shifts:v.shifts.map(s=>({...s,attendance:role==='staff'?s.attendance:D.attendanceView(s)}))}});}
+    if(op==='view'){const v=D.view(state,actor,roster);return ok({test:true,ok:true,role:window.turniWrongRole?'other':role,writeBlocked:false,context:{serverNow:now,performanceEnabled:true,personId:role==='staff'?'sara':null,people:roster.filter(id=>role!=='staff'||id===actor.id).map(id=>({id,name:people[id]}))},data:{...v,shifts:v.shifts.map(s=>({...s,attendance:role==='staff'?s.attendance:D.attendanceView(s)}))}});}
     if(op==='command'){const c=payload.command;try{const result=apply(actor,c,c.type==='clockOut'?now+15*60000:now);
       if(window.turniLoseOnce){window.turniLoseOnce=false;return fail({message:'Synthetic response lost'});}
       return ok({test:true,ok:true,result:result.result,replayed:result.replayed});}catch(e){return ok({test:true,ok:false,code:e.code||'SERVICE_UNAVAILABLE'});}}
-    if(op==='draft'){const d=D.performanceDraft(state,actor,payload.shiftId,roster);return ok({test:true,ok:true,role,data:{...d,legacyFields:{date:'2026-12-15',start:'10:00',end:'10:15'}}});}
+    if(op==='draft'){const d=D.performanceDraft(state,actor,payload.shiftId,roster);return ok({test:true,ok:true,role,data:{...d,canSubmit:true,legacyFields:{person:'sara',date:'2026-12-15',start:'10:00',end:'10:15'}}});}
+    if(op==='save'){
+     const p=payload.payload;
+     if(role!=='staff'||p.person!==actor.id||p.date!=='2026-12-15'||p.start!=='10:00'||p.end!=='10:15'||p.activity!=='Assistenza')return fail({message:'Invalid fixture save'});
+     const row=state.shifts.find(s=>s.id===payload.shiftId);
+     if(!row||row.revision!==payload.expectedRevision)return fail({message:'Stale fixture'});
+     const linked=D.recordVerifiedPerformance(state,actor,{id:payload.operationId,type:'linkPerformance',entityId:row.id,expectedRevision:row.revision,performanceId:p.id},now+20*60000,roster,{id:p.id,shiftId:row.id,personId:actor.id,status:'registered'});
+     state=linked.state;
+     // Simulate save success with response lost; next action must only reconcile.
+     return fail({message:'Synthetic response lost'});
+    }
+    if(op==='reconcile')return ok({test:true,ok:true,role,data:{status:state.shifts.find(s=>s.id===payload.shiftId)?.performance?.status==='registered'?'linked':'reviewRequired'}});
     if(op==='report'){const r=TurniExport.report(D,state,actor,roster,people,payload,now);return ok({test:true,ok:true,role,data:{period:r.period,person:r.person,sheets:r.sheets}});}
     return fail({message:'Invalid turni fixture operation'});
    };setTimeout(response,window.turniDelay);return;
@@ -79,9 +90,30 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             panel.get_by_role("button",name="Visualizza bozza prestazione").click()
             expect(panel).to_contain_text("10:00–10:15")
             expect(panel).to_contain_text("Nessuna prestazione salvata")
+            panel.get_by_role("button",name="Apri modulo prestazione").click()
+            expect(page.locator("#registerPanel")).to_be_visible()
+            expect(page.locator("#turniDraftBanner")).to_be_visible()
+            expect(page.locator("#date")).to_have_value("2026-12-15")
+            expect(page.locator("[name=ingresso]")).to_have_value("10:00")
+            expect(page.locator("[name=uscita]")).to_have_value("10:15")
+            page.locator("#activity").select_option("Assistenza")
+            page.screenshot(path=str(screens/"staff-linked-form.png"),full_page=True)
+            page.evaluate("window.confermaInterna_=async()=>true")
+            page.locator("#workForm button[type=submit]").click()
+            expect(page.locator("#workStatus")).to_contain_text("Esito non confermato")
+            page.locator("#workForm button[type=submit]").click()
+            expect(page.locator("#workStatus")).to_contain_text("Prestazione collegata al turno")
+            expect(page.locator("#turniDraftBanner")).to_be_hidden()
+            assert page.evaluate("window.turniCalls.filter(x=>x.op==='save').length===1 && window.turniCalls.filter(x=>x.op==='reconcile').length===1")
+            if not nav.is_visible():page.locator("#menuToggle").click()
+            nav.click()
+            expect(panel.locator(".tu-status")).to_have_text("Turni aggiornati.")
+            panel.locator("[data-turni-shift=one]").click()
+            expect(panel.locator(".tu-detail").first).to_contain_text("Prestazione registrata")
+            print("PORTAL_LINKED_FORM_OK",flush=True)
         else:
             expect(panel).to_contain_text("Collaboratrice B")
-            panel.get_by_label("Filtra collaboratrice").select_option("staff-b")
+            panel.get_by_label("Filtra collaboratrice").select_option("sonia")
             expect(panel.locator("[data-turni-shift=one]")).to_have_count(0)
             panel.get_by_label("Filtra collaboratrice").select_option("")
         panel.locator("[data-turni-shift=three]").click()
@@ -102,7 +134,7 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
         else:
             f=panel.locator("details").filter(has=page.get_by_text("Aggiungi turno o ricorrenza",exact=True))
             f.locator("summary").click()
-            f.locator("[name=person]").select_option("staff-b")
+            f.locator("[name=person]").select_option("sonia")
             f.locator("[name=mode]").select_option("agreed")
             f.locator("[name=startDay]").fill("17/12/2026");f.locator("[name=startTime]").fill("09:00")
             f.locator("[name=endDay]").fill("17/12/2026");f.locator("[name=endTime]").fill("10:00")
