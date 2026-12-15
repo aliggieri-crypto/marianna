@@ -115,6 +115,19 @@ const TurniLegacyAdapter=(()=>{
    const {sh,audit}=sheets();
    return !rows(sh,22).some(r=>String(r[0])===id)&&!rows(audit,6).some(r=>String(r[4])===id);
   }
+  function retirable(id){
+   const {b,sh,audit}=sheets();
+   for(const [sheet,width,column] of [[sh,22,0],[audit,6,4]]){
+    const data=rows(sheet,width);
+    if(data.some(r=>String(r[column]).toLowerCase()===id.toLowerCase()))return false;
+    if(data.length){
+     const f=sheet.getRange(2,1,data.length,width).getFormulas();
+     check(f.length===data.length&&f.every(r=>Array.isArray(r)&&r.length===width),'INVALID_PERFORMANCE_EVIDENCE');
+     if(f.some(r=>r[column]))return false;
+    }
+   }
+   return !readPlans(b).some(p=>String(p.event.shiftId).toLowerCase()===id.toLowerCase());
+  }
   function make(identity,role,actor){
    const verified=()=>authorized(role,identity)===true;
    check(Object.hasOwn(roleMap,role)&&actor.role===role&&verified(),'FORBIDDEN');
@@ -122,7 +135,15 @@ const TurniLegacyAdapter=(()=>{
     authorize(a){return a.id===actor.id&&a.role===role&&verified();},
     validateLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');if(role==='staff')check(p.person===identity,'FORBIDDEN');return validate(p);},
     assertUnused(id,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');return unused(id);},
-    saveLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');archive();return save(p,identity,roleMap[role],()=>verified()&&unused(p.id));},
+    saveLegacy(p,a){
+     check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');archive();
+     const result=save(p,identity,roleMap[role],()=>verified()&&unused(p.id));
+     // The existing registrar returns this shape only BEFORE any write.
+     // Exceptions or lost responses are always ambiguous.
+     if(result&&Object.keys(result).sort().join(',')==='conflict,message,test'&&result.test===true&&result.conflict===true&&typeof result.message==='string')return {status:'definitelyNotWritten'};
+     return result;
+    },
+    assertRetirable(id,a){check(role!=='staff'&&a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');return retirable(id);},
     readAuthoritative(q){check(verified(),'FORBIDDEN');return readAuthoritative(q);},
     readManualAssociation(q){check(role!=='staff'&&verified(),'FORBIDDEN');return readManualAssociation(q);},
     readManualCandidates(q){check(role!=='staff'&&verified(),'FORBIDDEN');return readManualCandidates(q);},
