@@ -39,9 +39,9 @@ function patch(sources){
  const out={...sources};
  let s=out['PonteArchivioPrivatoTest.gs'];
  s=once(s,'const rows=shifts.getLastRow()>1?\n    shifts.getRange(2,1,shifts.getLastRow()-1,22).getValues():[];', 'const rows=turniExtendedRows_(shifts);');
- s=once(s,'const a=timeMinutes(start),b=timeMinutes(end);\n    if(a===null||b===null||b<=a){','const a=timeMinutes(start),b=timeMinutes(end),elapsed=turniServiceDuration_(r,a!==null&&b!==null&&b>a?b-a:null,date,start,end);\n    if(elapsed===null){');
+ s=once(s,'const a=timeMinutes(start),b=timeMinutes(end);\n    if(a===null||b===null||b<=a){','const a=timeMinutes(start),b=timeMinutes(end),interval=turniServiceInterval_(r,date,start,end),elapsed=interval?interval.minutes:a!==null&&b!==null&&b>a?b-a:null;\n    if(elapsed===null){');
  s=once(s,'calcolaCompensoPrestazionePonteTest_(r,b-a,rate)','calcolaCompensoPrestazionePonteTest_(r,elapsed,rate)');
- s=once(s,'minutes:b-a,cents:amount','minutes:elapsed,cents:amount');
+ s=once(s,'minutes:b-a,cents:amount','minutes:elapsed,cents:amount,...(interval?{endDate:interval.endDate,startLocal:interval.startLocal,endLocal:interval.endLocal}:{})');
  s=once(s,'cents+=amount;minutes+=b-a;','cents+=amount;minutes+=elapsed;');
  // The legacy settlement must not pay before the actual end day. Leave
  // its original period attribution intact; no second payment or split.
