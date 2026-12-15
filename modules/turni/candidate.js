@@ -51,7 +51,7 @@ const TurniCandidate=(()=>{
   const registrationKey=key('RegistrazionePrestazioniPonteTest');
   let registration=c[registrationKey];
   registration=once(registration,'function registraPrestazioneManualePonteTest_(p,email,role){','function registraPrestazioneManualePonteTest_(p,email,role,turniGuard){');
-  registration=once(registration,"    if(staff&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true')throw Error('Registrazione centrale non disponibile.');","    if(turniGuard!==undefined&&(typeof turniGuard!=='function'||turniGuard()!==true))throw Error('Registrazione turno non disponibile.');\n    if(staff&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true')throw Error('Registrazione centrale non disponibile.');");
+  registration=once(registration,"    if(staff&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true')throw Error('Registrazione centrale non disponibile.');","    if(turniGuard!==undefined&&(typeof turniGuard!=='function'||turniGuard(lock)!==true))throw Error('Registrazione turno non disponibile.');\n    if(staff&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true')throw Error('Registrazione centrale non disponibile.');");
   c[registrationKey]=registration;
   const noticeKey=key('NotifichePonteTest');
   const runAnchor='return notifMaintenanceRunTest_(props,inviaNotificheCorpoTest_);';
