@@ -189,11 +189,19 @@ const TurniRepository = (() => {
       check(typeof key==='string'&&key.length>0&&key.length<=1500,'INVALID_STORAGE_KEY');
       return 'notice:'+kind+':'+hash(digest,key);
     }
-    function claimNotice(expectedVersion,key,now,config,adminIds,roster) {
+    function noticeContext(state,notice){
+      const row=state.shifts.find(s=>s.id===notice.shiftId);
+      check(row&&row.personId===notice.personId,'INVALID_NOTICE_EVIDENCE');
+      return {row:clone(row),linkedIds:state.shifts.flatMap(s=>[s.performanceIntent?.id,s.performance?.id,...(s.performanceHistory||[]).map(p=>p.id)]).filter(Boolean)};
+    }
+    function claimNotice(expectedVersion,key,now,config,adminIds,roster,eligible=null) {
+      check(eligible===null||typeof eligible==='function','INVALID_NOTICE_EVIDENCE');
       const r=transact(noticeOperation(key,'claim'),state=>{
         if((state.notificationLedger||[]).some(x=>x.key===key))
           return {state,replayed:true,result:null};
         const claim=domain.claimNotification(state,expectedVersion,key,now,config,adminIds,roster);
+        if(eligible&&eligible(clone(claim.notice),noticeContext(state,claim.notice))!==true)
+          return {state,replayed:true,result:null};
         return {state:claim.state,replayed:false,result:claim.notice};
       });
       // Never hand out a second permit for the same claim or recovered attempt.
@@ -214,7 +222,7 @@ const TurniRepository = (() => {
         const fresh={...state,notificationLedger:state.notificationLedger.filter(x=>x.key!==key)};
         const current=domain.notificationPlan(fresh,now,config,adminIds,roster).candidates.find(x=>x.key===key);
         if(!current)return {eligible:false,sent:false};
-        const sent=transport(clone(current))===true;
+        const sent=transport(clone(current),noticeContext(state,current))===true;
         return {eligible:true,sent};
       });
     }
