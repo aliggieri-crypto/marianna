@@ -161,3 +161,117 @@ test('unknown actor, person and extra untrusted payload fields rejected',()=>{
   err(()=>shift(D.empty(),admin,{personId:'missing'}),'UNKNOWN_STAFF');
   err(()=>shift(D.empty(),admin,{actorRole:'owner'}),'INVALID_COMMAND_FIELDS');
 });
+
+const punch=(s,actor,type,clock,over={})=>cmd(s,actor,{
+  id:type+'-cmd',type,entityId:'shift-a',expectedRevision:s.shifts[0].revision,...over
+},clock);
+const at=(h)=>D.instant(t(h));
+const verified=(s,actor,over={},ev={})=>{
+  const c={id:'link-cmd',type:'linkPerformance',entityId:'shift-a',
+    expectedRevision:s.shifts[0].revision,performanceId:'perf-a',...over};
+  return D.recordVerifiedPerformance(s,actor,c,at('13:00'),roster,{
+    id:c.performanceId,shiftId:c.entityId,personId:a.id,
+    status:c.type==='voidPerformanceLink'?'annulled':'registered',...ev});
+};
+test('clock in/out stores trusted raw timestamps and leaves accounting untouched',()=>{
+  const s=shift(),inAt=at('09:30')+12000,outAt=at('10:42')+23000;
+  const r=punch(s,a,'clockIn',inAt).state;
+  assert.equal(D.view(r,a,roster).shifts[0].attendance.status,'clockedIn');
+  const next=punch(r,a,'clockOut',outAt).state;
+  const draft=D.performanceDraft(next,a,'shift-a',roster);
+  assert.equal(draft.clockInAt,inAt);assert.equal(draft.clockOutAt,outAt);
+  assert.equal((draft.proposedEnd-draft.proposedStart)/60000,72);
+  assert.equal(draft.requiresTimeCorrection,false);
+  assert.equal(next.shifts[0].performance,undefined);
+  assert.equal(D.view(next,a,roster).shifts[0].attendance.status,'draftRequired');
+  assert.equal(s.shifts[0].attendance,undefined);
+});
+test('forgotten entry can open draft but does not invent planned start',()=>{
+  const s=punch(shift(),a,'clockOut',at('10:42')).state;
+  const draft=D.performanceDraft(s,a,'shift-a',roster);
+  assert.equal(draft.proposedStart,null);assert.equal(draft.missingStart,true);
+  assert.equal(draft.requiresTimeCorrection,true);
+  err(()=>punch(s,a,'clockIn',at('11:00')),'ALREADY_CLOCKED');
+});
+test('same minute punches require correction; backwards clock blocked',()=>{
+  const s=punch(shift(),a,'clockIn',at('09:30')+1000).state;
+  err(()=>punch(s,a,'clockOut',at('09:30')),'INVALID_CLOCK_ORDER');
+  const next=punch(s,a,'clockOut',at('09:30')+2000).state;
+  assert.equal(D.performanceDraft(next,a,'shift-a',roster).requiresTimeCorrection,true);
+});
+test('punch authorization, revision and confirmed shift gate',()=>{
+  const s=shift();
+  err(()=>punch(s,b,'clockIn',at('09:30')),'FORBIDDEN');
+  err(()=>punch(s,admin,'clockIn',at('09:30')),'FORBIDDEN');
+  err(()=>punch(s,a,'clockIn',at('09:30'),{expectedRevision:0}),'STALE_REVISION');
+  err(()=>punch(s,a,'clockIn',at('09:30'),{clockAt:at('09:29')}),'INVALID_COMMAND_FIELDS');
+  err(()=>punch(shift(D.empty(),admin,{mode:'proposed'}),a,'clockIn',at('09:30')),'INVALID_TRANSITION');
+  err(()=>D.performanceDraft(s,a,'shift-a',roster),'CLOCK_OUT_REQUIRED');
+});
+test('punch replay is safe; distinct double click cannot overwrite timestamp',()=>{
+  const s=shift(),r=punch(s,a,'clockIn',at('09:30'));
+  const replay=punch(r.state,a,'clockIn',at('09:31'),{expectedRevision:1});
+  assert.equal(replay.replayed,true);assert.equal(replay.state.version,r.state.version);
+  assert.equal(replay.state.shifts[0].attendance.inAt,at('09:30'));
+  err(()=>punch(r.state,a,'clockIn',at('09:31'),{id:'another-punch'}),'ALREADY_CLOCKED');
+});
+test('punch survives overnight, actual timestamps separate from planned',()=>{
+  const s=shift(D.empty(),admin,{start:t('22:00'),end:t('06:00','2026-12-17')});
+  const first=D.instant(t('21:58')),last=D.instant(t('06:07','2026-12-17'));
+  const next=punch(punch(s,a,'clockIn',first).state,a,'clockOut',last).state;
+  const draft=D.performanceDraft(next,a,'shift-a',roster);
+  assert.equal((draft.proposedEnd-draft.proposedStart)/60000,489);
+  assert.equal(next.shifts[0].start,D.instant(t('22:00')));
+});
+test('existing form save must be independently verified by trusted adapter',()=>{
+  const s=punch(shift(),a,'clockOut',at('10:42')).state;
+  const c={id:'link-cmd',type:'linkPerformance',entityId:'shift-a',expectedRevision:2,performanceId:'perf-a'};
+  err(()=>cmd(s,a,c),'VERIFIED_PERFORMANCE_REQUIRED');
+  err(()=>verified(s,a,{}, {status:'pending'}),'INVALID_PERFORMANCE_EVIDENCE');
+  err(()=>verified(s,a,{}, {personId:b.id}),'INVALID_PERFORMANCE_EVIDENCE');
+  err(()=>verified(s,a,{}, {shiftId:'other-shift'}),'INVALID_PERFORMANCE_EVIDENCE');
+  err(()=>verified(s,b),'FORBIDDEN');
+  const next=verified(s,a).state;
+  assert.deepEqual(next.shifts[0].performance,{id:'perf-a',status:'registered'});
+  assert.equal(D.view(next,a,roster).shifts[0].attendance.status,'registered');
+  err(()=>D.performanceDraft(next,a,'shift-a',roster),'PERFORMANCE_ALREADY_LINKED');
+});
+test('manual manager registration can link without punches and does not invent them',()=>{
+  const s=verified(shift(),owner).state;
+  assert.equal(s.shifts[0].attendance,undefined);
+  assert.equal(D.view(s,a,roster).shifts[0].attendance.status,'registered');
+  err(()=>punch(s,a,'clockIn',at('09:30')),'PERFORMANCE_ALREADY_LINKED');
+  err(()=>verified(s,admin,{id:'link-b',performanceId:'perf-b'}),'PERFORMANCE_ALREADY_LINKED');
+});
+test('performance link idempotency and unique across shifts',()=>{
+  const s=verified(shift(),admin).state;
+  const replay=verified(s,admin,{expectedRevision:1});
+  assert.equal(replay.replayed,true);assert.equal(replay.state.version,s.version);
+  const two=shift(s,admin,{id:'second-shift',entityId:'shift-b',start:t('11:00'),end:t('12:00')});
+  err(()=>verified(two,admin,{id:'another-link',entityId:'shift-b',expectedRevision:1}),'PERFORMANCE_ID_ALREADY_USED');
+});
+test('annulled performance preserves schedule and requires review; replacement link retains history',()=>{
+  const s=verified(shift(),admin).state;
+  const voided=verified(s,admin,{id:'void',type:'voidPerformanceLink'}).state;
+  assert.equal(voided.shifts[0].status,'confirmed');
+  assert.equal(D.view(voided,a,roster).shifts[0].attendance.status,'reviewRequired');
+  err(()=>verified(voided,admin,{id:'reuse'}),'PERFORMANCE_ID_ALREADY_USED');
+  const next=verified(voided,owner,{id:'corrected',performanceId:'perf-b'}).state;
+  assert.deepEqual(next.shifts[0].performanceHistory,[{id:'perf-a',status:'annulled'}]);
+  assert.equal(next.shifts[0].performance.id,'perf-b');
+  err(()=>verified(next,admin,{id:'bad-void',type:'voidPerformanceLink',performanceId:'perf-a'}),'PERFORMANCE_LINK_MISMATCH');
+});
+test('cancel and replace do not discard attendance or linked performance',()=>{
+  const s=punch(shift(),a,'clockIn',at('09:30')).state;
+  const cancel={id:'cancel-punch',type:'cancelShift',entityId:'shift-a',expectedRevision:2,reason:'synthetic'};
+  err(()=>cmd(s,admin,cancel),'ATTENDANCE_REVIEW_REQUIRED');
+  const replace={id:'replace-punch',type:'replaceAgreedShift',entityId:'shift-a',expectedRevision:2,
+    replacementId:'shift-b',personId:b.id,start:t('09:30'),end:t('10:42'),reason:'synthetic'};
+  err(()=>cmd(s,owner,replace),'ATTENDANCE_REVIEW_REQUIRED');
+  err(()=>cmd(verified(shift(),admin).state,owner,cancel),'ATTENDANCE_REVIEW_REQUIRED');
+});
+test('staff cannot see others attendance or draft',()=>{
+  const s=punch(shift(),a,'clockOut',at('10:42')).state;
+  assert.equal(D.view(s,b,roster).shifts.length,0);
+  err(()=>D.performanceDraft(s,b,'shift-a',roster),'FORBIDDEN');
+});
