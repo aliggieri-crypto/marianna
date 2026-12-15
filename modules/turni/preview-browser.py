@@ -9,7 +9,7 @@ screens.mkdir(exist_ok=True)
 chrome = shutil.which("google-chrome") or shutil.which("chromium")
 with sync_playwright() as pw:
     browser = pw.chromium.launch(executable_path=chrome, args=["--no-sandbox"])
-    page = browser.new_page(viewport={"width": 1366, "height": 900})
+    page = browser.new_page(viewport={"width": 1366, "height": 900}, locale="it-IT", timezone_id="Europe/Rome")
     errors = []
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.goto((root / "preview.html").as_uri())
@@ -70,6 +70,8 @@ with sync_playwright() as pw:
     page.screenshot(path=str(screens / "staff-phone.png"), full_page=True)
     page.get_by_role("button", name="Mese", exact=True).click()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    expect(page.locator("[data-shift=s5] .compact-event")).to_be_visible()
+    expect(page.locator("[data-shift=s5] small").first).to_be_hidden()
     page.screenshot(path=str(screens / "staff-month-phone.png"), full_page=True)
     page.locator("[data-shift=s5]").click()
     expect(page.locator("#detail")).to_contain_text("Da confermare")
