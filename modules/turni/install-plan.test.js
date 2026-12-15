@@ -37,10 +37,13 @@ test('observation distinguishes no addition, full schema, partial and changed le
  assert.equal(I.inspect(p,{...original,sheets:original.sheets.slice(1)}),'LEGACY_INVENTORY_CHANGED');
 });
 test('readiness never derives consent from a green suite; backups, parity and live checks required',()=>{
- const e={environment:'TEST',baseline:Object.fromEntries(Object.entries({central:59,admin:81,personal:74,staff:35}).map(([r,v])=>[r,{version:v,fresh:true,editorReconciled:true,backupVerified:true,rollbackVerified:true}]))};
+ const e={environment:'TEST',baseline:Object.fromEntries(Object.entries({central:59,admin:82,personal:75,staff:35}).map(([r,v])=>[r,{version:v,fresh:true,editorReconciled:true,backupVerified:true,rollbackVerified:true}]))};
  assert.equal(I.readiness(e).ready,false);assert.ok(I.readiness(e).missing.includes('TEST_CONSENT'));
  for(const k of ['archiveBackupVerified','schemaReviewed','runtimeVerified','authVerified','parityVerified','releasePathVerified','writerIsolationVerified','specificTestConsent'])e[k]=true;
  assert.deepEqual(I.readiness(e),{ready:true,missing:[]});
+ e.baseline.admin.version=81;e.baseline.personal.version=74;
+ assert.deepEqual(I.readiness(e),{ready:false,missing:['BASELINE_admin','BASELINE_personal']});
+ e.baseline.admin.version=82;e.baseline.personal.version=75;
  e.baseline.staff.editorReconciled=false;
  assert.deepEqual(I.readiness(e),{ready:false,missing:['BASELINE_staff']});
  assert.equal(I.readiness({...e,environment:'PROD'}).ready,false);
