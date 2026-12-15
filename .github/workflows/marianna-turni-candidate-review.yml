@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: f58d896fc12419ad0e40ed8c74f72999f96b0779
+          ref: ebf8ca9b2c25a1c65f7048731233a36db1a24c62
           fetch-depth: 0
           persist-credentials: false
       - name: Materialize candidate in memory from verified TEST native sources
@@ -71,7 +71,7 @@ jobs:
               ['central','Codice|SERVER_JS','manager_allowlist',"'auditLeggiTest','homeMariannaTest'"],
               ['central','Codice|SERVER_JS','staff_guard',"!['staffRegistraPrestazioneTest','staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'].includes(req.action)"],
               ['admin','PonteAdminClientTest|SERVER_JS','admin_allowlist',"'adminAuditLeggiTest','adminNotificheTest'"],
-              ['personal','PonteIdentitaMariannaTest|SERVER_JS','owner_allowlist',"'auditLeggiTest','homeMariannaTest'"],
+              ['personal','Codice|SERVER_JS','owner_allowlist',"'auditLeggiTest','homeMariannaTest'"],
               ['staff','Codice|SERVER_JS','staff_allowlist',"'staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'"]
             ];
             for(const [role,key,label,anchor] of anchors)for(const variant of ['web','head']){
