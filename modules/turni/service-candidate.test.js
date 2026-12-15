@@ -63,6 +63,12 @@ test('combined candidate fences extended archive before turni or correction writ
  assert.throws(()=>vm.runInContext("salvaFlussoPrestazioniCentraleTest_('fixture','amministratore','{}','',true)",ctx),/TURNI_EXTENDED_SCHEMA_BLOCKED/);
  assert.equal(called,0);
  width=22;assert.doesNotThrow(()=>vm.runInContext('turniServiceSchemaGuardTest_(book)',ctx));
+ ctx.cmd=JSON.stringify({action:'CORREGGI',operation:'RETTIFICA',edit:{startLocal:'2026-12-15T22:00+01:00',endLocal:'2026-12-16T06:00+01:00'}});
+ assert.throws(()=>vm.runInContext("salvaFlussoPrestazioniCentraleTest_('fixture','amministratore',cmd,'a'.repeat(64),true)",ctx),/TURNI_EXTENDED_SCHEMA_BLOCKED/);
+ assert.equal(called,0);
+
  const bridge=r.web.central[k('TurniBridgeCandidateTest')];
  assert.equal((bridge.match(/turniServiceSchemaGuardTest_\(/g)||[]).length,5);
+ assert.equal((bridge.match(/readServiceRows:turniExtendedRows_/g)||[]).length,2);
+ assert.ok(bridge.includes('out.startLocal=v.startLocal;out.endLocal=v.endLocal;'));
 });
