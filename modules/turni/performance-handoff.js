@@ -140,7 +140,37 @@ const TurniPerformanceHandoff=(()=>{
    });
    return {status:'linked'};
   }
-  return Object.freeze({submit,reconcile,listManual,previewManual,associateManual});
+  // Private scheduler-only reconciliation: select existing links from the
+  // authoritative annulment journal, never reserve or create a performance.
+  function syncAnnulments(actor,roster,readAnnulmentIds,limit=3){
+   check(actor&&actor.role==='admin'&&authorize(actor)===true,'FORBIDDEN');
+   check(typeof readAnnulmentIds==='function'&&typeof readLinkedStatus==='function'&&Number.isSafeInteger(limit)&&limit>=1&&limit<=10,'INVALID_COMMAND');
+   const candidates=repository.readProjection(actor,roster,state=>{
+    check(authorize(actor)===true,'FORBIDDEN');
+    const ids=readAnnulmentIds();
+    check(Array.isArray(ids)&&ids.length<=30000&&ids.every(id=>typeof id==='string'),'INVALID_PERFORMANCE_EVIDENCE');
+    const wanted=new Set(ids);
+    return state.shifts.filter(s=>s.status==='confirmed'&&!s.performanceIntent&&s.performance?.status==='registered'&&wanted.has(s.performance.id))
+     .map(s=>({shiftId:s.id,personId:s.personId,revision:s.revision,performanceId:s.performance.id}));
+   });
+   const result={checked:0,annulled:0,reviewRequired:0};
+   const offset=candidates.length?Math.floor(clock()/60000)%candidates.length:0;
+   const selected=candidates.slice(offset).concat(candidates.slice(0,offset)).slice(0,limit);
+   for(const c of selected){
+    check(authorize(actor)===true,'FORBIDDEN');result.checked++;
+    try{
+     repository.recordPerformance(actor,{id:'handoff-void-'+c.performanceId,type:'voidPerformanceLink',entityId:c.shiftId,expectedRevision:c.revision,performanceId:c.performanceId},clock(),roster,q=>{
+      check(authorize(actor)===true,'FORBIDDEN');
+      const e=readLinkedStatus(q);
+      check(e&&e.id===q.performanceId&&e.shiftId===q.shiftId&&e.personId===q.personId&&e.status==='annulled','PERFORMANCE_SAVE_REVIEW_REQUIRED');
+      return e;
+     });
+     result.annulled++;
+    }catch(e){result.reviewRequired++;}
+   }
+   return result;
+  }
+  return Object.freeze({submit,reconcile,listManual,previewManual,associateManual,syncAnnulments});
  }
  return Object.freeze({create,normalized,canonical});
 })();
