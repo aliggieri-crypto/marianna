@@ -16,7 +16,7 @@ function fixture(withPerformance=false){
  add(a,{id:'out',type:'clockOut',entityId:'one',expectedRevision:2},Date.parse('2026-12-15T10:42+01:00'));
  let image={...R.encode(state,digest),lastCommit:'out'},intent=null,allowed=true,enabled=true,locked=false,people=[{id:'staff-a',name:'A'},{id:'staff-b',name:'B'}];
  const stats={reads:0,commits:0,verifies:0,saves:0};
- let saved=null;
+ let saved=null,legacyFingerprint='a'.repeat(64);
  const port={
   exclusive(fn){assert.equal(locked,false);locked=true;try{return fn();}finally{locked=false;}},
   load(){assert.ok(locked);stats.reads++;return copy(image);},
@@ -34,7 +34,8 @@ function fixture(withPerformance=false){
   return H.create({repository,domain:D,integration:I,digest,clock:()=>now,authorize:()=>allowed&&enabled&&withPerformance,
    validateLegacy:p=>p,assertUnused:()=>{assert.ok(locked);return !saved;},
    saveLegacy(p){assert.equal(locked,false);stats.saves++;saved=copy(p);},
-   readAuthoritative(q){assert.ok(locked);if(!saved)return null;return {id:saved.id,personId:saved.person,shiftId:q.shiftId,payloadDigest:digest(H.canonical(H.normalized(saved))),origin:'reservedSave',status:'registered'};}
+   readAuthoritative(q){assert.ok(locked);if(!saved)return null;return {id:saved.id,personId:saved.person,shiftId:q.shiftId,payloadDigest:digest(H.canonical(H.normalized(saved))),origin:'reservedSave',status:'registered'};},
+   readManualAssociation(q){assert.ok(locked);assert.equal(q.preview,true);return {id:q.performanceId,personId:q.personId,shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered',preview:{performanceId:q.performanceId,date:'2026-12-15',start:'09:30',end:'10:42',activity:'Assistenza',state:'Approvato',fingerprint:legacyFingerprint}};}
   });
  }};
  const app=I.create({D,R,S,E,port,digest,clock:()=>now,enabled:()=>enabled,performance,
@@ -43,7 +44,7 @@ function fixture(withPerformance=false){
   stillAuthorized:()=>{assert.ok(locked);return allowed;},readPeople:()=>copy(people)});
  const staff=(action,data={},person='staff-a')=>app.handle(action,{action,person,signature:'fixture-staff',data:{person,...data}});
  const manage=(action,data={},email='admin@example.invalid')=>app.handle(action,{action,email,signature:'fixture-manager',data});
- return {app,staff,manage,stats,allow:v=>allowed=v,enable:v=>enabled=v,people:v=>people=v};
+ return {app,staff,manage,stats,changeLegacy:()=>legacyFingerprint='b'.repeat(64),allow:v=>allowed=v,enable:v=>enabled=v,people:v=>people=v};
 }
 test('candidate maps signed staff person and manager role, no browser actor injection',()=>{
  const f=fixture(),r=f.staff('staffTurniViewTest');
@@ -107,4 +108,22 @@ test('linked save route requires separate feature and own signed identity, then 
  assert.equal(f.manage('adminTurniReconcileTest',{shiftId:'one'}).data.status,'linked');
  assert.equal(f.staff('staffTurniViewTest').data.shifts[0].attendance.status,'registered');
  assert.equal(f.staff('staffTurniReconcileTest',{shiftId:'one'},'staff-b').ok,false);
+});
+
+test('manager preview is read-only and association requires unchanged evidence, explicit revision and role',()=>{
+ const f=fixture(true),req={shiftId:'one',expectedRevision:3,performanceId:'11111111-1111-4111-8111-111111111111'};
+ const off=fixture();assert.equal(off.manage('adminTurniAssociationPreviewTest',req).ok,false);
+ assert.equal(f.staff('staffTurniAssociationPreviewTest',req).ok,false);
+ assert.equal(f.manage('adminTurniAssociationPreviewTest',req,'owner@example.invalid').ok,false);
+ const p=f.manage('adminTurniAssociationPreviewTest',req);
+ assert.equal(p.ok,true);assert.equal(p.data.personId,'staff-a');assert.equal(p.data.activity,'Assistenza');assert.equal(f.stats.commits,0);
+ const op={...req,operationId:'22222222-2222-4222-8222-222222222222',fingerprint:p.data.fingerprint};
+ assert.equal(f.manage('adminTurniAssociateTest',{...req,operationId:op.operationId}).ok,false);
+ f.changeLegacy();assert.equal(f.manage('adminTurniAssociateTest',op).ok,false);assert.equal(f.stats.commits,0);
+ const fresh=f.manage('turniAssociationPreviewTest',req,'owner@example.invalid');
+ assert.equal(fresh.ok,true);assert.notEqual(fresh.data.fingerprint,p.data.fingerprint);
+ assert.equal(f.manage('turniAssociateTest',{...op,fingerprint:fresh.data.fingerprint},'owner@example.invalid').data.status,'linked');
+ assert.equal(f.stats.commits,1);assert.equal(f.stats.saves,0);
+ assert.equal(f.manage('adminTurniAssociationPreviewTest',req).ok,false);
+ assert.equal(f.staff('staffTurniViewTest').data.shifts[0].attendance.status,'registered');
 });
