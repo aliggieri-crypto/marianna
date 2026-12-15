@@ -328,8 +328,8 @@ test('staff journal projection uses dedicated TEST config and active owner lease
  const state=D.apply(D.empty(),{role:'admin',id:'manager-fixture'},{id:'fixture-new',type:'createShift',entityId:'fixture-shift',personId:'sara',start:'2026-12-16T09:00+01:00',end:'2026-12-16T10:00+01:00',mode:'agreed'},base,roster).state;
  const settings={TURNI_STAFF_JOURNAL_EMAIL_TEST:'true',TURNI_STAFF_JOURNAL_EMAIL_FROM_TEST:String(base),TURNI_STAFF_JOURNAL_RECIPIENTS_TEST:JSON.stringify({sara:'staff@example.invalid',sonia:'otherstaff@example.invalid'}),TURNI_ENABLED_TEST:'true',STAFF_CENTRAL_WRITES_TEST:'true',ENVIRONMENT:'DEV',ADMIN_EMAIL:owner,SPREADSHEET_ID:id,TURNI_ARCHIVE_ID_TEST:id,TURNI_SHEET_IDS_TEST:'{}',TURNI_NOTICE_CONFIG_TEST:JSON.stringify({activeFrom:base,reminderMinutes:60,graceMinutes:30})};
  const lock={hasLock:()=>true},book={getId:()=>id,getName:()=>title,getSpreadsheetTimeZone:()=> 'Europe/Rome',getSheetByName:()=>({})};
- const marker={pause:null,active:{id:'a'.repeat(32)}};let reads=0;
- const ctx=vm.createContext({book,lock,PropertiesService:{getScriptProperties:()=>({getProperty:k=>settings[k]??null})},Session:{getEffectiveUser:()=>({getEmail:()=>owner})},notifMaintenanceReadTest_:()=>marker,notifAdminRecipientsTest_:()=>[owner,'b@example.invalid'],leggiPersoneRegistrazioneAdminPonteTest_:()=>roster.map(id=>({id})),Utilities:{},SpreadsheetApp:{},Sheets:{},LockService:{},
+ const marker={pause:null,active:{id:'a'.repeat(32)}};let reads=0,activeOwner=owner;
+ const ctx=vm.createContext({book,lock,PropertiesService:{getScriptProperties:()=>({getProperty:k=>settings[k]??null})},Session:{getEffectiveUser:()=>({getEmail:()=>owner}),getActiveUser:()=>({getEmail:()=>activeOwner})},notifMaintenanceReadTest_:()=>marker,notifAdminRecipientsTest_:()=>[owner,'b@example.invalid'],leggiPersoneRegistrazioneAdminPonteTest_:()=>roster.map(id=>({id})),Utilities:{},SpreadsheetApp:{},Sheets:{},LockService:{},
  turniBuildModulesTest_:()=>({D,B,Q,R:{},P:{create(r,s,c){assert.equal(c.assertWriter(),true);return {readForBell:l=>{assert.equal(l,lock);reads++;return state;}};}},V:{digestFromUtilities:()=>digest,check(){}}}),
  Date:class extends Date{static now(){return base+60000;}}});
  vm.runInContext(read('modules/turni/apps-script-bridge.js'),ctx);
@@ -338,7 +338,16 @@ test('staff journal projection uses dedicated TEST config and active owner lease
  settings.TURNI_STAFF_JOURNAL_EMAIL_FROM_TEST=String(base+1);assert.equal(run()[0].events.length,0);
  settings.TURNI_STAFF_JOURNAL_RECIPIENTS_TEST=JSON.stringify({sara:owner});assert.throws(run);
  settings.TURNI_STAFF_JOURNAL_RECIPIENTS_TEST=JSON.stringify({sara:'staff@example.invalid'});marker.pause={};assert.throws(run,/TURNI_MAIL_GUARD/);
- settings.TURNI_STAFF_JOURNAL_EMAIL_TEST='false';assert.deepEqual(run(),[]);assert.equal(reads,2);
+ marker.pause=null;marker.active=null;
+ settings.TURNI_STAFF_JOURNAL_EMAIL_FROM_TEST=String(base);
+ assert.throws(run,/TURNI_MAIL_GUARD/);
+ const backlog=keys=>vm.runInContext('turniStaffJournalBacklogTest_(book,lock,new Set('+JSON.stringify(keys)+'))',ctx);
+ assert.equal(backlog([]),1);assert.equal(backlog(['staff-turni:sara|'+groups[0].events[0].key]),0);
+ assert.equal(backlog(['staff-turni:sonia|'+groups[0].events[0].key]),1);
+ activeOwner='other@example.invalid';assert.throws(()=>backlog([]),/TURNI_MAIL_GUARD/);activeOwner=owner;
+ marker.active={id:'a'.repeat(32)};assert.throws(()=>backlog([]),/TURNI_MAIL_GUARD/);marker.active=null;
+ marker.pause={};assert.throws(()=>backlog([]),/TURNI_MAIL_GUARD/);
+ settings.TURNI_STAFF_JOURNAL_EMAIL_TEST='false';assert.deepEqual(run(),[]);assert.equal(backlog([]),0);assert.equal(reads,5);
 });
 
 test('approval hotfix comparisons and cross-portal notification refresh survive turni composition',()=>{
