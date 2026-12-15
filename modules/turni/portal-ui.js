@@ -96,6 +96,12 @@ const TurniPortalUI=(()=>{
     if(['draftRequired','reviewRequired'].includes(s.attendance.status)){const b=button('Visualizza bozza prestazione',()=>draft(s));b.disabled=busy;detail.append(b);}
    }
    if(s.status==='confirmed'&&s.attendance.status==='reviewRequired'&&context.performanceEnabled===true){const b=button('Verifica registrazione',()=>reconcilePerformance(s));b.disabled=busy||blocked||!!pending;detail.append(b);}
+   if(manager&&canWrite&&s.status==='confirmed'&&context.performanceEnabled===true&&!['registered','notPerformed'].includes(s.attendance.status)){
+    const box=el('div',undefined,'tu-box'),label=el('label','ID della prestazione già registrata'),input=el('input');
+    input.type='text';input.autocomplete='off';input.maxLength=36;label.append(input);
+    box.append(el('strong','Associa prestazione esistente'),label,button('Verifica prestazione',()=>previewAssociation(s,input.value.trim())));
+    detail.append(box);
+   }
    if(canWrite)detail.append(TurniPortalTools.changes(s,context,manager,submitCommand));
    detail.append(button('Chiudi dettagli',()=>{selected=null;detail.replaceChildren();}));
   }
@@ -158,6 +164,35 @@ const TurniPortalUI=(()=>{
     status.textContent='Report generato.';
    }catch(e){if(seq===epoch&&visible())status.textContent='Report non disponibile.';}
    finally{if(seq===epoch){busy=false;controls();renderDetail();}}
+  }
+  async function previewAssociation(s,id){
+   if(!manager||!visible()||busy||blocked||pending||context.performanceEnabled!==true||selected!==s.id)return;
+   if(!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)){status.textContent='Inserisci un identificativo prestazione valido.';return;}
+   const seq=++epoch;busy=true;controls();renderDetail();status.textContent='Verifica prestazione esistente…';
+   try{
+    const r=await rpc('associationpreview',{shiftId:s.id,expectedRevision:s.revision,performanceId:id});
+    if(seq!==epoch||!visible()||selected!==s.id)return;
+    const d=r?.data;
+    if(r?.test!==true||r.ok!==true||r.role!==role||d?.shiftId!==s.id||d.revision!==s.revision||d.personId!==s.personId||d.performanceId!==id||!/^[a-f0-9]{64}$/.test(d.fingerprint)||!['date','start','end','activity','state'].every(k=>typeof d[k]==='string'))throw Error('preview');
+    busy=false;controls();renderDetail();
+    const box=el('div',undefined,'tu-box');
+    box.append(el('strong','Conferma associazione'),el('p',person(s.personId)+' · '+d.date+' · '+d.start+'–'+d.end),el('p',d.activity+' · '+d.state),el('p','ID: '+d.performanceId),el('p','Non verrà creata una nuova prestazione né modificata la contabilità.'));
+    box.append(button('Conferma associazione',()=>associate(s,d)),button('Annulla anteprima',()=>box.remove()));
+    detail.append(box);status.textContent='Controlla i dati prima di confermare.';
+   }catch(e){if(seq===epoch&&visible())status.textContent='Prestazione non associabile o da verificare. Nessuna scrittura.';}
+   finally{if(seq===epoch){busy=false;controls();if(visible()&&!detail.textContent.includes('Conferma associazione'))renderDetail();}}
+  }
+  async function associate(s,d){
+   if(!manager||!visible()||busy||blocked||pending||context.performanceEnabled!==true||selected!==s.id||!globalThis.crypto?.randomUUID||!data.shifts.some(x=>x.id===s.id&&x.revision===s.revision))return;
+   if(!window.confirm('Associare la prestazione visualizzata al turno di '+person(s.personId)+' senza registrarla di nuovo?'))return;
+   const seq=++epoch;busy=true;controls();renderDetail();status.textContent='Associazione in verifica…';
+   let outcome='Esito da verificare. Nessun nuovo invio automatico. Controlla il turno aggiornato.';
+   try{
+    const r=await rpc('associate',{shiftId:s.id,expectedRevision:s.revision,performanceId:d.performanceId,fingerprint:d.fingerprint,operationId:crypto.randomUUID()});
+    if(seq!==epoch||!visible())return;
+    if(r?.test===true&&r.ok===true&&r.role===role&&r.data?.status==='linked')outcome='Prestazione esistente associata.';
+   }catch(e){/* Readback only. No automatic resend. */}
+   finally{if(seq===epoch&&visible()){busy=false;await load();if(visible()&&data)status.textContent=outcome;}}
   }
   async function reconcilePerformance(s){
    if(!visible()||busy||blocked||pending||context.performanceEnabled!==true)return;
