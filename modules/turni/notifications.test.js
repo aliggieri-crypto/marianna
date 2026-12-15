@@ -71,7 +71,7 @@ test('late checkout does not duplicate review; manual link resolves; annulment r
   const s=shift(),time=at('11:12'),key=plan(s,time).candidates[0].key;
   const r=D.claimNotification(s,s.version,key,time,cfg,adminIds,roster).state;
   const p=punch(r,'clockOut',time+1);
-  assert.equal(plan(p,time+2).reviews[0].reason,'draftNotSaved');
+  assert.equal(plan(p,time+2).reviews[0].reason,'missingClockIn');
   assert.ok(!plan(p,time+2).candidates.some(x=>x.key===key));
   const l=verified(p);assert.equal(plan(l,at('13:00')).candidates.length,0);
   assert.equal(plan(l,at('13:00')).reviews.length,0);
