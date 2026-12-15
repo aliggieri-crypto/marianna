@@ -290,6 +290,9 @@ test('all three generated portals preserve legacy labels and show exact overnigh
   const night={startLocal:'2026-12-15T22:00+01:00',endLocal:'2026-12-16T06:00+01:00'};
   assert.equal(fmt(night),'15/12/2026 22:00 (UTC+01:00) – 16/12/2026 06:00 (UTC+01:00)');
   assert.equal(fmt({compensation:night}),fmt(night));
+  assert.equal(fmt({...night,compensation:{}}),fmt(night));
+  assert.equal(fmt({startLocal:'',endLocal:''}),'Intervallo da verificare');
+  assert.equal(fmt({startLocal:null,endLocal:null}),'Intervallo da verificare');
   assert.equal(fmt({startLocal:'2026-10-25T02:30+02:00',endLocal:'2026-10-25T02:30+01:00'}),'25/10/2026 02:30 (UTC+02:00) – 25/10/2026 02:30 (UTC+01:00)');
   assert.equal(fmt({startLocal:night.startLocal}),'Intervallo da verificare');
   assert.equal(fmt({startLocal:night.endLocal,endLocal:night.startLocal}),'Intervallo da verificare');
