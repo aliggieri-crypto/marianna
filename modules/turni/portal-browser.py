@@ -37,7 +37,7 @@ mock=r"""
 </script>
 """
 files={'admin':'Admin.html','personal':'PonteMarianna.html','staff':'AreaPersonale.html'}
-node="const fs=require('node:fs'),P=require('./modules/turni/portal-patch');process.stdout.write(P.patch(fs.readFileSync('backend/'+process.argv[2],'utf8'),process.argv[1],fs.readFileSync('modules/turni/portal-ui.js','utf8')));"
+node="const fs=require('node:fs'),P=require('./modules/turni/portal-patch');process.stdout.write(P.patch(fs.readFileSync('backend/'+process.argv[2],'utf8'),process.argv[1],P.clientSource(Object.fromEntries(['export.js','portal-tools.js','portal-ui.js'].map(n=>[n,fs.readFileSync('modules/turni/'+n,'utf8')])) )));"
 with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
     chrome=shutil.which("google-chrome") or shutil.which("chromium")
     browser=pw.chromium.launch(executable_path=chrome,args=["--no-sandbox"])
