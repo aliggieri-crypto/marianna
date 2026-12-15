@@ -24,11 +24,15 @@ const TurniNoticeDispatch=(()=>{
       // Must independently verify current shift, recipient, channel,
       // maintenance state and absence of registered performance under
       // the appropriate writer/maintenance coordination.
-      const current=verifyFresh(claim.notice,lease);
-      if(current===true){
+      const freshConfig=config(),freshRecipients=recipients();
+      const effect=repository.deliverClaimedNotice(candidate.key,clock(),freshConfig,freshRecipients.adminIds,freshRecipients.roster,notice=>{
+       lease.assertActive();
+       if(config()?.enabled!==true||verifyFresh(notice,lease)!==true){outcome.skipped++;return false;}
        outcome.attempted++;
-       if(deliver(claim.notice,lease)===true){status='sent';outcome.sent++;}
-      }else outcome.skipped++;
+       return deliver(notice,lease)===true;
+      });
+      if(!effect.eligible)outcome.skipped++;
+      if(effect.sent){status='sent';outcome.sent++;}
      }catch(e){/* do not resend */}
      if(status==='uncertain')outcome.uncertain++;
      try{
