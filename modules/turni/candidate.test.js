@@ -117,3 +117,43 @@ test('new scheduler helper disabled before any identity, archive or MailApp acce
  vm.runInContext(r.web.central['TurniBridgeCandidateTest|SERVER_JS'],ctx);
  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(turniNoticeTickTest_())',ctx)),{disabled:true});
 });
+
+test('candidate admin email wiring uses the existing marker, fresh preferences and authoritative service rows',()=>{
+ const Q=require('./notice-policy'),D=require('./domain'),N=require('./notice-dispatch'),crypto=require('node:crypto');
+ const digest=s=>crypto.createHash('sha256').update(s).digest('hex');
+ const owner='a@example.invalid',email='b@example.invalid',id='fixture-archive',title='Marianna – archivio test prestazioni (non usare per dati reali)';
+ const personId='sara',row={id:'fixture-shift',personId,start:D.instant('2026-12-16T09:00+01:00'),end:D.instant('2026-12-16T10:00+01:00')};
+ const notice={key:'fixture-notice',shiftId:row.id,personId,recipientId:'mgr-'+digest('turni-manager-v1:'+email),kind:'review',channel:'email'};
+ const fixture=({paused=false,mode='immediate',overlap=false,quota=10,enabled=true}={})=>{
+  const settings={TURNI_NOTICE_EMAIL_TEST:enabled?'true':'false',TURNI_ENABLED_TEST:'true',TURNI_PERFORMANCE_ENABLED_TEST:'true',STAFF_CENTRAL_WRITES_TEST:'true',ENVIRONMENT:'DEV',ADMIN_EMAIL:owner,SPREADSHEET_ID:id,TURNI_ARCHIVE_ID_TEST:id,SHIFT_CORRECTIONS_DEV_ARCHIVE_ID:id,TURNI_SHEET_IDS_TEST:'{}',TURNI_NOTICE_CONFIG_TEST:JSON.stringify({activeFrom:1,reminderMinutes:60,graceMinutes:30})};
+  const marker={pause:paused?{}:null,active:{id:'a'.repeat(32)}},props={getProperty:k=>settings[k]??null};
+  let calls=0,claims=0,sent=[],claimed=false,writer;
+  const rows=overlap?[['fixture-performance',null,'2026-12-16',personId,null,'09:15','09:45',null,null,null,null,null,null,null,'Approvato']]:[];
+  const sh={getParent:()=>book,getLastRow:()=>1+rows.length,getRange:()=>({getValues:()=>rows,getFormulas:()=>rows.map(()=>Array(15).fill(''))})};
+  const book={getId:()=>id,getName:()=>title,getSpreadsheetTimeZone:()=> 'Europe/Rome',getSheetByName:()=>({})};
+  const context={row,linkedIds:[]};
+  const repository={
+   planNotifications(){assert.equal(writer(),true);return {version:0,candidates:claimed?[]:[notice]};},
+   claimNotice(v,k,t,cfg,admins,roster,eligible){assert.equal(writer(),true);if(!eligible(notice,context))return {deliveryAllowed:false};claimed=true;claims++;return {deliveryAllowed:true};},
+   deliverClaimedNotice(k,t,cfg,admins,roster,deliver){assert.equal(writer(),true);return {eligible:true,sent:deliver(notice,context)};},
+   noticeOutcome(v,k,status){assert.equal(status,'sent');}
+  };
+  const ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>props},Session:{getEffectiveUser:()=>({getEmail:()=>owner})},
+   notifMaintenanceReadTest_:()=>marker,turniBuildModulesTest_:()=>({D,Q,N,V:{digestFromUtilities:()=>digest,check(){}},R:{create:()=>repository},P:{create(r,s,c){writer=c.assertWriter;return {};}}}),
+   Utilities:{},SpreadsheetApp:{},Sheets:{},LockService:{},archivioPonte_:()=>book,
+   notifAdminRecipientsTest_:()=>[owner,email],leggiPersoneRegistrazioneAdminPonteTest_:()=>[{id:personId}],
+   schedeRegistrazioneAdminPonteTest_:()=>({shifts:sh}),notifRegistroPrestazioniTest_:()=>[],
+   righeEffettiveRettificheTest_:a=>a,normalizzaRigaCorrezionePrestazioneTest_:r=>r,dataPonte_:v=>v,
+   notifPrefsTest_:()=>({mode,actors:[personId],categories:['prestazioni']}),
+   MailApp:{getRemainingDailyQuota:()=>quota,sendEmail(p){calls++;sent.push(p);}}
+  });
+  const src=read('modules/turni/apps-script-bridge.js');vm.runInContext(src,ctx);
+  const result=JSON.parse(vm.runInContext('JSON.stringify(turniNoticeTickTest_())',ctx));
+  return {result,calls,claims,sent};
+ };
+ const ok=fixture();assert.equal(ok.calls,1);assert.equal(ok.claims,1);assert.equal(ok.result.sent,1);
+ assert.equal(ok.sent[0].to,email);assert.ok(!ok.sent[0].body.includes(personId));
+ for(const scenario of [{paused:true},{enabled:false},{mode:'daily'},{mode:'off'},{overlap:true},{quota:0}]){
+  const x=fixture(scenario);assert.equal(x.calls,0);assert.equal(x.claims,0);
+ }
+});
