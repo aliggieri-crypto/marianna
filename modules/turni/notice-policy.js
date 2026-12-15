@@ -41,16 +41,17 @@ const TurniNoticePolicy=(()=>{
   // or malformed records on relevant dates suppress the alert, never link.
   const a=Math.min(row.start,row.attendance?.inAt??row.start),b=Math.max(row.end,row.attendance?.outAt??row.end);
   const first=local(a).slice(0,10),last=local(b).slice(0,10);
-  const seen=new Set(),used=new Set(linkedIds);
+  const seen=new Set();
   for(const r of records){
    if(!r||r.personId!==row.personId)continue;
    if(typeof r.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))return false;
+   const dateMs=Date.parse(r.date+'T00:00:00Z');
+   if(!Number.isFinite(dateMs)||new Date(dateMs).toISOString().slice(0,10)!==r.date)return false;
    if(r.date<first||r.date>last)continue;
    if(typeof r.id!=='string'||!r.id||seen.has(r.id))return false;
    seen.add(r.id);
    if(r.status==='Annullato')continue;
    if(!['In attesa','Da verificare','Approvato','Verificato','Rifiutato'].includes(r.status)||!clockRx.test(r.start)||!clockRx.test(r.end)||r.start>=r.end)return false;
-   if(used.has(r.id))continue;
    const resolve=t=>['+01:00','+02:00'].flatMap(o=>{try{return [D.instant(r.date+'T'+t+o)];}catch(e){return [];}});
    const starts=resolve(r.start),ends=resolve(r.end);
    if(starts.length!==1||ends.length!==1||starts[0]>=ends[0])return false;
