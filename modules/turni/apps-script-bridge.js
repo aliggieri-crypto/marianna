@@ -238,7 +238,7 @@ function turniJournalMailEventsTest_(book,who,lock,strict=false){
 }
 // Separate staff journal channel. No reuse of report or reminder addresses.
 // Read-only projection; the existing native mail ledger reserves delivery.
-function turniStaffJournalMailTest_(book,lock){
+function turniStaffJournalMailTest_(book,lock,recovery=false){
  const props=PropertiesService.getScriptProperties(),flag='TURNI_STAFF_JOURNAL_EMAIL_TEST';
  if(props.getProperty(flag)!=='true')return [];
  if(!lock||!lock.hasLock())throw Error('TURNI_MAIL_GUARD');
@@ -247,9 +247,9 @@ function turniStaffJournalMailTest_(book,lock){
  const archiveId=String(props.getProperty('TURNI_ARCHIVE_ID_TEST')||''),sheetBinding=String(props.getProperty('TURNI_SHEET_IDS_TEST')||''),raw=String(props.getProperty('TURNI_NOTICE_CONFIG_TEST')||'');
  const owner=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
  const marker=notifMaintenanceReadTest_(props);
- if(!owner||String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==owner||marker.pause||!marker.active)throw Error('TURNI_MAIL_GUARD');
+ if(!owner||String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==owner||marker.pause||(recovery===true?marker.active!==null||String(Session.getActiveUser().getEmail()||'').trim().toLowerCase()!==owner:!marker.active))throw Error('TURNI_MAIL_GUARD');
  const {D,R,P,V,Q,B}=turniBuildModulesTest_(),digest=V.digestFromUtilities(Utilities);
- const lease=Q.lease(()=>notifMaintenanceReadTest_(props),marker.active.id);
+ const lease=recovery===true?{assertActive(){const current=notifMaintenanceReadTest_(props);if(current.pause!==null||current.active!==null||current.lastRemote!==marker.lastRemote||String(Session.getActiveUser().getEmail()||'').trim().toLowerCase()!==owner||String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==owner)throw Error('TURNI_MAIL_GUARD');}}:Q.lease(()=>notifMaintenanceReadTest_(props),marker.active.id);
  const bound=()=>{lease.assertActive();return props.getProperty(flag)==='true'&&String(props.getProperty('TURNI_STAFF_JOURNAL_EMAIL_FROM_TEST')||'')===from&&String(props.getProperty('TURNI_STAFF_JOURNAL_RECIPIENTS_TEST')||'')===directoryRaw&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&props.getProperty('ENVIRONMENT')==='DEV'&&archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&props.getProperty('SPREADSHEET_ID')===archiveId&&props.getProperty('TURNI_SHEET_IDS_TEST')===sheetBinding&&props.getProperty('TURNI_NOTICE_CONFIG_TEST')===raw&&String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase()===owner;};
  const title='Marianna – archivio test prestazioni (non usare per dati reali)';
  if(!bound()||book.getId()!==archiveId||book.getName()!==title||book.getSpreadsheetTimeZone()!=='Europe/Rome')throw Error('TURNI_MAIL_GUARD');
@@ -263,6 +263,20 @@ function turniStaffJournalMailTest_(book,lock){
  const state=port.readForBell(lock),now=Date.now();
  if(!bound()||!lock.hasLock())throw Error('TURNI_MAIL_GUARD');
  return [...directory].map(([person,who])=>({person,who,events:B.staffMail(D,state,person,roster,now,cfg,digest)}));
+}
+// Read-only recovery check: no claim, no send, no trigger operation.
+// The ordinary send path still requires an active maintenance lease.
+function turniStaffJournalBacklogTest_(book,lock,handled){
+ const props=PropertiesService.getScriptProperties();
+ if(props.getProperty('TURNI_STAFF_JOURNAL_EMAIL_TEST')!=='true')return 0;
+ if(typeof turniServiceSchemaGuardTest_==='function')turniServiceSchemaGuardTest_(book);
+ if(!lock||!lock.hasLock()||!(handled instanceof Set))throw Error('TURNI_MAIL_GUARD');
+ const groups=turniStaffJournalMailTest_(book,lock,true),pending=new Set();
+ for(const g of groups)for(const e of g.events){
+  const key='staff-turni:'+g.person+'|'+e.key;
+  if(!handled.has(key))pending.add(key);
+ }
+ return pending.size;
 }
 // Reuse the existing mail ledger, with a stable staff identity rather than
 // the mutable email address. Claim and flush before attempting delivery.
