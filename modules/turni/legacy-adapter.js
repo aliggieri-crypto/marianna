@@ -63,6 +63,25 @@ const TurniLegacyAdapter=(()=>{
    }
    return result;
   }
+  // Search is a bounded, role-scoped choice list, never an association.
+  // Every chosen ID still requires the separate verified preview and commit.
+  function readManualCandidates(q){
+   check(q&&typeof q.personId==='string'&&typeof q.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(q.date)&&Array.isArray(q.excludedIds),'INVALID_COMMAND');
+   const {b,sh}=sheets(),all=rows(sh,22),plans=readPlans(b),excluded=new Set(q.excludedIds);
+   for(const p of plans)if(p.event.action==='CORREGGI')excluded.add(p.event.shiftId);
+   const seen=new Set(),duplicates=new Set();
+   for(const row of all){const id=String(row[0]);if(seen.has(id))duplicates.add(id);seen.add(id);}
+   const out=[];
+   for(const row of all){
+    const id=String(row[0]);
+    if(String(row[3])!==q.personId||excluded.has(id)||duplicates.has(id)||!['In attesa','Approvato'].includes(String(row[14]))||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id))continue;
+    const r=entry(row);
+    if(r.date!==q.date)continue;
+    out.push({performanceId:id,date:r.date,start:r.start,end:r.end,activity:r.activity,state:r.verificationStatus});
+    check(out.length<=20,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+   }
+   return out.sort((a,b)=>a.start.localeCompare(b.start)||a.performanceId.localeCompare(b.performanceId));
+  }
   // Existing link: identity remains stable after a correction or adjustment.
   // Never perform an economic operation or infer an annulment from absence.
   function readLinkedStatus(q){
@@ -106,6 +125,7 @@ const TurniLegacyAdapter=(()=>{
     saveLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');archive();return save(p,identity,roleMap[role],()=>verified()&&unused(p.id));},
     readAuthoritative(q){check(verified(),'FORBIDDEN');return readAuthoritative(q);},
     readManualAssociation(q){check(role!=='staff'&&verified(),'FORBIDDEN');return readManualAssociation(q);},
+    readManualCandidates(q){check(role!=='staff'&&verified(),'FORBIDDEN');return readManualCandidates(q);},
     readLinkedStatus(q){check(verified()&&(role!=='staff'||q.personId===identity),'FORBIDDEN');return readLinkedStatus(q);}
    });
   }
