@@ -23,5 +23,6 @@ jobs:
           node --check modules/turni/domain.js
           node --check modules/turni/domain.test.js
           node --check modules/turni/notifications.test.js
+          node --check modules/turni/planning.test.js
       - name: Synthetic functional tests
-        run: node --test modules/turni/domain.test.js modules/turni/notifications.test.js
+        run: node --test modules/turni/domain.test.js modules/turni/notifications.test.js modules/turni/planning.test.js
