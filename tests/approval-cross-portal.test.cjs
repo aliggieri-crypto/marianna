@@ -5,33 +5,9 @@ const reference='9589f37b6990cd649cdd20a173b5f44bf6875485';
 const read=(path,ref)=>ref?execFileSync('git',['show',ref+':'+path],{encoding:'utf8',maxBuffer:8*1024*1024}):fs.readFileSync(path,'utf8');
 function slice(s,a,b){const i=s.indexOf(a),j=s.indexOf(b,i+1);assert.ok(i>=0&&j>i,a);return s.slice(i,j);}
 const admin=read('backend/Admin.html'),personal=read('backend/PonteMarianna.html');
-const adminPatch=slice(admin,'function adminEqualPrestazioneData_(','function setBusy(');
-const personalPatch=slice(personal,'function mariannaEqualReviewData_(','function samePaymentItems_(');
-function patchedReference(path,a,b,patch){
- const s=read(path,reference);const old=slice(s,a,b);assert.equal(s.split(old).length,2);
- return s.replace(old,patch);
-}
-const oldGuard="!fresh||fresh.test!==true||!Array.isArray(fresh.pending)||!sameReviewItem_(fresh.pending.find(x=>x.id===p.id),p)";
-let refAdmin=patchedReference('promotion-candidate/admin/Admin.html','function adminSamePrestazione_(','function setBusy(',adminPatch);
-const rawPersonal=patchedReference('promotion-candidate/personal/PonteMarianna.html','function sameReviewItem_(','function samePaymentItems_(',personalPatch);
-assert.equal(rawPersonal.split(oldGuard).length,2);
-let refPersonal=rawPersonal.replace(oldGuard,'!mariannaSamePendingReview_(fresh,p)');
-function exact(s,a,b,count=1){assert.equal(s.split(a).length-1,count,a);return s.split(a).join(b);}
-function pair(s,dev,a,b,count=1){assert.ok(dev.includes(b),b);return exact(s,a,b,count);}
-refAdmin=exact(refAdmin,"function adminReadForget_(name){adminSessionReads_.delete(name);}",slice(admin,'function adminReadForget_(','function adminInvalidateSession_(').trimEnd());
-refAdmin=pair(refAdmin,admin,"function load(){\n if(scrittureVisteEconomicheAdmin_)return;\n shiftCardFeedback_=null;","function load(){\n if(scrittureVisteEconomicheAdmin_)return;\n adminApprovalRefreshPending_=false;\n shiftCardFeedback_=null;");
-refAdmin=pair(refAdmin,admin,"function clear(){version++;busy=false;lastListAttempt=null;bell.hidden=true;","function clear(){version++;busy=false;lastListAttempt=null;adminApprovalSeen_=null;bell.hidden=true;");
-const notifGuard="if(!r||r.test!==true||!Array.isArray(r.entries)||!Number.isSafeInteger(r.unread))throw Error('Risposta notifiche non valida.');\n  const count=el('notifCount');";
-refAdmin=pair(refAdmin,admin,notifGuard,notifGuard.replace("  const count","  adminObserveApprovals_(r.entries);adminApprovalTryRefresh_();\n  const count"));
-refAdmin=pair(refAdmin,admin,"dialog.close();if(e.correction){adminReadForget_('prestazioni');","dialog.close();if(adminApprovalNotice_(e))adminApprovalInvalidate_();if(e.correction){adminReadForget_('prestazioni');",2);
-refAdmin=pair(refAdmin,admin,"bell.hidden=false;\n  if(notifAutoConsentitaAdmin_","bell.hidden=false;adminApprovalTryRefresh_();\n  if(notifAutoConsentitaAdmin_");
-refPersonal=exact(refPersonal,"const mariannaReadViews=new Map();",slice(personal,'const mariannaReadViews=new Map();','function mariannaInvalidateReads_(').trimEnd());
-refPersonal=pair(refPersonal,personal,"function mariannaRemember_(view,key,epoch){if(!mariannaWrites&&epoch===mariannaReadEpoch&&key===mariannaReadKey_(view))","function mariannaRemember_(view,key,epoch){if(!mariannaWrites&&!(mariannaApprovalRefreshPending_&&['home','review'].includes(view))&&epoch===mariannaReadEpoch&&key===mariannaReadKey_(view))");
-refPersonal=pair(refPersonal,personal,"const current=tab,seq=++simpleSeq;if(!['home','review'].includes(current))return;\n const readEpoch=","const current=tab,seq=++simpleSeq;if(!['home','review'].includes(current))return;\n mariannaApprovalRefreshPending_=false;\n const readEpoch=");
-refPersonal=pair(refPersonal,personal,"function clear(){version++;busy=false;bell.hidden=true;","function clear(){version++;busy=false;mariannaApprovalSeen_=null;bell.hidden=true;");
-refPersonal=pair(refPersonal,personal,notifGuard,notifGuard.replace("  const count","  mariannaObserveApprovals_(r.entries);mariannaApprovalTryRefresh_();\n  const count"));
-refPersonal=pair(refPersonal,personal,"const open=()=>{dialog.close();if(e.correction)mariannaInvalidateReads_();","const open=()=>{dialog.close();if(mariannaApprovalNotice_(e))mariannaApprovalInvalidate_();if(e.correction)mariannaInvalidateReads_();");
-refPersonal=pair(refPersonal,personal,"function tick(){if(!ready()){if(!bell.hidden)clear();return;}bell.hidden=false;if(!document.hidden&&!dialog.open)request();}","function tick(){if(!ready()){if(!bell.hidden)clear();return;}bell.hidden=false;mariannaApprovalTryRefresh_();if(!document.hidden&&!dialog.open)request();}");
+const {patchAdmin,patchPersonal}=require('../tools/approval-hotfix-candidate.cjs');
+const refAdmin=patchAdmin(read('promotion-candidate/admin/Admin.html',reference),admin);
+const refPersonal=patchPersonal(read('promotion-candidate/personal/PonteMarianna.html',reference),personal);
 function reordered(value){if(Array.isArray(value))return value.map(reordered);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).reverse().map(k=>[k,reordered(value[k])]));return value;}
 const id='11111111-2222-4333-8444-555555555555',adminWho='admin@example.test',personalWho='owner@example.test';
 function fixture(ref){
