@@ -45,6 +45,23 @@ const TurniPortalPatch=(()=>{
    p("const activeToken=token;\n if(!await confermaInterna_('Confermi la registrazione del '+dateIt(p.data)+' dalle '+p.ingresso+' alle '+p.uscita+'?', 'Conferma la prestazione'))return;","const activeToken=token,activeDraft=turniDraftContext_;\n const confirmation=activeDraft?.extended?$('turniExtendedInterval').textContent+' Confermi questa unica prestazione?':'Confermi la registrazione del '+dateIt(p.data)+' dalle '+p.ingresso+' alle '+p.uscita+'?';\n if(!await confermaInterna_(confirmation, 'Conferma la prestazione'))return;");
    p("const requestId=staffRegistrationId_(p);","if(activeDraft!==turniDraftContext_)return;\n if(activeDraft){await submitTurniDraft_(p,activeDraft,activeToken);return;}\n const requestId=staffRegistrationId_(p);");
   }
+  // Preserve old labels for legacy rows; explicit intervals display both
+  // civil dates and offsets. All output remains textContent / text nodes.
+  const intervalLabel="function turniHistoryInterval_(r,legacy){const d=r.compensation||r;const a=d.startLocal,b=d.endLocal;if(!a&&!b)return legacy;const iso=/^\\\\d{4}-\\\\d{2}-\\\\d{2}T\\\\d{2}:\\\\d{2}\\\\+(?:01|02):00$/;if(typeof a!=='string'||typeof b!=='string'||!iso.test(a)||!iso.test(b)||Date.parse(b)<=Date.parse(a))return 'Intervallo da verificare';const fmt=x=>x.slice(0,10).split('-').reverse().join('/')+' '+x.slice(11,16)+' (UTC'+x.slice(-6)+')';return fmt(a)+' – '+fmt(b);}";
+  const labels=role==='personal'?[
+   ["displayDate(p.date)+' · '+p.start+'–'+p.end","turniHistoryInterval_(p,displayDate(p.date)+' · '+p.start+'–'+p.end)"],
+   ["displayDate(r.date)+' · '+r.start+'–'+r.end","turniHistoryInterval_(r,displayDate(r.date)+' · '+r.start+'–'+r.end)"],
+   ["'Dalle '+p.start+' alle '+p.end","turniHistoryInterval_(p,'Dalle '+p.start+' alle '+p.end)"],
+   ["displayDate(item.date)+' · '+item.start+' – '+item.end","turniHistoryInterval_(item,displayDate(item.date)+' · '+item.start+' – '+item.end)"]
+  ]:role==='admin'?[
+   ["p.date+' · '+p.start+'–'+p.end","turniHistoryInterval_(p,p.date+' · '+p.start+'–'+p.end)"]
+  ]:[
+   ["dateIt(d.date)+' · '+d.start+'–'+d.end","turniHistoryInterval_(d,dateIt(d.date)+' · '+d.start+'–'+d.end)"],
+   ["dateIt(r.date)+' · '+r.start+'–'+r.end","turniHistoryInterval_(r,dateIt(r.date)+' · '+r.start+'–'+r.end)"],
+   ["dateIt(i.date)+' · '+i.start+'–'+i.end","turniHistoryInterval_(i,dateIt(i.date)+' · '+i.start+'–'+i.end)"]
+  ];
+  for(const [a,b] of labels){const count=role==='admin'?3:1;check(s.split(a).length===count+1,'PORTAL_HISTORY_ANCHOR_MISMATCH');s=s.split(a).join(b);}
+  source=intervalLabel+'\\n'+source;
   // The host still marks the notification and navigates; the component
   // selects only an entity actually returned by a fresh authorized view.
   const nav=role==='admin'?'navigateApp(e.section);':role==='personal'?'changeTab(e.section,options);':'showPanel(e.section);';
