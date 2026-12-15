@@ -97,9 +97,9 @@ const TurniPortalUI=(()=>{
    }
    if(s.status==='confirmed'&&['registered','reviewRequired'].includes(s.attendance.status)&&context.performanceEnabled===true){const b=button('Verifica registrazione',()=>reconcilePerformance(s));b.disabled=busy||blocked||!!pending;detail.append(b);}
    if(manager&&canWrite&&s.status==='confirmed'&&context.performanceEnabled===true&&!['registered','notPerformed'].includes(s.attendance.status)){
-    const box=el('div',undefined,'tu-box tu-association'),label=el('label','Data della prestazione'),input=el('input');
-    input.type='date';input.value=day(s.start);label.append(input);
-    const search=button('Cerca prestazioni',()=>listAssociation(s,input.value));
+    const box=el('div',undefined,'tu-box tu-association'),label=el('label','Data della prestazione (gg/mm/aaaa)'),input=el('input');
+    input.type='text';input.name='associationDate';input.inputMode='numeric';input.placeholder='gg/mm/aaaa';input.maxLength=10;input.value=TurniPortalTools.it(day(s.start));label.append(input);
+    const search=button('Cerca prestazioni',()=>{try{listAssociation(s,TurniPortalTools.date(input.value));}catch(e){status.textContent='Inserisci la data nel formato gg/mm/aaaa.';}});
     const direct=el('details'),directLabel=el('label','ID della prestazione già registrata'),idInput=el('input');
     idInput.type='text';idInput.autocomplete='off';idInput.maxLength=36;directLabel.append(idInput);
     direct.append(el('summary','Ricerca per identificativo'),directLabel,button('Verifica prestazione',()=>previewAssociation(s,idInput.value.trim())));
@@ -180,7 +180,7 @@ const TurniPortalUI=(()=>{
     if(r?.test!==true||r.ok!==true||r.role!==role||d?.shiftId!==s.id||d.revision!==s.revision||d.personId!==s.personId||d.date!==date||!Array.isArray(d.options)||d.options.length>20||!d.options.every(p=>p&&p.date===date&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(p.performanceId)&&['start','end','activity','state'].every(k=>typeof p[k]==='string')))throw Error('options');
     busy=false;controls();renderDetail();
     const box=detail.querySelector('.tu-association'),list=el('div',undefined,'tu-list');
-    box.querySelector('input[type=date]').value=date;
+    box.querySelector('input[name=associationDate]').value=TurniPortalTools.it(date);
     list.append(el('p',d.options.length?'Scegli la prestazione da verificare.':'Nessuna prestazione associabile trovata per questa data.'));
     for(const p of d.options){
      const choice=el('div',undefined,'tu-box');
@@ -202,7 +202,7 @@ const TurniPortalUI=(()=>{
     if(r?.test!==true||r.ok!==true||r.role!==role||d?.shiftId!==s.id||d.revision!==s.revision||d.personId!==s.personId||d.performanceId!==id||!/^[a-f0-9]{64}$/.test(d.fingerprint)||!['date','start','end','activity','state'].every(k=>typeof d[k]==='string'))throw Error('preview');
     busy=false;controls();renderDetail();
     const box=el('div',undefined,'tu-box');
-    box.append(el('strong','Conferma associazione'),el('p',person(s.personId)+' · '+d.date+' · '+d.start+'–'+d.end),el('p',d.activity+' · '+d.state),el('p','ID: '+d.performanceId),el('p','Non verrà creata una nuova prestazione né modificata la contabilità.'));
+    box.append(el('strong','Conferma associazione'),el('p',person(s.personId)+' · '+TurniPortalTools.it(d.date)+' · '+d.start+'–'+d.end),el('p',d.activity+' · '+d.state),el('p','ID: '+d.performanceId),el('p','Non verrà creata una nuova prestazione né modificata la contabilità.'));
     box.append(button('Conferma associazione',()=>associate(s,d)),button('Annulla anteprima',()=>box.remove()));
     detail.querySelector('.tu-association')?.append(box);status.textContent='Controlla i dati prima di confermare.';
    }catch(e){if(seq===epoch&&visible())status.textContent='Prestazione non associabile o da verificare. Nessuna scrittura.';}
