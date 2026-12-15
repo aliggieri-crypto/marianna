@@ -9,7 +9,7 @@ const sources=Object.fromEntries(C.files.map(n=>[n,read('modules/turni/'+n)]));
 const m='appsscript|JSON';
 function fixture(){
  const web={
-  central:{'Codice|SERVER_JS':read('backend/PonteArchivioPrivatoTest.gs'),[m]:'{"runtimeVersion":"V8"}','NotifichePonteTest|SERVER_JS':'// retained'},
+  central:{'RegistrazionePrestazioniPonteTest|SERVER_JS':read('backend/RegistrazionePrestazioniPonteTest.gs'),'Codice|SERVER_JS':read('backend/PonteArchivioPrivatoTest.gs'),[m]:'{"runtimeVersion":"V8"}','NotifichePonteTest|SERVER_JS':'// retained'},
   admin:{'Admin|HTML':read('backend/Admin.html'),'PonteAdminClientTest|SERVER_JS':read('backend/PonteAdminClientTest.gs'),[m]:'{}'},
   personal:{'PonteMarianna|HTML':read('backend/PonteMarianna.html'),'Codice|SERVER_JS':read('backend/PonteIdentitaMariannaTest.gs'),[m]:'{}'},
   staff:{'AreaPersonale|HTML':read('backend/AreaPersonale.html'),'Codice|SERVER_JS':read('backend/Prestazioni.gs'),[m]:'{}'}
@@ -25,7 +25,7 @@ test('offline candidate preserves manifests, maintenance route and all editor-on
  assert.equal(JSON.stringify({web,head}),before);
  assert.equal(r.executable,false);assert.equal(r.releaseAllowed,false);
  assert.ok(r.blockers.includes('PROTECTED_CENTRAL_UNIT'));
- assert.deepEqual(r.changes,{central:['Codice|SERVER_JS','TurniBridgeCandidateTest|SERVER_JS'],admin:['Admin|HTML','PonteAdminClientTest|SERVER_JS'],personal:['Codice|SERVER_JS','PonteMarianna|HTML'],staff:['AreaPersonale|HTML','Codice|SERVER_JS']});
+ assert.deepEqual(r.changes,{central:['Codice|SERVER_JS','RegistrazionePrestazioniPonteTest|SERVER_JS','TurniBridgeCandidateTest|SERVER_JS'],admin:['Admin|HTML','PonteAdminClientTest|SERVER_JS'],personal:['Codice|SERVER_JS','PonteMarianna|HTML'],staff:['AreaPersonale|HTML','Codice|SERVER_JS']});
  for(const role of Object.keys(web)){assert.equal(r.web[role][m],web[role][m]);assert.equal(r.head[role][m],head[role][m]);}
  assert.equal(r.web.central['NotifichePonteTest|SERVER_JS'],'// retained');
  assert.equal(r.web.staff['VerificaCanaleCorrezioniTest|SERVER_JS'],undefined);
@@ -77,4 +77,21 @@ test('portal UI patches preserve original navigation and add one section with fi
  }
  const {web,head}=fixture();for(const a of [web,head])a.staff['AreaPersonale|HTML']=a.staff['AreaPersonale|HTML'].replace('const sectionNames={','const missingNames={');
  assert.throws(()=>C.prepare(web,head,sources),e=>e.code==='PORTAL_ANCHOR_MISMATCH');
+});
+
+test('legacy registration guard only applies to the private optional callback, under the existing lock',()=>{
+ const r=prepared(),src=r.web.central['RegistrazionePrestazioniPonteTest|SERVER_JS'];
+ const begin=src.indexOf('function registraPrestazioneManualePonteTest_('),end=src.indexOf('function diagnosticaRegistrazionePrestazioniAdminTest(',begin);
+ assert.ok(begin>=0&&end>begin);
+ let locked=false,checked=0,reads=0;
+ const props={getProperty:k=>k==='STAFF_CENTRAL_WRITES_TEST'?'true':''};
+ const ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>props},validaRegistrazionePrestazioneAdminPonteTest_:p=>p,
+   LockService:{getScriptLock:()=>({tryLock(){locked=true;return true;},releaseLock(){locked=false;}})},
+   schedeRegistrazioneAdminPonteTest_(){reads++;throw Error('fixture stop');},
+   gate(){assert.equal(locked,true);checked++;return false;}});
+ vm.runInContext(src.slice(begin,end),ctx);
+ assert.throws(()=>vm.runInContext("registraPrestazioneManualePonteTest_({person:'sara'},'sara','assistente',gate)",ctx),/Registrazione turno non disponibile/);
+ assert.equal(checked,1);assert.equal(reads,0);assert.equal(locked,false);
+ assert.throws(()=>vm.runInContext("registraPrestazioneManualePonteTest_({person:'sara'},'sara','assistente')",ctx),/fixture stop/);
+ assert.equal(reads,1);assert.equal(locked,false);
 });
