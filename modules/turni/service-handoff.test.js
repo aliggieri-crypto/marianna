@@ -41,8 +41,8 @@ function fixture(withPerformance=true,noWrite=false,start='2026-12-15T22:00+01:0
    validateLegacy:p=>p,assertUnused:()=>{assert.ok(locked);return !saved;},assertRetirable:()=>{assert.ok(locked);return !saved;},
    saveLegacy(p){assert.equal(locked,false);stats.saves++;if(noWrite)return {status:'definitelyNotWritten'};saved=copy(p);if(lost)throw Error('response lost');},
    readAuthoritative(q){assert.ok(locked);if(!saved)return null;return {id:saved.id,personId:saved.person,shiftId:q.shiftId,payloadDigest:digest(H.canonical(H.normalized(saved))),origin:'reservedSave',status:'registered'};},
-   readManualCandidates(q){assert.ok(locked);assert.equal(q.personId,'staff-a');return ['11111111-1111-4111-8111-111111111111'].filter(id=>!q.excludedIds.includes(id)).map(performanceId=>({performanceId,date:q.date,start:'09:30',end:'10:42',activity:'Assistenza',state:'Approvato',privateNotes:'never expose'}));},
-   readManualAssociation(q){assert.ok(locked);assert.equal(q.preview,true);return {id:q.performanceId,personId:q.personId,shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered',preview:{performanceId:q.performanceId,date:'2026-12-15',start:'09:30',end:'10:42',activity:'Assistenza',state:'Approvato',fingerprint:legacyFingerprint}};}
+   readManualCandidates(q){assert.ok(locked);assert.equal(q.personId,'staff-a');return ['11111111-1111-4111-8111-111111111111'].filter(id=>!q.excludedIds.includes(id)).map(performanceId=>({performanceId,date:q.date,start:'22:00',end:'06:00',startLocal:'2026-12-15T22:00+01:00',endLocal:'2026-12-16T06:00+01:00',activity:'Assistenza',state:'Approvato',privateNotes:'never expose'}));},
+   readManualAssociation(q){assert.ok(locked);assert.equal(q.preview,true);return {id:q.performanceId,personId:q.personId,shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered',preview:{performanceId:q.performanceId,date:'2026-12-15',start:'22:00',end:'06:00',startLocal:'2026-12-15T22:00+01:00',endLocal:'2026-12-16T06:00+01:00',activity:'Assistenza',state:'Approvato',fingerprint:legacyFingerprint}};}
   });
  }};
  const app=I.create({D,R,S,E,port,digest,clock:()=>now,enabled:()=>enabled,performance,
@@ -87,4 +87,16 @@ test('repeated autumn hour remains exact, ordinary drafts retain prior format',(
 test('prewrite refusal does not automatically retry extended request',()=>{
  const f=fixture(true,true),p=request(f);assert.equal(f.staff('staffTurniSaveTest',p).data.status,'reviewRequired');
  assert.equal(f.staff('staffTurniSaveTest',p).data.status,'reviewRequired');assert.equal(f.stats.saves,1);
+});
+
+test('manager extended association projects exact instants, requires current fingerprint, no legacy save',()=>{
+ const f=fixture(),id='11111111-1111-4111-8111-111111111111',base={shiftId:'one',expectedRevision:3,performanceId:id};
+ const options=f.manage('adminTurniAssociationOptionsTest',{shiftId:'one',expectedRevision:3,date:'2026-12-15'}).data.options;
+ assert.equal(options.length,1);assert.equal(options[0].endLocal,'2026-12-16T06:00+01:00');assert.equal(Object.hasOwn(options[0],'privateNotes'),false);
+ const p=f.manage('adminTurniAssociationPreviewTest',base).data;assert.equal(p.startLocal,'2026-12-15T22:00+01:00');assert.equal(p.endLocal,'2026-12-16T06:00+01:00');
+ const command={...base,operationId:uuid(),fingerprint:p.fingerprint};
+ assert.equal(f.staff('staffTurniAssociateTest',command).ok,false);
+ f.changeLegacy();assert.equal(f.manage('adminTurniAssociateTest',command).ok,false);assert.equal(f.stats.commits,0);
+ const fresh=f.manage('adminTurniAssociationPreviewTest',base).data;
+ assert.equal(f.manage('adminTurniAssociateTest',{...command,fingerprint:fresh.fingerprint}).data.status,'linked');assert.equal(f.stats.saves,0);
 });
