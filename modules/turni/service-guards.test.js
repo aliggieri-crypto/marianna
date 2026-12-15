@@ -27,7 +27,7 @@ function fixture(rows){
   'Dettaglio saldi':sheet('Dettaglio saldi',detailRows,['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione'])
  };
  let held=false;
- const ctx=vm.createContext({book,console,Utilities:{formatDate:(v,z,f)=>String(v)},PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})},LockService:{getScriptLock:()=>({tryLock(){assert.equal(held,false);held=true;return true;},releaseLock(){held=false;}})},SpreadsheetApp:{flush(){assert.ok(held);}}});
+ const ctx=vm.createContext({Date:class extends Date{static now(){return Date.parse('2027-01-03T00:00:00Z');}},book,console,Utilities:{formatDate:(v,z,f)=>String(v)},PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})},LockService:{getScriptLock:()=>({tryLock(){assert.equal(held,false);held=true;return true;},releaseLock(){held=false;}})},SpreadsheetApp:{flush(){assert.ok(held);}}});
  vm.runInContext(R.runtimeSource(read('modules/turni/domain.js'),read('modules/turni/service-interval.js'))+C.runtimeSource()+J.runtimeSource(),ctx);
  vm.runInContext(j.common,ctx);vm.runInContext(g.registration,ctx);
  Object.assign(ctx,{archivioPonte_:()=>book,controlloDatePonte_:p=>p,dataPonte_:v=>String(v),denaroPonte_:v=>Math.round(Number(v)*100),adminEmailConsentitaMulti_:()=>true,notifRegistroPrestazioniTest_:()=>[]});
