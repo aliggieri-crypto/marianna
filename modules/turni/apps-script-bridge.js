@@ -54,6 +54,11 @@ function turniDispatchCentraleTest_(req){
         },
         validate:validaRegistrazionePrestazioneAdminPonteTest_,
         save:registraPrestazioneManualePonteTest_,
+        verifyFence:(lock,fence,a,person)=>{
+          if(!perfEnabled(role,identity)||a.id!==actor.id||a.role!==role||!readPeople().some(p=>p.id===person))return false;
+          const state=port.readForBell(lock),row=state.shifts.find(s=>s.id===fence.shiftId),p=row?.performanceIntent;
+          return !!row&&row.status==='confirmed'&&row.personId===person&&p?.phase==='armed'&&p.id===fence.performanceId&&p.payloadDigest===fence.payloadDigest&&p.actorId===a.id&&p.actorRole===a.role&&!row.noService&&(!row.performance||row.performance.status==='annulled');
+        },
         normalizeRow:normalizzaRigaCorrezionePrestazioneTest_,date:dataPonte_,cents:denaroPonte_,
         readPlans:notifRegistroPrestazioniTest_,effectiveRows:righeEffettiveRettificheTest_});
       return H.create({repository,domain:D,integration:I,digest,clock:()=>Date.now(),...adapter.make(identity,role,actor)});
