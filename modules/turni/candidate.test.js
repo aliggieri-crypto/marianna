@@ -217,6 +217,7 @@ test('journal mail uses the existing daily digest and immediate selection withou
  const legacy={key:'a'.repeat(64),time:1,actor:'legacy',actorRole:'amministratore',category:'gestione',actorName:'Legacy',title:'Evento legacy',description:'Legacy'};
  const event=(key,title)=>({key:key.repeat(64),time:2,actor:'turni-system',actorRole:'amministratore',category:'gestione',actorName:'Calendario turni',title,description:'Consulta il calendario'});
  let rows=[],sent=[],held=false,mode='daily',hour=18,quota=10;
+ let failFlush=false,failSend=false,attempts=0;
  const lock={tryLock(){assert.equal(held,false);held=true;return true;},releaseLock(){held=false;},hasLock:()=>held};
  const log={getLastRow:()=>1+rows.length,getMaxRows:()=>1000,getRange(start,col,n,width){return {setValues(values){assert.equal(values.length,n);for(let i=0;i<n;i++){const pos=start-2+i;if(col===1)rows[pos]=values[i].slice();else{rows[pos][2]=values[i][0];rows[pos][3]=values[i][1];}}}};}};
  const book={getSheetByName:()=>log};
@@ -226,7 +227,7 @@ test('journal mail uses the existing daily digest and immediate selection withou
   notifPrefsTest_:(b,recipient)=>({mode:recipient===who?mode:'off'}),
   notifMailAllowedTest_:(e,p)=>p.mode!=='off',notifTimeTest_:v=>new Date(v).getTime(),
   Utilities:{formatDate(d,z,f){return f==='HH'?String(hour):f==='yyyy-MM-dd'?'2026-12-15':'15/12/2026 19:00';}},
-  SpreadsheetApp:{flush(){assert.ok(held);}},MailApp:{getRemainingDailyQuota:()=>quota,sendEmail(p){assert.equal(held,false);sent.push(p);}},console});
+  SpreadsheetApp:{flush(){assert.ok(held);if(failFlush)throw Error('fixture flush failure');}},MailApp:{getRemainingDailyQuota:()=>quota,sendEmail(p){assert.equal(held,false);attempts++;if(failSend)throw Error('fixture ambiguous delivery');sent.push(p);}},console:{error(){}}});
  vm.runInContext(src.slice(begin,end),ctx);
  const run=()=>vm.runInContext('inviaNotificheCorpoTest_()',ctx);
  run();assert.equal(sent.length,0);
@@ -235,6 +236,16 @@ test('journal mail uses the existing daily digest and immediate selection withou
  mode='immediate';run();assert.equal(sent.length,1);
  assert.ok(rows.some(x=>x[0]===other&&x[1]==='c'.repeat(64)&&x[2]==='ESCLUSA'));
  assert.ok(src.includes('turniJournalMailEventsTest_(book,who,lock,true)'));
+ // Fresh synthetic registries: quota exhaustion, ambiguous send and
+ // failed persistence must never cause unreserved delivery or retry.
+ rows=[];sent=[];attempts=0;quota=0;mode='immediate';
+ run();assert.equal(attempts,0);assert.ok(!rows.some(x=>x[0]===who));
+ quota=10;failSend=true;run();assert.equal(attempts,2);
+ assert.equal(rows.filter(x=>x[0]===who&&x[2]==='DA_VERIFICARE').length,2);
+ failSend=false;run();assert.equal(attempts,2);assert.equal(sent.length,0);
+ rows=[];attempts=0;failFlush=true;
+ assert.throws(run,/fixture flush failure/);assert.equal(attempts,0);assert.equal(held,false);
+
 });
 test('journal mail projection defaults off before archive access',()=>{
  const ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})}});
