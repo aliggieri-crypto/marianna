@@ -80,7 +80,18 @@ test('payment history retains paid cents, displays actual end and duration, staf
   const h=call(ctx,'storicoPagamentiPonteTest_(input)',{input});
   assert.equal(h.entries.length,1);assert.equal(h.totalCents,8000);assert.equal(h.entries[0].breakdownValid,true);
   const item=h.entries[0].items[0];assert.equal(item.minutes,480);assert.equal(item.cents,8000);assert.equal(item.endLocal,'2026-12-16T06:00+01:00');
-  if(role==='staff')assert.deepEqual(call(ctx,'storicoPagamentiPonteTest_(input,letturaRiepilogoPersonale_(book),[])',{input}),h);
+  if(role==='staff'){
+   assert.deepEqual(call(ctx,'storicoPagamentiPonteTest_(input,letturaRiepilogoPersonale_(book),[])',{input}),h);
+   const detail=call(ctx,'dettaglioPagamentoPersonale_(payment)',{payment:h.entries[0]});
+   assert.equal(detail.breakdownValid,true);assert.equal(detail.cents,8000);
+   assert.equal(detail.items.length,1);assert.equal(detail.items[0].minutes,480);
+   assert.equal(detail.items[0].startLocal,'2026-12-15T22:00+01:00');
+   assert.equal(detail.items[0].endLocal,'2026-12-16T06:00+01:00');
+   assert.equal(detail.items[0].endDate,'2026-12-16');
+   const legacy={...h.entries[0],items:h.entries[0].items.map(({startLocal,endLocal,endDate,...i})=>i)};
+   const oldDetail=call(ctx,'dettaglioPagamentoPersonale_(payment)',{payment:legacy});
+   assert.equal(oldDetail.items[0].startLocal,undefined);assert.equal(oldDetail.items[0].cents,8000);
+  }
  }
 });
 
