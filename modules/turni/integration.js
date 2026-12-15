@@ -120,7 +120,7 @@ const TurniIntegration=(()=>{
       ...(manager?{reservationState:s.performanceIntent?(['reserved','notWritten'].includes(s.performanceIntent.phase)?'closable':'uncertain'):null}:{}),
       impediment:s.impediment?{reason:s.impediment.reason,alternative:s.impediment.alternative||null}:null,
       attendance:manager?D.attendanceView(s):s.attendance
-     })).map(s=>({...s,attendance:{status:s.attendance.status,clockInAt:s.attendance.clockInAt,clockOutAt:s.attendance.clockOutAt}}));
+     })).map(s=>({...s,attendance:{status:s.attendance.status,clockInAt:s.attendance.clockInAt,clockOutAt:s.attendance.clockOutAt,reviewReason:s.attendance.reviewReason||null}}));
      return {...result,data:{...result.data,shifts},context:{serverNow:clock(),personId:manager?null:identity,
       performanceEnabled:perfEnabled(),people:people.filter(p=>manager||p.id===identity).map(p=>({id:p.id,name:p.name}))}};
     }
