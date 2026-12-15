@@ -112,6 +112,12 @@ test('native payment confirmation rejects payment before actual end date, settle
  const run=()=>call(ctx,"confermaPagamentoCentralePonteTest_(req,'fixture@example.invalid','amministratore')");
  assert.throws(run,/precede una prestazione/);assert.equal(mutations.length,0);assert.equal(locked,false);
  req.paymentDate='2026-12-16';
+ ctx.Date=class extends Date{static now(){return Date.parse('2026-12-16T04:59:59Z');}};
+ const early=call(ctx,"anteprimaPagamentoPonteTest_({person:'sara',from:'2026-12-15',to:'2026-12-15'})");
+ assert.equal(early.items.length,0);
+ assert.ok(early.excluded.some(x=>x.id===id&&x.reason==='Prestazione non conclusa'));
+ assert.throws(run);assert.equal(mutations.length,0);assert.equal(locked,false);
+ ctx.Date=class extends Date{static now(){return Date.parse('2026-12-16T05:00:00Z');}};
  const saved=run();assert.equal(saved.duplicate,false);assert.equal(saved.count,1);assert.equal(saved.totalCents,8000);
  assert.equal(rows[0][12],80);assert.equal(rows[0][13],80);assert.equal(rows[0][21],'Saldato');
  assert.equal(rows[0][22],'2026-12-15T22:00+01:00');assert.equal(rows[0][23],'2026-12-16T06:00+01:00');
