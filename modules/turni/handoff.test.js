@@ -141,3 +141,20 @@ test('explicit association cannot bypass a pending reservation or accept unverif
  assert.equal(f.state().shifts[0].performanceIntent.id,perf);
  assert.equal(f.state().shifts[0].performance,undefined);
 });
+
+test('linked service reconciliation preserves turn and punches, voids only the link with verified evidence',()=>{
+ const f=fixture(),h=handoff(f);assert.equal(h.create().submit(staff,roster,h.request).status,'linked');
+ const original=f.state().shifts[0];let mode='registered',calls=0;
+ const app=H.create({repository:f.repository,domain:D,integration:I,digest,clock:f.clock,
+  authorize:()=>true,validateLegacy(){assert.fail('no validate');},assertUnused(){assert.fail('no reserve');},saveLegacy(){assert.fail('no save');},readAuthoritative(){assert.fail('no reservation');},
+  readLinkedStatus(q){assert.ok(f.locked());calls++;if(mode==='unknown')throw Error('missing');return {id:q.performanceId,shiftId:q.shiftId,personId:q.personId,status:mode};}});
+ assert.equal(app.reconcile(staff,roster,'shift').status,'linked');
+ assert.equal(f.state().shifts[0].revision,original.revision);
+ mode='unknown';assert.equal(app.reconcile(admin,roster,'shift').status,'reviewRequired');
+ assert.equal(f.state().shifts[0].performance.status,'registered');
+ mode='annulled';assert.equal(app.reconcile(admin,roster,'shift').status,'annulled');
+ const after=f.state().shifts[0];assert.equal(after.performance.status,'annulled');
+ assert.equal(after.status,original.status);assert.deepEqual(after.attendance,original.attendance);
+ assert.equal(after.revision,original.revision+1);assert.equal(h.calls(),1);
+ assert.equal(app.reconcile(staff,roster,'shift').status,'annulled');assert.equal(calls,4);
+});
