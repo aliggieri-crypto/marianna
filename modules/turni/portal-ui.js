@@ -17,7 +17,7 @@ const TurniPortalUI=(()=>{
  function mount(root,role,rpc,ready){
   if(!root||!['admin','owner','staff'].includes(role)||typeof rpc!=='function'||typeof ready!=='function')throw Error('Turni UI non configurata');
   const manager=role!=='staff';
-  let active=false,epoch=0,busy=false,data=null,context=null,blocked=true,mode='week',anchor=null,filter='',selected=null,pending=null;
+  let active=false,epoch=0,busy=false,data=null,context=null,blocked=true,mode='week',anchor=null,filter='',selected=null,pending=null,pendingPerson=null;
   const heading=el('h2',manager?'Turni':'I miei turni'),status=el('p','','tu-status'),toolbar=el('div',undefined,'tu-toolbar'),summary=el('div',undefined,'tu-summary'),cal=el('div'),detail=el('div',undefined,'tu-detail');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');detail.tabIndex=-1;
   const button=(label,fn)=>{const b=el('button',label);b.type='button';b.addEventListener('click',fn);return b;};
@@ -35,6 +35,7 @@ const TurniPortalUI=(()=>{
   function controls(){for(const b of [...modes,previous,following,today,select])b.disabled=!data||busy;refresh.disabled=busy;retry.hidden=!pending;retry.disabled=busy||!data||blocked;select.hidden=!manager; }
   function enter(){active=true;epoch++;busy=false;clear();load();}
   function leave(){active=false;epoch++;busy=false;clear();status.textContent='';controls();}
+  function revoke(){pending=null;pendingPerson=null;leave();}
   function validResponse(r){
    if(!r||r.test!==true||r.ok!==true||r.role!==role||!r.data||!Array.isArray(r.data.shifts)||!Array.isArray(r.data.requests)||!r.context||!Number.isSafeInteger(r.context.serverNow)||!Array.isArray(r.context.people))return false;
    if(!r.context.people.every(p=>p&&typeof p.id==='string'&&typeof p.name==='string'))return false;
@@ -48,6 +49,7 @@ const TurniPortalUI=(()=>{
     const r=await rpc('view',{});
     if(seq!==epoch||!visible())return;
     if(!validResponse(r))throw Error('invalid');
+    if(!manager&&pending&&pendingPerson!==r.context.personId){pending=null;pendingPerson=null;}
     data=r.data;context=r.context;blocked=r.writeBlocked!==false;anchor=anchor||day(context.serverNow);
     status.textContent=blocked?'Consultazione disponibile. Scritture bloccate.':pending?'Esito precedente da verificare: puoi riprovare la stessa operazione.':'Turni aggiornati.';
     render();
@@ -98,7 +100,7 @@ const TurniPortalUI=(()=>{
   function prepare(s,type,extra){
    if(!visible()||busy||blocked||pending||!globalThis.crypto?.randomUUID)return;
    if(!window.confirm('Confermi questa operazione sul turno di '+person(s.personId)+'?'))return;
-   pending={id:crypto.randomUUID(),type,entityId:s.id,expectedRevision:s.revision,...extra};
+   pendingPerson=context.personId;pending={id:crypto.randomUUID(),type,entityId:s.id,expectedRevision:s.revision,...extra};
    send(pending);
   }
   async function send(command){
@@ -129,7 +131,7 @@ const TurniPortalUI=(()=>{
   // Existing portal can explicitly invalidate on revocation. A late reply
   // cannot repopulate a closed section; no polling and no auto-write.
   controls();
-  return Object.freeze({enter,leave});
+  return Object.freeze({enter,leave,revoke});
  }
  return Object.freeze({mount});
 })();
