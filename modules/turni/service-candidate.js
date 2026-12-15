@@ -22,7 +22,7 @@ function patch(input,sources){
  for(const n of ['Codice','NotificheComuniTest'])check(typeof s[key(n)]==='string','SERVICE_CANDIDATE_UNIT_MISSING');
  for(const role of ['central','staff']){
   check(!Object.hasOwn(out[role],helper),'SERVICE_CANDIDATE_COLLISION');
-  for(const src of Object.values(out[role]))for(const n of [...names,'turniServiceRuntimeTest_','turniServiceCacheTest_','turniServiceHeadersTest_'])
+  for(const src of Object.values(out[role]))for(const n of [...names,'turniServiceRuntimeTest_','turniServiceCacheTest_','turniServiceHeadersTest_','turniServiceSchemaGuardTest_'])
    check(!new RegExp('\\b(?:function|const|let|var)\\s+'+n+'\\b').test(src),'SERVICE_CANDIDATE_COLLISION');
  }
  const read=R.patch({'PonteArchivioPrivatoTest.gs':c[key('Codice')],...Object.fromEntries(['PagamentiCentraliPonteTest','ReportPrestazioniPonteTest','RettificheSaldateTest'].map(n=>[n+'.gs',c[key(n)]]))});
@@ -48,6 +48,16 @@ function patch(input,sources){
  const helperKey=key('TurniBridgeCandidateTest');
  check(typeof c[helperKey]==='string','SERVICE_CANDIDATE_UNIT_MISSING');
  const guard='function turniServiceSchemaGuardTest_(book){const sh=book.getSheetByName("Prestazioni");if(!sh||sh.getLastColumn()!==22)throw Error("TURNI_EXTENDED_SCHEMA_BLOCKED");}\n';
+ let bridge=c[helperKey];
+ bridge=once(bridge,"throw Error('TURNI_ARCHIVE');\n      const sh=book.getSheetByName('Persone');","throw Error('TURNI_ARCHIVE');\n      turniServiceSchemaGuardTest_(book);\n      const sh=book.getSheetByName('Persone');");
+ bridge=once(bridge,"throw Error('TURNI_ARCHIVE');\n          return book;","throw Error('TURNI_ARCHIVE');\n          turniServiceSchemaGuardTest_(book);\n          return book;");
+ const bookEnd="throw Error('TURNI_ARCHIVE');return b;};";
+ check(bridge.split(bookEnd).length===3,'SERVICE_CANDIDATE_ANCHOR');
+ bridge=bridge.split(bookEnd).join("throw Error('TURNI_ARCHIVE');turniServiceSchemaGuardTest_(b);return b;};");
+ bridge=once(bridge,"throw Error('TURNI_ARCHIVE');\n  const {D,R,P,V,Q,B}","throw Error('TURNI_ARCHIVE');\n  turniServiceSchemaGuardTest_(book);\n  const {D,R,P,V,Q,B}");
+ c[helperKey]=bridge;
+ // A schema-extension correction is not an alternate writer activation path.
+ c[key('ArchivioCorrezioniPrestazioniTest')]=once(c[key('ArchivioCorrezioniPrestazioniTest')],"const book=contestoArchivioPrestazioniTest_(identity,role);\n if(confirmed!==true","const book=contestoArchivioPrestazioniTest_(identity,role);\n turniServiceSchemaGuardTest_(book);\n if(confirmed!==true");
  // No new public routes, no change to existing manifests.
  for(const role of ['central','staff'])out[role][helper]=scopedRuntime(sources)+(role==='central'?guard:'');
  return out;
