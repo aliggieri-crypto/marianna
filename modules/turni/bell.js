@@ -63,6 +63,15 @@ const TurniBell=(()=>{
   }
   return events.sort((a,b)=>b.time-a.time||a.key.localeCompare(b.key));
  }
- return Object.freeze({project});
+ // Separate, opt-in staff mail projection. Use the same recipient-specific
+ // journal key as the bell, but never include names, times, notes or links.
+ function staffMail(D,state,person,roster,now,cfg,digest){
+  check(roster.includes(person),'INVALID_RECIPIENTS');
+  const titles=new Set(['Nuova proposta di turno','Turno confermato','Nuova serie di turni','Proposta di modifica del turno','Turno annullato','Turno sostituito']);
+  return project(D,state,{role:'staff',id:person},roster,{},now,cfg,digest,true)
+   .filter(e=>e.target.kind==='shift'&&titles.has(e.title))
+   .map(e=>({key:e.key,time:e.time,title:e.title,description:'È presente un aggiornamento dei tuoi turni. Accedi al tuo portale personale TEST, sezione I miei turni.'}));
+ }
+ return Object.freeze({project,staffMail});
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=TurniBell;
