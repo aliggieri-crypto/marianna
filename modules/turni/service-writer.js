@@ -11,12 +11,14 @@ function patch(registration){
  let s=registration.slice(start,end);
  s=once(s,'function registraPrestazioneManualePonteTest_(p,email,role,turniGuard){','function registraPrestazioneEstesaTurniTest_(p,email,role,turniGuard){\n  if(role!==\'assistente\'||typeof turniGuard!==\'function\')throw Error(\'Registrazione turno non disponibile.\');');
  s=once(s,'const v=validaRegistrazionePrestazioneAdminPonteTest_(p);',[
- "const bound=()=>props.getProperty('TURNI_EXTENDED_WRITE_TEST')==='true'&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&props.getProperty('TURNI_PERFORMANCE_ENABLED_TEST')==='true'&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&props.getProperty('ENVIRONMENT')==='DEV';",
+ "const archiveId=String(props.getProperty('TURNI_ARCHIVE_ID_TEST')||'');",
+ "  const bound=()=>archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&props.getProperty('SPREADSHEET_ID')===archiveId&&props.getProperty('SHIFT_CORRECTIONS_DEV_ARCHIVE_ID')===archiveId&&props.getProperty('TURNI_EXTENDED_WRITE_TEST')==='true'&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&props.getProperty('TURNI_PERFORMANCE_ENABLED_TEST')==='true'&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&props.getProperty('ENVIRONMENT')==='DEV';",
  "  if(!bound())throw Error('Registrazione turno non disponibile.');",
  "  const v=validaPrestazioneIntervalloEstesoTest_(p),interval=turniCorrectionInput_(v);",
  "  if(!interval||interval.endMs>Date.now())throw Error('Intervallo non concluso o non valido.');"].join('\n'));
  s=once(s,"if(turniGuard!==undefined&&(typeof turniGuard!=='function'||turniGuard(lock)!==true))throw Error('Registrazione turno non disponibile.');","if(!bound()||interval.endMs>Date.now()||turniGuard(lock)!==true||!bound())throw Error('Registrazione turno non disponibile.');");
  s=once(s,'const sheets=schedeRegistrazioneAdminPonteTest_(),sh=sheets.shifts;','const sheets=schedeRegistrazioneAdminPonteTest_(),sh=sheets.shifts,book=sh.getParent();\n    if(book.getId()!==props.getProperty(\'TURNI_ARCHIVE_ID_TEST\')||book.getId()!==props.getProperty(\'SPREADSHEET_ID\')||book.getId()!==props.getProperty(\'SHIFT_CORRECTIONS_DEV_ARCHIVE_ID\')||book.getName()!==\'Marianna – archivio test prestazioni (non usare per dati reali)\'||book.getSpreadsheetTimeZone()!==\'Europe/Rome\'||sh.getLastColumn()!==24)throw Error(\'Archivio esteso non autorizzato.\');');
+ s=once(s,'const n=sh.getLastRow(),rows=turniExtendedRows_(sh);','const n=sh.getLastRow();if(!Number.isSafeInteger(n)||n<1||n>30001)throw Error(\'Archivio troppo grande.\');const rows=turniExtendedRows_(sh);');
  const a=s.indexOf('    const same=rows.filter'),b=s.indexOf('    const effectiveRows=',a);
  if(a<0||b<=a)throw Error('WRITER_ANCHOR_MISMATCH');
  s=s.slice(0,a)+[
@@ -38,7 +40,7 @@ function patch(registration){
  "    const entry=fields.slice();entry[1]=fields[1].toISOString();entry[19]=v.notes;",
  "    const trace=[entry[1],'REGISTRA_PRESTAZIONE_TEST',identity,role,v.id,'Registrazione area personale (TEST)'];",
  "    SpreadsheetApp.flush();",
- "    if(!bound()||turniGuard(lock)!==true||!bound())throw Error('Registrazione turno non disponibile.');",
+ "    if(!bound()||sh.getLastColumn()!==24||turniGuard(lock)!==true||!bound())throw Error('Registrazione turno non disponibile.');",
  "    // Exactly one atomic request. A transport exception is uncertain.",
  "    Sheets.Spreadsheets.batchUpdate({requests:[correzioneAppendTest_(sh,[entry]),correzioneAppendTest_(audit,[trace])]},book.getId());",
  ""].join('\n')+s.slice(z);
