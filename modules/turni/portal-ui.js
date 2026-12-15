@@ -119,13 +119,15 @@ const TurniPortalUI=(()=>{
    };
    if(explanations[review]&&(review!=='missingClockOut'||context.serverNow>=s.end))detail.append(el('p',explanations[review],'tu-box'));
    if(review==='missingPerformance'&&context.serverNow>=s.end)detail.append(el('p','Non risultano timbrature o un collegamento. Verificare anche eventuali prestazioni registrate manualmente.','tu-box'));
+   const correction=s.attendance.correction;
+   if(correction){const label={pending:'In attesa di verifica',approved:'Approvata',rejected:'Rifiutata'}[correction.status]||'Da verificare';detail.append(el('h4','Correzione timbrature · '+label),el('p','Orari dichiarati: '+punchText(correction.start)+' – '+punchText(correction.end)),el('p','Motivazione: '+correction.reason));if(correction.decisionReason)detail.append(el('p','Motivo del rifiuto: '+correction.decisionReason));}
    const canWrite=!busy&&!blocked&&!pending;
    const act=(label,type,extra={})=>{const b=button(label,()=>prepare(s,type,extra));b.disabled=!canWrite;detail.append(b);};
    if(s.status==='proposed'&&(manager?s.proposerRole==='staff':s.proposerRole==='manager')){act('Conferma turno','respondShift',{accept:true});act('Rifiuta turno','respondShift',{accept:false});}
-   if(!manager&&s.status==='confirmed'){
-    if(s.attendance.status==='notClocked'){act('Timbra entrata','clockIn');act('Timbra uscita senza entrata','clockOut');}
-    if(s.attendance.status==='clockedIn')act('Timbra uscita','clockOut');
-    if(['draftRequired','reviewRequired'].includes(s.attendance.status)){const b=button('Visualizza bozza prestazione',()=>draft(s));b.disabled=busy;detail.append(b);}
+   if(!manager&&s.status==='confirmed'){ 
+    if((!correction||correction.status==='rejected')&&s.attendance.status==='notClocked'){act('Timbra entrata','clockIn');act('Timbra uscita senza entrata','clockOut');}
+    if((!correction||correction.status==='rejected')&&s.attendance.status==='clockedIn')act('Timbra uscita','clockOut');
+    if(correction?.status!=='pending'&&['draftRequired','reviewRequired'].includes(s.attendance.status)){const b=button('Visualizza bozza prestazione',()=>draft(s));b.disabled=busy;detail.append(b);}
    }
    if(s.status==='confirmed'&&['registered','reviewRequired'].includes(s.attendance.status)&&context.performanceEnabled===true){const b=button('Verifica registrazione',()=>reconcilePerformance(s));b.disabled=busy||blocked||!!pending;detail.append(b);}
    if(manager&&s.reservationState){
@@ -135,7 +137,7 @@ const TurniPortalUI=(()=>{
      f.field('reason','Motivo dello sblocco','');detail.append(f.box);
     }
    }
-   if(manager&&canWrite&&s.status==='confirmed'&&context.performanceEnabled===true&&!s.reservationState&&!['registered','notPerformed'].includes(s.attendance.status)){
+   if(manager&&canWrite&&s.status==='confirmed'&&context.performanceEnabled===true&&!s.reservationState&&correction?.status!=='pending'&&!['registered','notPerformed'].includes(s.attendance.status)){
     const box=el('div',undefined,'tu-box tu-association'),label=el('label','Data della prestazione (gg/mm/aaaa)'),input=el('input');
     input.type='text';input.name='associationDate';input.inputMode='numeric';input.placeholder='gg/mm/aaaa';input.maxLength=10;input.value=TurniPortalTools.it(day(s.start));label.append(input);
     const search=button('Cerca prestazioni',()=>{try{listAssociation(s,TurniPortalTools.date(input.value));}catch(e){status.textContent='Inserisci la data nel formato gg/mm/aaaa.';}});
@@ -290,6 +292,7 @@ const TurniPortalUI=(()=>{
     const d=r?.test===true&&r.ok===true&&r.role===role?r.data:null;
     detail.querySelector('.tu-draft')?.remove();const b=el('div',undefined,'tu-draft');
     b.append(el('strong','Bozza prestazione'));
+    if(d?.actualInterval)b.append(el('p','Intervallo effettivo dichiarato/osservato: '+d.actualInterval.start+' – '+d.actualInterval.end+' · '+d.actualInterval.minutes+' minuti.'));
     if(d?.legacyFields)b.append(el('p',d.legacyFields.date+' · '+d.legacyFields.start+'–'+d.legacyFields.end));
     else b.append(el('p',({MISSING_START:'Entrata mancante: occorre verificare l’orario effettivo.',TIME_CORRECTION_REQUIRED:'Gli orari al minuto richiedono verifica.',OVERNIGHT_REVIEW:'Prestazione oltre mezzanotte: verifica necessaria.',DST_REVIEW:'Cambio ora solare/legale: verifica necessaria.',DATE_REVIEW:'Data da verificare.'})[d?.blockReason]||'Orari da verificare o correggere.'));
     b.append(el('p',s.attendance.status==='reviewRequired'?'Verifica l’esito della registrazione prima di qualsiasi nuovo invio.':'Nessuna prestazione salvata.'));
