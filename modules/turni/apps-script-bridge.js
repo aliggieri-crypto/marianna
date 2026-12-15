@@ -80,6 +80,7 @@ function turniNoticeTickTest_(){
  const props=PropertiesService.getScriptProperties();
  const adminMail=props.getProperty('TURNI_NOTICE_EMAIL_TEST')==='true',staffMail=props.getProperty('TURNI_NOTICE_STAFF_EMAIL_TEST')==='true';
  if(!adminMail&&!staffMail)return {disabled:true};
+ const anomalyMail=props.getProperty('TURNI_NOTICE_ANOMALIES_TEST')==='true';
  const staffRaw=String(props.getProperty('TURNI_STAFF_REMINDER_RECIPIENTS_TEST')||'');
  const owner=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
  if(!owner||String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==owner)throw Error('TURNI_NOTICE_AUTH');
@@ -88,7 +89,7 @@ function turniNoticeTickTest_(){
  const archiveId=String(props.getProperty('TURNI_ARCHIVE_ID_TEST')||''),sheetBinding=String(props.getProperty('TURNI_SHEET_IDS_TEST')||''),raw=String(props.getProperty('TURNI_NOTICE_CONFIG_TEST')||'');
  const {D,R,P,V,N,Q}=turniBuildModulesTest_(),digest=V.digestFromUtilities(Utilities);
  const lease=Q.lease(()=>notifMaintenanceReadTest_(props),marker.active.id);
- const bound=()=>(props.getProperty('TURNI_NOTICE_EMAIL_TEST')==='true')===adminMail&&(props.getProperty('TURNI_NOTICE_STAFF_EMAIL_TEST')==='true')===staffMail&&
+ const bound=()=>(props.getProperty('TURNI_NOTICE_ANOMALIES_TEST')==='true')===anomalyMail&&(props.getProperty('TURNI_NOTICE_EMAIL_TEST')==='true')===adminMail&&(props.getProperty('TURNI_NOTICE_STAFF_EMAIL_TEST')==='true')===staffMail&&
   (!staffMail||String(props.getProperty('TURNI_STAFF_REMINDER_RECIPIENTS_TEST')||'')===staffRaw)&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&
   props.getProperty('TURNI_PERFORMANCE_ENABLED_TEST')==='true'&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&
   props.getProperty('ENVIRONMENT')==='DEV'&&archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&
@@ -127,7 +128,10 @@ function turniNoticeTickTest_(){
   const r=recipients();if(!r.roster.includes(notice.personId))return false;
   if(notice.kind==='reminder')return staffMail&&notice.channel==='email'&&notice.personId===notice.recipientId&&staffDirectory(r.roster).has(notice.recipientId)&&Q.absence(D,context.row,records(notice.personId),context.linkedIds);
   if(!adminMail||!r.adminIds.includes(notice.recipientId))return false;
-  return Q.eligible(D,notice,context,{directory:directory(),prefs:who=>notifPrefsTest_(book(),who),records:()=>records(notice.personId)});
+  return !!reviewMessage(notice,context);
+ }
+ function reviewMessage(notice,context){
+  return Q.reviewMessage(D,notice,context,{directory:directory(),prefs:who=>notifPrefsTest_(book(),who),records:()=>records(notice.personId),anomalies:anomalyMail});
  }
  const runner=N.create({repository,clock:()=>Date.now(),config:()=>({...cfg,enabled:bound()}),recipients,
   withGuard:work=>{lease.assertActive();return work(lease);},preflight:eligible,verifyFresh:eligible,
@@ -137,9 +141,17 @@ function turniNoticeTickTest_(){
    if(!r.roster.includes(notice.personId))return false;
    const who=reminder?staffDirectory(r.roster).get(notice.recipientId):directory().get(notice.recipientId);
    if(!who||(reminder?(!staffMail||notice.personId!==notice.recipientId):(!adminMail||!Q.eligiblePreferences(notifPrefsTest_(book(),who),notice.personId)))||MailApp.getRemainingDailyQuota()<1)return false;
+   const type=reminder?'reminder':reviewMessage(notice,context);
+   if(!type)return false;
    guard.assertActive();if(!bound())return false;
    // No personal links, names, notes, economic or medical data in messages.
-   MailApp.sendEmail({to:who,subject:reminder?'[Marianna TEST] Promemoria turno':'[Marianna TEST] Turno da verificare',body:reminder?'Hai un turno in programma. Accedi al tuo portale personale, sezione I miei turni, per controllare gli orari.':'Nel calendario TEST è presente un turno da verificare. Accedi al portale amministratori, sezione Turni, per controllare lo stato. Nessuna prestazione è stata generata automaticamente.',name:'Gestionale Marianna TEST'});
+   const copy={reminder:['Promemoria turno','Hai un turno in programma. Accedi al tuo portale personale, sezione I miei turni, per controllare gli orari.'],
+    review:['Turno da verificare','Nel calendario TEST è presente un turno da verificare. Accedi al portale amministratori, sezione Turni, per controllare lo stato. Nessuna prestazione è stata generata automaticamente.'],
+    uncertain:['Registrazione da verificare','Un tentativo di registrazione ha esito incerto. Controlla Turni nel portale TEST. Non avviare un nuovo invio prima della verifica.'],
+    notWritten:['Tentativo non eseguito da verificare','Un tentativo risulta non inviato o rifiutato prima del salvataggio. Controlla Turni nel portale TEST e verifica prima di sbloccare.'],
+    possibleManual:['Possibile prestazione già registrata','Un turno coincide in parte o interamente con una prestazione presente in archivio. Verifica nel portale TEST; nessuna associazione automatica è stata effettuata.']};
+   const message=copy[type];if(!message)return false;
+   MailApp.sendEmail({to:who,subject:'[Marianna TEST] '+message[0],body:message[1],name:'Gestionale Marianna TEST'});
    return true;
   }});
  // Limit per maintenance run. Runtime/lock duration still requires live TEST.
