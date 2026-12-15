@@ -1,0 +1,44 @@
+name: Marianna turni - compatibilita approvazioni dei portali composti
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - '.github/workflows/marianna-turni-approval-compatibility.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+          ref: c78ee182817cdcd46ece5cf668dd464fc62c6567
+      - run: python3 -m pip install playwright==1.51.0
+      - name: Exercise only affected approval paths on composed DEV HTML
+        run: |
+          python3 - <<'PY'
+          import runpy, subprocess, json, shutil
+          from playwright.sync_api import sync_playwright
+          m=runpy.run_path('tools/approval-cross-portal-browser.py')
+          js=r"""
+          const fs=require('node:fs'),P=require('./modules/turni/portal-patch');
+          const source=P.clientSource(Object.fromEntries(['export.js','portal-tools.js','portal-ui.js'].map(n=>[n,fs.readFileSync('modules/turni/'+n,'utf8')])));
+          const result={};
+          for(const [role,file] of [['admin','Admin.html'],['personal','PonteMarianna.html']]){
+            result[role]=P.patch(fs.readFileSync('backend/'+file,'utf8'),role,source);
+          }
+          process.stdout.write(JSON.stringify(result));
+          """
+          html=json.loads(subprocess.check_output(['node','-e',js],text=True))
+          m['HTML'].update(html)
+          chrome=shutil.which('google-chrome') or shutil.which('chromium')
+          assert chrome
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch(executable_path=chrome,headless=True,args=['--no-sandbox'])
+              for role in ('admin','personal'):
+                  m['run'](browser,role)
+              browser.close()
+          print('TURNI_APPROVAL_BROWSER_COMPATIBLE',flush=True)
+          PY
