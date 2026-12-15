@@ -126,15 +126,15 @@ test('candidate admin email wiring uses the existing marker, fresh preferences a
  const owner='a@example.invalid',email='b@example.invalid',id='fixture-archive',title='Marianna – archivio test prestazioni (non usare per dati reali)';
  const personId='sara',row={id:'fixture-shift',personId,start:D.instant('2026-12-16T09:00+01:00'),end:D.instant('2026-12-16T10:00+01:00')};
  const review={key:'fixture-notice',shiftId:row.id,personId,recipientId:'mgr-'+digest('turni-manager-v1:'+email),kind:'review',channel:'email'};
- const fixture=({paused=false,mode='immediate',overlap=false,quota=10,enabled=true,reminder=false,staffRecipients={'sara':'staff@example.invalid'}}={})=>{
+ const fixture=({paused=false,mode='immediate',overlap=false,quota=10,enabled=true,reminder=false,anomalies=false,phase=null,staffRecipients={'sara':'staff@example.invalid'}}={})=>{
   const notice=reminder?{...review,kind:'reminder',recipientId:personId}:review;
-  const settings={TURNI_NOTICE_EMAIL_TEST:enabled&&!reminder?'true':'false',TURNI_NOTICE_STAFF_EMAIL_TEST:enabled&&reminder?'true':'false',TURNI_STAFF_REMINDER_RECIPIENTS_TEST:JSON.stringify(staffRecipients),TURNI_ENABLED_TEST:'true',TURNI_PERFORMANCE_ENABLED_TEST:'true',STAFF_CENTRAL_WRITES_TEST:'true',ENVIRONMENT:'DEV',ADMIN_EMAIL:owner,SPREADSHEET_ID:id,TURNI_ARCHIVE_ID_TEST:id,SHIFT_CORRECTIONS_DEV_ARCHIVE_ID:id,TURNI_SHEET_IDS_TEST:'{}',TURNI_NOTICE_CONFIG_TEST:JSON.stringify({activeFrom:1,reminderMinutes:60,graceMinutes:30})};
+  const settings={TURNI_NOTICE_ANOMALIES_TEST:anomalies?'true':'false',TURNI_NOTICE_EMAIL_TEST:enabled&&!reminder?'true':'false',TURNI_NOTICE_STAFF_EMAIL_TEST:enabled&&reminder?'true':'false',TURNI_STAFF_REMINDER_RECIPIENTS_TEST:JSON.stringify(staffRecipients),TURNI_ENABLED_TEST:'true',TURNI_PERFORMANCE_ENABLED_TEST:'true',STAFF_CENTRAL_WRITES_TEST:'true',ENVIRONMENT:'DEV',ADMIN_EMAIL:owner,SPREADSHEET_ID:id,TURNI_ARCHIVE_ID_TEST:id,SHIFT_CORRECTIONS_DEV_ARCHIVE_ID:id,TURNI_SHEET_IDS_TEST:'{}',TURNI_NOTICE_CONFIG_TEST:JSON.stringify({activeFrom:1,reminderMinutes:60,graceMinutes:30})};
   const marker={pause:paused?{}:null,active:{id:'a'.repeat(32)}},props={getProperty:k=>settings[k]??null};
   let calls=0,claims=0,sent=[],claimed=false,writer;
   const rows=overlap?[['fixture-performance',null,'2026-12-16',personId,null,'09:15','09:45',null,null,null,null,null,null,null,'Approvato']]:[];
   const sh={getParent:()=>book,getLastRow:()=>1+rows.length,getRange:()=>({getValues:()=>rows,getFormulas:()=>rows.map(()=>Array(15).fill(''))})};
   const book={getId:()=>id,getName:()=>title,getSpreadsheetTimeZone:()=> 'Europe/Rome',getSheetByName:()=>({})};
-  const context={row,linkedIds:[]};
+  const context={row:phase?{...row,performanceIntent:{phase}}:row,linkedIds:[]};
   const repository={
    planNotifications(){assert.equal(writer(),true);return {version:0,candidates:claimed?[]:[notice]};},
    claimNotice(v,k,t,cfg,admins,roster,eligible){assert.equal(writer(),true);if(!eligible(notice,context))return {deliveryAllowed:false};claimed=true;claims++;return {deliveryAllowed:true};},
@@ -159,6 +159,8 @@ test('candidate admin email wiring uses the existing marker, fresh preferences a
  for(const scenario of [{reminder:true,paused:true},{reminder:true,overlap:true},{reminder:true,quota:0},{reminder:true,enabled:false}]){const x=fixture(scenario);assert.equal(x.calls,0);assert.equal(x.claims,0);}
  assert.throws(()=>fixture({reminder:true,staffRecipients:{sara:email}}));
  assert.equal(ok.sent[0].to,email);assert.ok(!ok.sent[0].body.includes(personId));
+ for(const [scenario,title] of [[{anomalies:true,overlap:true},'Possibile prestazione già registrata'],[{anomalies:true,phase:'armed'},'Registrazione da verificare'],[{anomalies:true,phase:'notWritten'},'Tentativo non eseguito da verificare']]){const x=fixture(scenario);assert.equal(x.calls,1);assert.equal(x.claims,1);assert.equal(x.sent[0].subject,'[Marianna TEST] '+title);assert.ok(!x.sent[0].body.includes(personId));}
+ assert.equal(fixture({phase:'armed'}).calls,0);assert.equal(fixture({phase:'armed',anomalies:true,mode:'off'}).calls,0);
  for(const scenario of [{paused:true},{enabled:false},{mode:'daily'},{mode:'off'},{overlap:true},{quota:0}]){
   const x=fixture(scenario);assert.equal(x.calls,0);assert.equal(x.claims,0);
  }
