@@ -166,3 +166,49 @@ function turniSyncLinkedTest_(){
  const roster=leggiPersoneRegistrazioneAdminPonteTest_(book().getSheetByName('Persone')).map(p=>p.id);
  return handoff.syncAnnulments(actor,roster,()=>notifRegistroPrestazioniTest_(book()).filter(p=>p.event.action==='CORREGGI'&&p.event.operation==='ANNULLA').map(p=>p.event.shiftId),3);
 }
+
+// Bell projection only. Never feed these events into the legacy mail planner.
+// Caller holds the central script lock during mark; list acquires it here.
+function turniBellEventsTest_(book,role,identity,heldLock){
+ const props=PropertiesService.getScriptProperties();
+ if(props.getProperty('TURNI_BELL_ENABLED_TEST')!=='true')return [];
+ let lock=heldLock,acquired=false;
+ try{
+  const archiveId=String(props.getProperty('TURNI_ARCHIVE_ID_TEST')||''),sheetBinding=String(props.getProperty('TURNI_SHEET_IDS_TEST')||''),raw=String(props.getProperty('TURNI_NOTICE_CONFIG_TEST')||'');
+  const bound=()=>props.getProperty('TURNI_BELL_ENABLED_TEST')==='true'&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&props.getProperty('ENVIRONMENT')==='DEV'&&archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&props.getProperty('SPREADSHEET_ID')===archiveId&&props.getProperty('TURNI_SHEET_IDS_TEST')===sheetBinding&&props.getProperty('TURNI_NOTICE_CONFIG_TEST')===raw;
+  const authorized=()=>role==='admin'?notifAdminRecipientsTest_().includes(identity):role==='marianna'?identity===String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase():role==='staff'&&['sara','sonia'].includes(identity)&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&String(props.getProperty('STAFF_CENTRAL_SECRET_TEST')||'').length>=64&&props.getProperty('STAFF_CENTRAL_SECRET_TEST')!==props.getProperty('BRIDGE_SECRET');
+  if(!bound()||!authorized())return [];
+  if(!lock){lock=LockService.getScriptLock();if(!lock.tryLock(1000))return [];acquired=true;}
+  if(!lock.hasLock()||!bound()||!authorized())return [];
+  const title='Marianna – archivio test prestazioni (non usare per dati reali)';
+  if(book.getId()!==archiveId||book.getName()!==title||book.getSpreadsheetTimeZone()!=='Europe/Rome')throw Error('TURNI_ARCHIVE');
+  const {D,R,P,V,Q,B}=turniBuildModulesTest_(),digest=V.digestFromUtilities(Utilities);
+  V.check(D,R,P,Utilities);
+  const parsed=JSON.parse(raw);
+  if(!parsed||Object.keys(parsed).sort().join(',')!=='activeFrom,graceMinutes,reminderMinutes')throw Error('TURNI_NOTICE_CONFIG');
+  const cfg=Q.settings({...parsed,enabled:true});
+  const people=leggiPersoneRegistrazioneAdminPonteTest_(book.getSheetByName('Persone')),roster=people.map(p=>p.id),names=Object.fromEntries(people.map(p=>[p.id,p.name]));
+  const actor={role:role==='marianna'?'owner':role,id:role==='staff'?identity:'mgr-'+digest('turni-manager-v1:'+identity.trim().toLowerCase())};
+  const port=P.create(R,{SpreadsheetApp,Sheets,LockService},{environment:'TEST',archiveId,archiveTitle:title,sheetIds:JSON.parse(sheetBinding),assertWriter:()=>bound()&&authorized()},digest);
+  const state=port.readForBell(lock);
+  if(!bound()||!authorized())return [];
+  return B.project(D,state,actor,roster,names,Date.now(),cfg,digest);
+ }catch(e){console.error('Avvisi turni TEST non disponibili.');return [];}
+ finally{if(acquired)lock.releaseLock();}
+}
+// Staff bell is routed through the existing dedicated signed transport only
+// when the separate client flag is enabled. No browser identity accepted.
+function turniStaffBellTest_(req){
+ try{
+  const verified=verificaFirmaStaffCentraleTest_(req);
+  if(req.action!=='staffTurniBellTest'||verified.person!==req.person)throw Error('TURNI_BELL_AUTH');
+  const {person,action,id,all}=verified.payload;
+  const keys=Object.keys(verified.payload).sort().join(',');
+  const book=archivioPonte_();
+  let data;
+  if(action==='list'&&keys==='action,person')data=notifListCoreTest_(book,'staff',person);
+  else if(action==='mark'&&keys==='action,all,id,person'&&typeof id==='string'&&typeof all==='boolean')data=notifMarkCoreTest_(book,'staff',person,id,all);
+  else throw Error('TURNI_BELL_COMMAND');
+  return {ok:true,test:true,data};
+ }catch(e){return {ok:false,test:true,error:'Notifiche non disponibili.'};}
+}
