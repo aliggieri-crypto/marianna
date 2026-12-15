@@ -157,6 +157,21 @@ const TurniRepository = (() => {
       });
       return {...r,saveAllowed:!r.replayed&&!r.recovered};
     }
+    // Private fence transitions share the same central writer transaction.
+    // Only a freshly committed arm can authorize the single legacy attempt.
+    function fencePerformance(actor,command,now,roster,verify){
+      check(typeof verify==='function'&&command&&['armPerformanceSave','markPerformanceNotWritten','retirePerformanceSave'].includes(command.type),'INVALID_COMMAND');
+      const r=transact(command.id,state=>{
+        const own=domain.view(state,actor,roster).shifts.find(s=>s.id===command.entityId);
+        check(own,'FORBIDDEN');
+        const row=state.shifts.find(s=>s.id===own.id);
+        const p=row.performanceIntent;
+        check(p&&p.id===command.performanceId,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+        check(verify(clone(row))===true,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+        return domain.fenceVerifiedPerformanceSave(state,actor,command,now,roster,{kind:command.type,id:p.id,shiftId:row.id,personId:row.personId,payloadDigest:p.payloadDigest,unused:command.type==='retirePerformanceSave'});
+      });
+      return {...r,saveAllowed:command.type==='armPerformanceSave'&&!r.replayed&&!r.recovered};
+    }
     function inspectPerformanceReservation(actor,shiftId,roster) {
       return readProjection(actor,roster,state=>{
         const row=state.shifts.find(x=>x.id===shiftId);
@@ -263,7 +278,7 @@ const TurniRepository = (() => {
         return {data:domain.view(state,actor,roster),writeBlocked:Boolean(port.pending())};
       });
     }
-    return Object.freeze({execute,view,readProjection,recordPerformance,reservePerformance,inspectPerformanceReservation,planNotifications,claimNotice,deliverClaimedNotice,noticeOutcome,inspectRecovery,recover:()=>port.exclusive(recoverLocked)});
+    return Object.freeze({execute,view,readProjection,recordPerformance,reservePerformance,inspectPerformanceReservation,fencePerformance,planNotifications,claimNotice,deliverClaimedNotice,noticeOutcome,inspectRecovery,recover:()=>port.exclusive(recoverLocked)});
   }
   return Object.freeze({encode,decode,diff,create,schemaVersion,names});
 })();
