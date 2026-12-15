@@ -37,6 +37,7 @@ jobs:
           try:
               b=runpy.run_path('tools/test-editor-delta-review.py')
               a=b['a']; i=b['i']; require=b['require']
+              boot=runpy.run_path('tools/test-release-materializer.py')['boot']
               project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
               deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
               def request(kind,method,url,body):
@@ -62,7 +63,7 @@ jobs:
                         'editor_delta',changed,'V8',manifest.get('runtimeVersion')=='V8',
                         'Sheets_service',sheets,'mapping',json.dumps(counts,sort_keys=True),flush=True)
                   require(s.version==expected[role],'baseline_drift')
-                  require(i.digest(s.published)==a.TEST_DIGESTS[role],'published_digest_drift')
+                  require(i.digest(s.published)==(boot.WEB_DIGEST if role=='central' else a.TEST_DIGESTS[role]),'published_digest_drift')
                   require(adapter.read_version(role,s.version)==s.published,'native_version_drift')
                   # Verify existing native snapshots only. No create/update.
                   backup=adapter.read_version(role,58 if role=='central' else s.version)
