@@ -39,7 +39,7 @@ const TurniBell=(()=>{
   }
   // The current actionable notices are derived without creating a transport
   // claim. Read status uses the existing per-recipient notification ledger.
-  const plan=D.notificationPlan(state,now,{...cfg,channelsByKind:{review:['portal'],reminder:['portal']}},actor.role==='admin'?[actor.id]:[],roster);
+  const plan=D.notificationPlan({...state,notificationLedger:[]},now,{...cfg,channelsByKind:{review:['portal'],reminder:['portal']}},actor.role==='admin'?[actor.id]:[],roster);
   for(const n of plan.candidates){
    if(n.channel!=='portal'||n.recipientId!==actor.id||(staff?n.kind!=='reminder':n.kind!=='review'))continue;
    const r=byId.get(n.shiftId);if(!r)continue;
