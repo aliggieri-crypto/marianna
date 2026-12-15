@@ -191,3 +191,53 @@ test('changed baseline and intent mismatch rejected before batch',()=>{
   });
   assert.equal(f.stats.batches.length,1);
 });
+
+const cfg={reminderMinutes:60,graceMinutes:30,activeFrom:now},admins=[admin.id];
+const link={id:'link',type:'linkPerformance',entityId:'shift-a',expectedRevision:1,performanceId:'perf-a'};
+const evidence=({shiftId,personId,performanceId})=>({id:performanceId,shiftId,personId,status:'registered'});
+test('internal verified performance is persisted; ordinary execute cannot forge evidence',()=>{
+  const f=fixture(),r=f.repo();r.execute(admin,create,now,roster);
+  err(()=>r.execute(a,link,at('13:00'),roster),'VERIFIED_PERFORMANCE_REQUIRED');
+  let reads=0;
+  err(()=>r.recordPerformance(b,link,at('13:00'),roster,()=>{reads++;return {}; }),'FORBIDDEN');
+  assert.equal(reads,0);
+  err(()=>r.recordPerformance(a,link,at('13:00'),roster,()=>({id:'perf-a',shiftId:'other',personId:a.id,status:'registered'})),'INVALID_PERFORMANCE_EVIDENCE');
+  assert.equal(f.stats.batches.length,3);
+  const out=r.recordPerformance(a,link,at('13:00'),roster,evidence);
+  assert.equal(out.replayed,false);assert.equal(r.view(a,roster).data.shifts[0].attendance.status,'registered');
+  assert.equal(f.repo().recordPerformance(a,link,at('13:00'),roster,evidence).replayed,true);
+  assert.equal(f.stats.batches.length,6);
+  assert.equal(r.planNotifications(at('13:30'),cfg,admins,roster).reviews.length,0);
+});
+test('notification claim and outcome persist per channel; replay gives no delivery permit',()=>{
+  const f=fixture(),r=f.repo();r.execute(admin,create,now,roster);
+  const time=at('13:30'),key=r.planNotifications(time,cfg,admins,roster).candidates[0].key;
+  const first=r.claimNotice(1,key,time,cfg,admins,roster);
+  assert.equal(first.deliveryAllowed,true);assert.equal(first.notice.key,key);
+  const replay=f.repo().claimNotice(1,key,time,cfg,admins,roster);
+  assert.equal(replay.deliveryAllowed,false);assert.equal(replay.notice,null);assert.equal(replay.replayed,true);
+  const result=r.noticeOutcome(2,key,'sent',time+1);
+  assert.equal(result.replayed,false);
+  assert.equal(f.repo().noticeOutcome(3,key,'sent',time+2).replayed,true);
+  assert.equal(f.data().notificationLedger.length,2);
+  assert.equal(JSON.parse(f.data().notificationLedger[1][2]).status,'sent');
+  assert.equal(f.stats.batches.length,9);
+  assert.equal(r.view(a,roster).data.notificationLedger,undefined);
+});
+test('lost notification claim response does not authorize delivery even after exact reconciliation',()=>{
+  const f=fixture(),r=f.repo();r.execute(admin,create,now,roster);
+  const time=at('13:30'),key=r.planNotifications(time,cfg,admins,roster).candidates[0].key;
+  f.fault('after',5);
+  const recovered=r.claimNotice(1,key,time,cfg,admins,roster);
+  assert.equal(recovered.deliveryAllowed,false);assert.equal(recovered.recovered,true);
+  assert.equal(recovered.notice,null);
+  assert.equal(f.repo().claimNotice(2,key,time,cfg,admins,roster).deliveryAllowed,false);
+  assert.equal(f.stats.batches.length,6);
+});
+test('uncertain storage disables internal notification planning and all new mutations',()=>{
+  const f=fixture();f.fault('before');
+  err(()=>f.repo().execute(admin,create,now,roster),'STORAGE_RECONCILIATION_REQUIRED');
+  err(()=>f.repo().planNotifications(at('13:30'),cfg,admins,roster),'STORAGE_RECONCILIATION_REQUIRED');
+  err(()=>f.repo().recordPerformance(a,link,at('13:30'),roster,evidence),'STORAGE_RECONCILIATION_REQUIRED');
+  assert.equal(f.stats.batches.length,2);
+});
