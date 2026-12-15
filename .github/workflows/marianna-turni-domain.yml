@@ -59,5 +59,7 @@ jobs:
           node --check modules/turni/service-readers.test.js
           node --check modules/turni/service-corrections.js
           node --check modules/turni/service-corrections.test.js
+          node --check modules/turni/service-journal.js
+          node --check modules/turni/service-journal.test.js
       - name: Synthetic functional tests
-        run: node --test modules/turni/domain.test.js modules/turni/notifications.test.js modules/turni/planning.test.js modules/turni/repository.test.js modules/turni/sheets-port.test.js modules/turni/server.test.js modules/turni/runtime-probe.test.js modules/turni/export.test.js modules/turni/integration.test.js modules/turni/install-plan.test.js modules/turni/candidate.test.js modules/turni/portal-tools.test.js modules/turni/handoff.test.js modules/turni/legacy-adapter.test.js modules/turni/service-interval.test.js modules/turni/service-readers.test.js modules/turni/service-corrections.test.js
+        run: node --test modules/turni/domain.test.js modules/turni/notifications.test.js modules/turni/planning.test.js modules/turni/repository.test.js modules/turni/sheets-port.test.js modules/turni/server.test.js modules/turni/runtime-probe.test.js modules/turni/export.test.js modules/turni/integration.test.js modules/turni/install-plan.test.js modules/turni/candidate.test.js modules/turni/portal-tools.test.js modules/turni/handoff.test.js modules/turni/legacy-adapter.test.js modules/turni/service-interval.test.js modules/turni/service-readers.test.js modules/turni/service-corrections.test.js modules/turni/service-journal.test.js
