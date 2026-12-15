@@ -43,36 +43,50 @@ const TurniNoticePolicy=(()=>{
   // Use only existing admin preferences. No reuse of report addresses.
   return !!p&&p.mode==='immediate'&&Array.isArray(p.actors)&&p.actors.includes(person)&&Array.isArray(p.categories)&&p.categories.includes('prestazioni');
  }
- function absence(D,row,records,linkedIds=[]){
+ function evidence(D,row,records,linkedIds=[]){
   check(row&&typeof row.personId==='string'&&Number.isSafeInteger(row.start)&&Number.isSafeInteger(row.end)&&row.start<row.end&&Array.isArray(records)&&Array.isArray(linkedIds),'INVALID_NOTICE_EVIDENCE');
-  if(row.performanceIntent)return false; // pending registration, no false missing-service email
+  if(row.performanceIntent)return 'reservation'; // pending registration, no false missing-service email
   // Compare the programmed interval and known punches. Uncertain local times
   // or malformed records on relevant dates suppress the alert, never link.
   const a=Math.min(row.start,row.attendance?.inAt??row.start),b=Math.max(row.end,row.attendance?.outAt??row.end);
   const first=local(a).slice(0,10),last=local(b).slice(0,10);
-  const seen=new Set();
+  const seen=new Set();let overlap=false;
   for(const r of records){
    if(!r||r.personId!==row.personId)continue;
-   if(typeof r.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))return false;
+   if(typeof r.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))return 'ambiguous';
    const dateMs=Date.parse(r.date+'T00:00:00Z');
-   if(!Number.isFinite(dateMs)||new Date(dateMs).toISOString().slice(0,10)!==r.date)return false;
+   if(!Number.isFinite(dateMs)||new Date(dateMs).toISOString().slice(0,10)!==r.date)return 'ambiguous';
    if(r.date<first||r.date>last)continue;
-   if(typeof r.id!=='string'||!r.id||seen.has(r.id))return false;
+   if(typeof r.id!=='string'||!r.id||seen.has(r.id))return 'ambiguous';
    seen.add(r.id);
    if(r.status==='Annullato')continue;
-   if(!['In attesa','Da verificare','Approvato','Verificato','Rifiutato'].includes(r.status)||!clockRx.test(r.start)||!clockRx.test(r.end)||r.start>=r.end)return false;
+   if(!['In attesa','Da verificare','Approvato','Verificato','Rifiutato'].includes(r.status)||!clockRx.test(r.start)||!clockRx.test(r.end)||r.start>=r.end)return 'ambiguous';
    const resolve=t=>['+01:00','+02:00'].flatMap(o=>{try{return [D.instant(r.date+'T'+t+o)];}catch(e){return [];}});
    const starts=resolve(r.start),ends=resolve(r.end);
-   if(starts.length!==1||ends.length!==1||starts[0]>=ends[0])return false;
-   if(starts[0]<b&&ends[0]>a)return false;
+   if(starts.length!==1||ends.length!==1||starts[0]>=ends[0])return 'ambiguous';
+   if(starts[0]<b&&ends[0]>a)overlap=true;
   }
-  return true;
+  return overlap?'overlap':'absent';
+ }
+ function absence(D,row,records,linkedIds=[]){return evidence(D,row,records,linkedIds)==='absent';}
+ // The existing alert key is shared: these are alternate explanations, not
+ // a second automatic mail for a previously claimed review.
+ function reviewMessage(D,notice,context,{directory,prefs,records,anomalies=false}){
+  if(notice.kind!=='review'||notice.channel!=='email'||!context||context.row.id!==notice.shiftId||context.row.personId!==notice.personId)return null;
+  const who=directory.get(notice.recipientId);
+  if(!who||!eligiblePreferences(prefs(who),notice.personId))return null;
+  const state=evidence(D,context.row,records(),context.linkedIds);
+  if(state==='absent')return 'review';
+  if(!anomalies)return null;
+  if(state==='reservation')return context.row.performanceIntent&&['reserved','notWritten'].includes(context.row.performanceIntent.phase)?'notWritten':'uncertain';
+  if(state==='overlap')return 'possibleManual';
+  return null; // malformed or ambiguous evidence cannot establish an overlap
  }
  function eligible(D,notice,context,{directory,prefs,records}){
   if(notice.kind!=='review'||notice.channel!=='email'||!context||context.row.id!==notice.shiftId||context.row.personId!==notice.personId)return false;
   const who=directory.get(notice.recipientId);
   return !!who&&eligiblePreferences(prefs(who),notice.personId)&&absence(D,context.row,records(),context.linkedIds);
  }
- return Object.freeze({lease,settings,adminDirectory,staffDirectory,eligiblePreferences,absence,eligible});
+ return Object.freeze({lease,settings,adminDirectory,staffDirectory,eligiblePreferences,evidence,absence,reviewMessage,eligible});
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=TurniNoticePolicy;
