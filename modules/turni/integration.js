@@ -18,6 +18,10 @@ const TurniIntegration=(()=>{
   if(draft.missingStart)return {...base,blockReason:'MISSING_START'};
   if(draft.requiresTimeCorrection)return {...base,blockReason:'TIME_CORRECTION_REQUIRED'};
   const a=local(draft.proposedStart),b=local(draft.proposedEnd);
+  const offset=(s,ms)=>['+01:00','+02:00'].find(o=>{try{return D.instant(s+o)===ms;}catch(e){return false;}});
+  const startOffset=offset(a,draft.proposedStart),endOffset=offset(b,draft.proposedEnd);
+  if(!startOffset||!endOffset)return {...base,blockReason:'TIME_CORRECTION_REQUIRED'};
+  base.actualInterval={start:a+startOffset,end:b+endOffset,minutes:(draft.proposedEnd-draft.proposedStart)/60000};
   if(a.slice(0,10)!==b.slice(0,10))return {...base,blockReason:'OVERNIGHT_REVIEW'};
   const offsets=s=>['+01:00','+02:00'].filter(o=>{try{D.instant(s+o);return true;}catch(e){return false;}});
   if(offsets(a).length!==1||offsets(b).length!==1||offsets(a)[0]!==offsets(b)[0])
@@ -120,7 +124,7 @@ const TurniIntegration=(()=>{
       ...(manager?{reservationState:s.performanceIntent?(['reserved','notWritten'].includes(s.performanceIntent.phase)?'closable':'uncertain'):null}:{}),
       impediment:s.impediment?{reason:s.impediment.reason,alternative:s.impediment.alternative||null}:null,
       attendance:manager?D.attendanceView(s):s.attendance
-     })).map(s=>({...s,attendance:{status:s.attendance.status,clockInAt:s.attendance.clockInAt,clockOutAt:s.attendance.clockOutAt,reviewReason:s.attendance.reviewReason||null}}));
+     })).map(s=>({...s,attendance:{status:s.attendance.status,clockInAt:s.attendance.clockInAt,clockOutAt:s.attendance.clockOutAt,reviewReason:s.attendance.reviewReason||null,correction:s.attendance.correction?{status:s.attendance.correction.status,start:s.attendance.correction.start,end:s.attendance.correction.end,reason:s.attendance.correction.reason,...(s.attendance.correction.decisionReason?{decisionReason:s.attendance.correction.decisionReason}:{})}:null}}));
      return {...result,data:{...result.data,shifts},context:{serverNow:clock(),personId:manager?null:identity,
       performanceEnabled:perfEnabled(),people:people.filter(p=>manager||p.id===identity).map(p=>({id:p.id,name:p.name}))}};
     }
