@@ -62,6 +62,11 @@ const TurniPortalPatch=(()=>{
   ];
   for(const [a,b] of labels){const count=role==='admin'?3:1;check(s.split(a).length===count+1,'PORTAL_HISTORY_ANCHOR_MISMATCH');s=s.split(a).join(b);}
   if(role==='personal'){const a="displayDate(r.date)+' · '+r.person+' · '+r.start+'–'+r.end";check(s.split(a).length===2,'PORTAL_REVIEW_HISTORY_ANCHOR_MISMATCH');s=s.replace(a,"turniHistoryInterval_(r,displayDate(r.date)+' · '+r.person+' · '+r.start+'–'+r.end)+(r.startLocal!==undefined||r.endLocal!==undefined||r.compensation&&(r.compensation.startLocal!==undefined||r.compensation.endLocal!==undefined)?' · '+r.person:'')");}
+  if(role==='staff'){
+   p("[dateIt(v.date),v.start+'–'+v.end,v.activity,v.mezzo,v.status]","[turniHistoryInterval_(v,dateIt(v.date)+' · '+v.start+'–'+v.end),v.activity,v.mezzo,v.status]");
+   p("dateIt(a.originalDate)+' · '+a.originalStart+'–'+a.originalEnd","turniHistoryInterval_({startLocal:a.originalStartLocal,endLocal:a.originalEndLocal},dateIt(a.originalDate)+' · '+a.originalStart+'–'+a.originalEnd)");
+   p("dateIt(a.date)+' · '+a.start+'–'+a.end","turniHistoryInterval_(a,dateIt(a.date)+' · '+a.start+'–'+a.end)");
+  }
   source=turniHistoryInterval_.toString()+'\n'+source;
   // The host still marks the notification and navigates; the component
   // selects only an entity actually returned by a fresh authorized view.
