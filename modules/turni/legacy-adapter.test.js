@@ -60,3 +60,33 @@ test('explicit association fails closed for unauthorized, mismatched, uncertain 
  f.allow(false);assert.throws(()=>f.manager.readManualAssociation(q),/FORBIDDEN/);
  assert.equal(f.calls(),1);
 });
+
+test('association preview fingerprints the current normalized data, not merely the ID',()=>{
+ const f=fixture();f.api.saveLegacy(p,actor);
+ const q={performanceId:id,shiftId:'shift',personId:'sara',operation:'linkPerformance',preview:true};
+ const before=f.manager.readManualAssociation(q).preview;
+ assert.equal(before.date,p.date);assert.equal(before.start,p.start);assert.match(before.fingerprint,/^[a-f0-9]{64}$/);
+ f.rows[0][19]='Different note';
+ const after=f.manager.readManualAssociation(q).preview;
+ assert.notEqual(after.fingerprint,before.fingerprint);
+ assert.equal(after.notes,undefined);assert.equal(after.registrationActor,undefined);
+});
+test('existing link survives corrections, but annulment requires coherent row, event and audit',()=>{
+ const f=fixture();f.api.saveLegacy(p,actor);
+ const q={performanceId:id,shiftId:'shift',personId:'sara'};
+ assert.equal(f.api.readLinkedStatus(q).status,'registered');
+ assert.throws(()=>f.api.readLinkedStatus({...q,personId:'sonia'}),/FORBIDDEN/);
+ f.plans.push({event:{shiftId:id,action:'CORREGGI',operation:'MODIFICA'}});
+ f.rows[0][5]='09:45';
+ assert.equal(f.manager.readLinkedStatus(q).status,'registered');
+ const before=f.rows[0].slice();f.rows[0][14]='Annullato';const after=f.rows[0].slice();
+ assert.throws(()=>f.manager.readLinkedStatus(q));
+ const requestId='void-fixture',actorId='manager@example.invalid';
+ f.plans.push({event:{requestId,shiftId:id,person:'sara',actor:actorId,role:'amministratore',action:'CORREGGI',operation:'ANNULLA',before,after}});
+ assert.throws(()=>f.manager.readLinkedStatus(q));
+ f.audit.push(['timestamp','FLUSSO_PRESTAZIONI_TEST',actorId,'amministratore',id,'CORREGGI · ANNULLA · '+requestId]);
+ assert.equal(f.manager.readLinkedStatus(q).status,'annulled');
+ f.audit.push(f.audit.at(-1));assert.throws(()=>f.manager.readLinkedStatus(q));f.audit.pop();
+ f.rows[0][5]='09:46';assert.throws(()=>f.manager.readLinkedStatus(q));
+ assert.equal(f.calls(),1);
+});
