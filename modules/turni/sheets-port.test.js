@@ -241,3 +241,48 @@ test('uncertain storage disables internal notification planning and all new muta
   err(()=>f.repo().recordPerformance(a,link,at('13:30'),roster,evidence),'STORAGE_RECONCILIATION_REQUIRED');
   assert.equal(f.stats.batches.length,2);
 });
+
+test('oversized batch fails in preflight before writing intent',()=>{
+  const f=fixture(),p=f.port();
+  p.exclusive(()=>{
+    const before=p.load(),next=D.empty();next.version=1;
+    // synthetic large records: within cell limit individually, not batch limit
+    next.shifts=Array.from({length:16},(_,i)=>({id:'large-'+i,notes:'x'.repeat(39000)}));
+    const after=R.encode(next,digest),changes=R.diff(before,after);
+    const intent={operationId:'large',fromVersion:0,fromDigest:before.digest,toVersion:1,toDigest:after.digest};
+    err(()=>p.preflight(intent,changes),'STORAGE_BATCH_TOO_LARGE');
+    assert.equal(p.pending(),null);
+  });
+  assert.equal(f.stats.batches.length,0);
+});
+test('capacity preflight is invoked before durable intent by repository',()=>{
+  const f=fixture(),port=f.port();
+  const wrapped={...port,preflight(){throw Object.assign(Error('limit'),{code:'STORAGE_CAPACITY_EXCEEDED'});}};
+  err(()=>R.create(D,wrapped,digest).execute(admin,create,now,roster),'STORAGE_CAPACITY_EXCEEDED');
+  assert.equal(f.stats.batches.length,0);
+  assert.equal(f.data().meta[1][4],'');
+});
+test('notification plan returns version bound to same locked snapshot',()=>{
+  const f=fixture(),r=f.repo();r.execute(admin,create,now,roster);
+  const time=at('13:30'),plan=r.planNotifications(time,cfg,admins,roster);
+  assert.equal(plan.version,1);
+  assert.equal(r.claimNotice(plan.version,plan.candidates[0].key,time,cfg,admins,roster).deliveryAllowed,true);
+  assert.equal(r.planNotifications(time,cfg,admins,roster).version,2);
+});
+test('recovery diagnostic only for manager, no private intent data or automatic clear',()=>{
+  const f=fixture();f.fault('before');
+  const r=f.repo();
+  err(()=>r.execute(admin,create,now,roster),'STORAGE_RECONCILIATION_REQUIRED');
+  err(()=>r.inspectRecovery(a,roster),'FORBIDDEN');
+  assert.deepEqual(r.inspectRecovery(admin,roster),{status:'baselineObserved',version:0,writeBlocked:true,operatorReviewRequired:true});
+  assert.equal(f.stats.batches.length,2);assert.ok(f.data().meta[1][4]);
+});
+test('recovery inspection identifies exact committed marker without clearing it',()=>{
+  const f=fixture();f.fault('before',3);
+  assert.throws(()=>f.repo().execute(admin,create,now,roster),/transport before write/);
+  const r=f.repo();
+  assert.deepEqual(r.inspectRecovery(admin,roster),{status:'commitObserved',version:1,writeBlocked:true,operatorReviewRequired:false});
+  assert.ok(f.data().meta[1][4]);assert.equal(f.stats.batches.length,3);
+  f.fault('ok');assert.equal(r.recover().status,'committed');
+  assert.deepEqual(r.inspectRecovery(admin,roster),{status:'clean',version:1});
+});
