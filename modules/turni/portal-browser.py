@@ -17,7 +17,7 @@ mock=r"""
  for(const [id,personId,start,end,mode,a] of [['one','sara','09:00','12:00','agreed',admin],['two','sonia','14:00','17:00','agreed',admin],['three','sara','15:00','16:00','proposed',role==='staff'?admin:staff]])
   apply(a,{id:'fixture-'+(++n),type:'createShift',entityId:id,personId,start:'2026-12-15T'+start+'+01:00',end:'2026-12-15T'+end+'+01:00',mode});
  apply(admin,{id:'fixture-request',type:'openAvailability',entityId:'request-one',from:'2026-12-15',to:'2026-12-20',recipients:roster});
- window.turniLoseOnce=false;
+ window.turniLoseOnce=false;window.turniAnnulOnce=false;
  window.turniCalls=[];window.turniDelay=10;window.turniWrongRole=false;window.turniFail=false;
  window.confirm=()=>true;
  const expected={admin:'turniAdminCandidateTest',owner:'turniMariannaCandidateTest',staff:'turniStaffCandidateTest'}[role];
@@ -55,7 +55,14 @@ mock=r"""
      try{state=D.recordVerifiedPerformance(state,actor,{id:payload.operationId,type:'linkPerformance',entityId:row.id,expectedRevision:row.revision,performanceId:id},now,roster,{id,shiftId:row.id,personId:row.personId,status:'registered',origin:'explicitManualAssociation'}).state;
      return ok({test:true,ok:true,role,data:{status:'linked'}});}catch(e){return fail({message:'Invalid association'});}
     }
-    if(op==='reconcile')return ok({test:true,ok:true,role,data:{status:state.shifts.find(s=>s.id===payload.shiftId)?.performance?.status==='registered'?'linked':'reviewRequired'}});
+    if(op==='reconcile'){
+     const row=state.shifts.find(s=>s.id===payload.shiftId);
+     if(window.turniAnnulOnce&&role!=='staff'&&row?.performance?.status==='registered'){
+      window.turniAnnulOnce=false;const id=row.performance.id;
+      state=D.recordVerifiedPerformance(state,actor,{id:'fixture-void-'+id,type:'voidPerformanceLink',entityId:row.id,expectedRevision:row.revision,performanceId:id},now,roster,{id,shiftId:row.id,personId:row.personId,status:'annulled'}).state;
+     }
+     return ok({test:true,ok:true,role,data:{status:state.shifts.find(s=>s.id===payload.shiftId)?.performance?.status==='registered'?'linked':state.shifts.find(s=>s.id===payload.shiftId)?.performance?.status==='annulled'?'annulled':'reviewRequired'}});
+    }
     if(op==='report'){const r=TurniExport.report(D,state,actor,roster,people,payload,now);return ok({test:true,ok:true,role,data:{period:r.period,person:r.person,sheets:r.sheets}});}
     return fail({message:'Invalid turni fixture operation'});
    };setTimeout(response,window.turniDelay);return;
@@ -149,6 +156,12 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             expect(panel.locator(".tu-detail").first).to_contain_text("Prestazione registrata")
             assert page.evaluate("window.turniCalls.filter(x=>x.op==='associate').length===1 && window.turniCalls.filter(x=>x.op==='save').length===0")
             print("PORTAL_ASSOCIATION_OK",role,flush=True)
+            page.evaluate("window.turniAnnulOnce=true")
+            panel.get_by_role("button",name="Verifica registrazione",exact=True).click()
+            expect(panel.locator(".tu-status")).to_contain_text("Annullamento della prestazione verificato")
+            expect(panel.locator(".tu-detail").first).to_contain_text("Confermato")
+            expect(panel.locator(".tu-detail").first).to_contain_text("Da verificare")
+            print("PORTAL_VOID_LINK_OK",role,flush=True)
         panel.locator("[data-turni-shift=three]").click()
         panel.get_by_role("button",name="Conferma turno",exact=True).click()
         expect(panel.locator(".tu-detail").first).to_contain_text("Confermato")
