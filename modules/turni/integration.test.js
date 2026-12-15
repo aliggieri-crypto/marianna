@@ -157,3 +157,43 @@ test('retirement route manager-only with minimized reservation state and fresh r
  assert.equal(f.staff('staffTurniDraftTest',{shiftId:'one'}).data.canSubmit,true);
  assert.equal(f.stats.saves,1);
 });
+
+test('approved missing punches permit only the approved same-day interval through the existing guarded save',()=>{
+ const f=fixture(true);
+ const create={id:'prior-shift',type:'createShift',entityId:'prior',personId:'staff-a',start:'2026-12-14T09:30+01:00',end:'2026-12-14T10:42+01:00',mode:'agreed'};
+ assert.equal(f.manage('adminTurniCommandTest',{command:create}).ok,true);
+ const request={id:'declared',type:'requestAttendanceCorrection',entityId:'prior',expectedRevision:1,start:create.start,end:create.end,reason:'Entrata e uscita dimenticate'};
+ assert.equal(f.staff('staffTurniCommandTest',{command:request},'staff-b').ok,false);
+ assert.equal(f.manage('adminTurniCommandTest',{command:request}).ok,false);
+ assert.equal(f.staff('staffTurniCommandTest',{command:request}).ok,true);
+ const pending=f.manage('adminTurniViewTest').data.shifts.find(s=>s.id==='prior');
+ assert.equal(pending.attendance.correction.status,'pending');
+ assert.equal(pending.attendance.clockInAt,null);assert.equal(pending.attendance.clockOutAt,null);
+ assert.equal(f.staff('staffTurniDraftTest',{shiftId:'prior'}).ok,false);
+ const decision={id:'approved',type:'decideAttendanceCorrection',entityId:'prior',expectedRevision:2,accept:true};
+ assert.equal(f.staff('staffTurniCommandTest',{command:decision}).ok,false);
+ assert.equal(f.manage('turniCommandTest',{command:decision},'owner@example.invalid').ok,true);
+ const d=f.staff('staffTurniDraftTest',{shiftId:'prior'}).data;
+ assert.equal(d.canSubmit,true);assert.equal(d.approvedCorrection,true);assert.equal(d.actualInterval.minutes,72);
+ assert.deepEqual(d.legacyFields,{person:'staff-a',date:'2026-12-14',start:'09:30',end:'10:42'});
+ const payload={shiftId:'prior',expectedRevision:d.revision,operationId:crypto.randomUUID(),payload:{id:crypto.randomUUID(),person:'staff-a',date:'2026-12-14',start:'09:30',end:'10:42',activity:'Assistenza',notes:'',mezzo:'',ticketCents:0,withForfait:false}};
+ const before=f.stats.commits;
+ assert.equal(f.staff('staffTurniSaveTest',{...payload,payload:{...payload.payload,end:'10:45'}}).ok,false);
+ assert.equal(f.stats.commits,before);assert.equal(f.stats.saves,0);
+ assert.equal(f.staff('staffTurniSaveTest',payload).data.status,'linked');assert.equal(f.stats.saves,1);
+ assert.equal(f.staff('staffTurniSaveTest',payload).data.status,'linked');assert.equal(f.stats.saves,1);
+ const registered=f.staff('staffTurniViewTest').data.shifts.find(s=>s.id==='prior');
+ assert.equal(registered.attendance.status,'registered');assert.equal(registered.attendance.clockInAt,null);
+});
+test('single chronological interval for night and DST carries explicit offsets, no legacy save until compatible',()=>{
+ for(const [start,end,minutes,reason] of [
+  ['2026-12-15T22:00+01:00','2026-12-16T06:00+01:00',480,'OVERNIGHT_REVIEW'],
+  ['2027-03-28T01:30+01:00','2027-03-28T03:30+02:00',60,'DST_REVIEW'],
+  ['2027-10-31T01:30+02:00','2027-10-31T03:30+01:00',180,'DST_REVIEW'],
+  ['2027-10-31T02:30+02:00','2027-10-31T02:30+01:00',60,'DST_REVIEW']
+ ]){
+  const r=I.draftForLegacy(D,{personId:'staff-a',proposedStart:D.instant(start),proposedEnd:D.instant(end),missingStart:false,requiresTimeCorrection:false});
+  assert.deepEqual(r.actualInterval,{start,end,minutes});
+  assert.equal(r.blockReason,reason);assert.equal(r.legacyFields,null);
+ }
+});
