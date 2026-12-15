@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 5e46366d0ea352631f10df165641ac67067325b4
+          ref: faabb2d8768e7cdf95602c68550779a3cd949f67
           fetch-depth: 0
           persist-credentials: false
       - name: Observe existing TEST projects, no writes or application calls
@@ -44,7 +44,7 @@ jobs:
                   return i.api_get(url,project if kind=='project' else deploy)
               ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
               adapter=a.GoogleAdapter('TEST',ids,request)
-              dev=i.git_sources('5e46366d0ea352631f10df165641ac67067325b4')
+              dev=i.git_sources('faabb2d8768e7cdf95602c68550779a3cd949f67')
               expected={'central':59,'admin':81,'personal':74,'staff':35}
               for role in sorted(a.ROLES):
                   s=adapter.observe(role)
@@ -61,6 +61,19 @@ jobs:
                   print('TEST_BASELINE',role,'version',s.version,'expected',expected[role],
                         'editor_delta',changed,'V8',manifest.get('runtimeVersion')=='V8',
                         'Sheets_service',sheets,'mapping',json.dumps(counts,sort_keys=True),flush=True)
+                  require(s.version==expected[role],'baseline_drift')
+                  require(i.digest(s.published)==a.TEST_DIGESTS[role],'published_digest_drift')
+                  require(adapter.read_version(role,s.version)==s.published,'native_version_drift')
+                  # Verify existing native snapshots only. No create/update.
+                  backup=adapter.read_version(role,58 if role=='central' else s.version)
+                  print('NATIVE_BACKUP',role,'published_verified',True,'editor_exact',backup==s.editor,flush=True)
+                  if role=='central':
+                      require(backup==s.editor,'known_backup_drift')
+                      print('EDITOR_DELTA',role,json.dumps(b['classify'](s.published,s.editor),sort_keys=True),flush=True)
+                  if role=='staff':
+                      print('EDITOR_DELTA',role,json.dumps(b['classify'](s.published,s.editor),sort_keys=True),flush=True)
+                  if role in ('central','staff'):
+                      print('ADDED_STATIC',role,json.dumps(b['describe_additions'](s.published,s.editor),sort_keys=True),flush=True)
               print('READ_ONLY_BASELINE_COMPLETE; not functional parity; no mutations',flush=True)
           except Exception as e:
               code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
