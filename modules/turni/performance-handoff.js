@@ -90,7 +90,7 @@ const TurniPerformanceHandoff=(()=>{
     check(authorize(actor)===true,'FORBIDDEN');
     // No outer repository lock during legacy call; it owns its writer lock.
     // The durable arm prevents closure while a delayed call may still write.
-    const result=saveLegacy(payload,actor);
+    const result=saveLegacy(payload,actor,{shiftId:request.shiftId,performanceId:payload.id,payloadDigest:digestValue});
     if(result?.status==='definitelyNotWritten'){
      const row=repository.inspectPerformanceReservation(actor,request.shiftId,roster);
      repository.fencePerformance(actor,{id:'handoff-no-write-'+payload.id,type:'markPerformanceNotWritten',entityId:request.shiftId,expectedRevision:row.revision,performanceId:payload.id},clock(),roster,r=>authorize(actor)===true&&r.performanceIntent?.payloadDigest===digestValue&&assertUnused(payload.id,actor)===true);
