@@ -21,16 +21,16 @@ function fixture(punched=true){
  return {repository,clock:()=>now,time:t=>now=t,lose:()=>lost=true,locked:()=>lock,state:()=>R.decode(image,digest)};
 }
 function handoff(f,mode='ok'){
- let calls=0,evidence=null,allowed=true;
+ let calls=0,evidence=null,allowed=true,retirable=true;
  const create=()=>H.create({repository:f.repository,domain:D,integration:I,digest,clock:f.clock,
-  authorize:()=>allowed,assertUnused(){assert.ok(f.locked());return true;},validateLegacy(p){assert.equal(p.activity,'Assistenza');assert.equal(p.start,'09:30');assert.equal(p.end,'10:42');return {...p,minutes:72};},
-  saveLegacy(p){assert.equal(f.locked(),false);calls++;if(mode==='before')throw Error('unknown');
+  authorize:()=>allowed,assertRetirable(){assert.ok(f.locked());return retirable;},assertUnused(){assert.ok(f.locked());return true;},validateLegacy(p){assert.equal(p.activity,'Assistenza');assert.equal(p.start,'09:30');assert.equal(p.end,'10:42');return {...p,minutes:72};},
+  saveLegacy(p){assert.equal(f.locked(),false);calls++;assert.equal(f.state().shifts[0].performanceIntent.phase,'armed');if(mode==='before')throw Error('unknown');if(mode==='conflict')return {status:'definitelyNotWritten'};
    const i=f.state().shifts[0].performanceIntent;
    evidence={id:p.id,personId:p.person,payloadDigest:mode==='wrong'?'0'.repeat(64):i.payloadDigest,origin:'reservedSave',status:'registered'};
    if(mode==='after')throw Error('lost response');},
   readAuthoritative(q){assert.ok(f.locked());assert.equal(q.performanceId,perf);return evidence;}});
  const request={shiftId:'shift',expectedRevision:3,operationId:op,payload:{id:perf,person:staff.id,date:'2026-12-16',start:'09:30',end:'10:42',activity:'Assistenza',notes:'',ticketCents:0,withForfait:false,mezzo:''}};
- return {create,request,calls:()=>calls,allow:v=>allowed=v,evidence:v=>evidence=v};
+ return {create,request,calls:()=>calls,allow:v=>allowed=v,evidence:v=>evidence=v,retirable:v=>retirable=v};
 }
 test('durable reservation, one save outside lock, exact authoritative link and restart replay',()=>{
  const f=fixture(),h=handoff(f);assert.deepEqual(h.create().submit(staff,roster,h.request),{status:'linked'});
@@ -48,7 +48,7 @@ test('absent or mismatched evidence stays pending and blocks resending or closin
   assert.equal(h.create().submit(staff,roster,h.request).status,'reviewRequired');
   assert.equal(h.create().submit(staff,roster,{...h.request,operationId:crypto.randomUUID()}).status,'reviewRequired');assert.equal(h.calls(),1);
   assert.equal(f.state().shifts[0].performance,undefined);
-  assert.throws(()=>f.repository.execute(admin,{id:'no-service',type:'resolveNoService',entityId:'shift',expectedRevision:4,reason:'review'},f.clock(),roster),e=>e.code==='PERFORMANCE_SAVE_REVIEW_REQUIRED');
+  assert.throws(()=>f.repository.execute(admin,{id:'no-service',type:'resolveNoService',entityId:'shift',expectedRevision:f.state().shifts[0].revision,reason:'review'},f.clock(),roster),e=>e.code==='PERFORMANCE_SAVE_REVIEW_REQUIRED');
   assert.throws(()=>h.create().reconcile(other,roster,'shift'));
  }
 });
@@ -134,7 +134,7 @@ test('explicit association cannot bypass a pending reservation or accept unverif
   authorize:()=>allow,validateLegacy(){assert.fail('no validation');},assertUnused(){assert.fail('no reserve');},
   saveLegacy(){assert.fail('no save');},readAuthoritative(){assert.fail('no reserved read');},
   readManualAssociation(q){assert.ok(f.locked());return {id:q.performanceId,personId:valid?q.personId:'staff-b',shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered'};}});
- const req={shiftId:'shift',expectedRevision:4,operationId:crypto.randomUUID(),performanceId:perf};
+ const req={shiftId:'shift',expectedRevision:f.state().shifts[0].revision,operationId:crypto.randomUUID(),performanceId:perf};
  assert.throws(()=>h.associateManual(admin,roster,req),/INVALID_PERFORMANCE_EVIDENCE/);
  valid=false;assert.throws(()=>h.associateManual(admin,roster,req),/INVALID_PERFORMANCE_EVIDENCE/);
  allow=false;assert.throws(()=>h.associateManual(admin,roster,req),/FORBIDDEN/);
@@ -189,4 +189,43 @@ test('automatic annulment reconciliation selects only journal hints and requires
  assert.equal(f.state().shifts[0].performance.status,'annulled');assert.deepEqual(f.state().shifts[0].attendance,original.attendance);assert.equal(h.calls(),1);
  assert.equal(app.syncAnnulments(admin,roster,read).checked,0);
  allowed=false;assert.throws(()=>app.syncAnnulments(admin,roster,read),/FORBIDDEN/);
+});
+
+test('retire a never-armed reservation after recovered commit and reject stale operations or reuse of retired UUID',()=>{
+ const f=fixture(),h=handoff(f);f.lose();
+ assert.equal(h.create().submit(staff,roster,h.request).status,'reviewRequired');assert.equal(h.calls(),0);
+ const old=f.state().shifts[0];assert.equal(old.performanceIntent.phase,'reserved');
+ const close={shiftId:old.id,expectedRevision:old.revision,operationId:crypto.randomUUID(),reason:'Verifica archivio'};
+ assert.throws(()=>h.create().retire(staff,roster,close),/FORBIDDEN/);
+ assert.throws(()=>h.create().retire(admin,roster,{...close,expectedRevision:3}),/PERFORMANCE_SAVE_REVIEW_REQUIRED/);
+ h.retirable(false);assert.throws(()=>h.create().retire(admin,roster,close),/PERFORMANCE_SAVE_REVIEW_REQUIRED/);
+ h.retirable(true);assert.equal(h.create().retire(admin,roster,close).status,'retired');
+ const row=f.state().shifts[0];assert.equal(row.performanceIntent,undefined);assert.deepEqual(row.retiredPerformanceIds,[perf]);assert.deepEqual(row.attendance,old.attendance);
+ assert.throws(()=>f.repository.fencePerformance(staff,{id:'handoff-arm-'+perf,type:'armPerformanceSave',entityId:'shift',expectedRevision:old.revision,performanceId:perf},f.clock(),roster,()=>true),/PERFORMANCE_SAVE_REVIEW_REQUIRED/);
+ assert.throws(()=>h.create().submit(staff,roster,{...h.request,expectedRevision:row.revision,operationId:crypto.randomUUID()}),/PERFORMANCE_ID_ALREADY_USED/);
+ assert.equal(h.calls(),0);
+ const next={...h.request,operationId:crypto.randomUUID(),expectedRevision:row.revision,payload:{...h.request.payload,id:crypto.randomUUID()}};
+ assert.equal(h.create().submit(staff,roster,next).status,'reviewRequired'); // fixture readback knows only original ID
+ assert.equal(h.calls(),1);assert.notEqual(f.state().shifts[0].performanceIntent.id,perf);
+});
+test('explicit no-write conflict permits closure, unknown send cannot be closed even with absent legacy row',()=>{
+ for(const mode of ['conflict','before','wrong']){
+  const f=fixture(),h=handoff(f,mode);assert.equal(h.create().submit(staff,roster,h.request).status,'reviewRequired');assert.equal(h.calls(),1);
+  const old=f.state().shifts[0],close={shiftId:'shift',expectedRevision:old.revision,operationId:crypto.randomUUID(),reason:'Verifica'};
+  assert.equal(old.performanceIntent.phase,mode==='conflict'?'notWritten':'armed');
+  if(mode==='conflict')assert.equal(h.create().retire(admin,roster,close).status,'retired');
+  else{assert.throws(()=>h.create().retire(admin,roster,close),/PERFORMANCE_SAVE_REVIEW_REQUIRED/);assert.deepEqual(f.state().shifts[0],old);}
+  assert.equal(h.calls(),1);
+ }
+});
+test('arm and retire are mutually exclusive and ordinary commands cannot change fence phase',()=>{
+ const f=fixture(),h=handoff(f);f.lose();h.create().submit(staff,roster,h.request);
+ const old=f.state().shifts[0],c={id:'handoff-arm-'+perf,type:'armPerformanceSave',entityId:'shift',expectedRevision:old.revision,performanceId:perf};
+ assert.throws(()=>f.repository.execute(staff,c,f.clock(),roster),/VERIFIED_PERFORMANCE_REQUIRED/);
+ assert.throws(()=>f.repository.fencePerformance(admin,c,f.clock(),roster,()=>true),/FORBIDDEN/);
+ assert.equal(f.repository.fencePerformance(staff,c,f.clock(),roster,()=>true).saveAllowed,true);
+ assert.equal(f.repository.fencePerformance(staff,c,f.clock(),roster,()=>true).saveAllowed,false);
+ const row=f.state().shifts[0];
+ assert.throws(()=>h.create().retire(admin,roster,{shiftId:'shift',expectedRevision:row.revision,operationId:crypto.randomUUID(),reason:'Verifica'}),/PERFORMANCE_SAVE_REVIEW_REQUIRED/);
+ assert.equal(h.calls(),0);
 });
