@@ -115,7 +115,14 @@ const TurniPortalUI=(()=>{
     if(['draftRequired','reviewRequired'].includes(s.attendance.status)){const b=button('Visualizza bozza prestazione',()=>draft(s));b.disabled=busy;detail.append(b);}
    }
    if(s.status==='confirmed'&&['registered','reviewRequired'].includes(s.attendance.status)&&context.performanceEnabled===true){const b=button('Verifica registrazione',()=>reconcilePerformance(s));b.disabled=busy||blocked||!!pending;detail.append(b);}
-   if(manager&&canWrite&&s.status==='confirmed'&&context.performanceEnabled===true&&!['registered','notPerformed'].includes(s.attendance.status)){
+   if(manager&&s.reservationState){
+    detail.append(el('p',s.reservationState==='closable'?'Il precedente tentativo risulta non inviato o rifiutato prima del salvataggio.':'L’esito del precedente invio è incerto. Non avviare un’altra registrazione.'));
+    if(s.reservationState==='closable'&&canWrite&&context.performanceEnabled===true){
+     const f=TurniPortalTools.form('Sblocca registrazione non eseguita',v=>retireReservation(s,v.reason),'Verifica e sblocca');
+     f.field('reason','Motivo dello sblocco','');detail.append(f.box);
+    }
+   }
+   if(manager&&canWrite&&s.status==='confirmed'&&context.performanceEnabled===true&&!s.reservationState&&!['registered','notPerformed'].includes(s.attendance.status)){
     const box=el('div',undefined,'tu-box tu-association'),label=el('label','Data della prestazione (gg/mm/aaaa)'),input=el('input');
     input.type='text';input.name='associationDate';input.inputMode='numeric';input.placeholder='gg/mm/aaaa';input.maxLength=10;input.value=TurniPortalTools.it(day(s.start));label.append(input);
     const search=button('Cerca prestazioni',()=>{try{listAssociation(s,TurniPortalTools.date(input.value));}catch(e){status.textContent='Inserisci la data nel formato gg/mm/aaaa.';}});
@@ -237,6 +244,19 @@ const TurniPortalUI=(()=>{
     if(seq!==epoch||!visible())return;
     if(r?.test===true&&r.ok===true&&r.role===role&&r.data?.status==='linked')outcome='Prestazione esistente associata.';
    }catch(e){/* Readback only. No automatic resend. */}
+   finally{if(seq===epoch&&visible()){busy=false;await load();if(visible()&&data)status.textContent=outcome;}}
+  }
+  async function retireReservation(s,reason){
+   if(!manager||!visible()||busy||blocked||pending||context.performanceEnabled!==true||s.reservationState!=='closable'||selected!==s.id||!globalThis.crypto?.randomUUID)return;
+   if(typeof reason!=='string'||!reason.trim()||reason.length>500){status.textContent='Inserisci il motivo dello sblocco.';return;}
+   if(!window.confirm('Confermi la verifica e chiusura del tentativo non eseguito? Nessuna prestazione verrà creata o cancellata.'))return;
+   const seq=++epoch;busy=true;controls();renderDetail();status.textContent='Verifica archivio…';
+   let outcome='Sblocco non confermato. Verifica lo stato aggiornato prima di procedere.';
+   try{
+    const r=await rpc('retire',{shiftId:s.id,expectedRevision:s.revision,operationId:crypto.randomUUID(),reason:reason.trim()});
+    if(seq!==epoch||!visible())return;
+    if(r?.test===true&&r.ok===true&&r.role===role&&r.data?.status==='retired')outcome='Tentativo chiuso. È possibile preparare una nuova registrazione dopo verifica del turno.';
+   }catch(e){/* Never retry automatically. */}
    finally{if(seq===epoch&&visible()){busy=false;await load();if(visible()&&data)status.textContent=outcome;}}
   }
   async function reconcilePerformance(s){
