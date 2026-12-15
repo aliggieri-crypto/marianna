@@ -14,9 +14,9 @@ const TurniNoticePolicy=(()=>{
   if(!raw||raw.enabled!==true)return {enabled:false};
   const {activeFrom,reminderMinutes,graceMinutes}=raw;
   check(Number.isSafeInteger(activeFrom)&&activeFrom>0&&Number.isFinite(new Date(activeFrom).getTime())&&[reminderMinutes,graceMinutes].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=10080),'INVALID_NOTICE_CONFIG');
-  // First isolated delivery path: admin immediate review email only.
-  // Other channels must not consume durable claims before being implemented.
-  return {enabled:true,activeFrom,reminderMinutes,graceMinutes,channelsByKind:{review:['email'],reminder:[]}};
+  // Each transport channel has an independent, explicitly configured gate.
+  // Bell projection does not consume transport claims.
+  return {enabled:true,activeFrom,reminderMinutes,graceMinutes,channelsByKind:{review:raw.adminReview===false?[]:['email'],reminder:raw.staffReminders===true?['email']:[]}};
  }
  function adminDirectory(emails,digest){
   check(Array.isArray(emails)&&emails.length===2&&new Set(emails).size===2&&typeof digest==='function','INVALID_RECIPIENTS');
@@ -29,6 +29,15 @@ const TurniNoticePolicy=(()=>{
   }
   check(byId.size===emails.length,'INVALID_RECIPIENTS');
   return byId;
+ }
+ function staffDirectory(raw,roster,adminEmails=[]){
+  check(raw&&typeof raw==='object'&&!Array.isArray(raw)&&Array.isArray(roster)&&Array.isArray(adminEmails),'INVALID_RECIPIENTS');
+  const out=new Map(),used=new Set(adminEmails.map(x=>String(x).toLowerCase()));
+  for(const [person,email] of Object.entries(raw)){
+   check(roster.includes(person)&&typeof email==='string'&&email===email.trim().toLowerCase()&&email.length<=254&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)&&!used.has(email),'INVALID_RECIPIENTS');
+   used.add(email);out.set(person,email);
+  }
+  check(out.size>0,'INVALID_RECIPIENTS');return out;
  }
  function eligiblePreferences(p,person){
   // Use only existing admin preferences. No reuse of report addresses.
@@ -64,6 +73,6 @@ const TurniNoticePolicy=(()=>{
   const who=directory.get(notice.recipientId);
   return !!who&&eligiblePreferences(prefs(who),notice.personId)&&absence(D,context.row,records(),context.linkedIds);
  }
- return Object.freeze({lease,settings,adminDirectory,eligiblePreferences,absence,eligible});
+ return Object.freeze({lease,settings,adminDirectory,staffDirectory,eligiblePreferences,absence,eligible});
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=TurniNoticePolicy;
