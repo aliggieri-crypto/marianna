@@ -51,6 +51,7 @@ jobs:
           node --check modules/turni/legacy-adapter.test.js
           node --check modules/turni/notice-dispatch.js
           node --check modules/turni/notice-policy.js
+          node --check modules/turni/bell.js
           node --check modules/turni/handoff.test.js
       - name: Synthetic functional tests
         run: node --test modules/turni/domain.test.js modules/turni/notifications.test.js modules/turni/planning.test.js modules/turni/repository.test.js modules/turni/sheets-port.test.js modules/turni/server.test.js modules/turni/runtime-probe.test.js modules/turni/export.test.js modules/turni/integration.test.js modules/turni/install-plan.test.js modules/turni/candidate.test.js modules/turni/portal-tools.test.js modules/turni/handoff.test.js modules/turni/legacy-adapter.test.js
