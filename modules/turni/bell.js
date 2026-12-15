@@ -35,9 +35,9 @@ const TurniBell=(()=>{
    check(Array.isArray(rows),'INVALID_NOTICE_EVIDENCE');
    const visible=rows.filter(r=>r&&roster.includes(r.personId)&&(!staff||r.personId===actor.id));
    if(!visible.length)continue;
-   // A staff member sees only manager-originated events concerning her;
-   // her own replies and impediments notify the managers, not herself.
-   if(staff&&e.actorRole==='staff')continue;
+   // A replacement accepted by another staff member can cancel this
+   // member's original shift. Only that original row is visible to her.
+   if(staff&&e.actorRole==='staff'&&!(e.kind==='shiftResponded'&&e.originalAfter?.personId===actor.id&&e.originalAfter.status==='cancelled'&&e.next?.id!==e.originalAfter.id))continue;
    const r=visible[0],current=byId.get(r.id);
    if(!current)continue;
    const title=e.kind==='shiftResponded'&&r.id!==e.next.id?'Turno sostituito':e.kind==='shiftCreated'?(r.status==='confirmed'?'Turno confermato':'Nuova proposta di turno'):e.kind==='shiftResponded'?(r.status==='confirmed'?'Turno confermato':'Proposta di turno rifiutata'):titles[e.kind];
