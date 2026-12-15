@@ -34,5 +34,7 @@ jobs:
           node --check modules/turni/runtime-probe.test.js
           node --check modules/turni/export.js
           node --check modules/turni/export.test.js
+          node --check modules/turni/integration.js
+          node --check modules/turni/integration.test.js
       - name: Synthetic functional tests
-        run: node --test modules/turni/domain.test.js modules/turni/notifications.test.js modules/turni/planning.test.js modules/turni/repository.test.js modules/turni/sheets-port.test.js modules/turni/server.test.js modules/turni/runtime-probe.test.js modules/turni/export.test.js
+        run: node --test modules/turni/domain.test.js modules/turni/notifications.test.js modules/turni/planning.test.js modules/turni/repository.test.js modules/turni/sheets-port.test.js modules/turni/server.test.js modules/turni/runtime-probe.test.js modules/turni/export.test.js modules/turni/integration.test.js
