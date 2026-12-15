@@ -67,7 +67,11 @@ test('admin balance reader replaces stale preloaded projection and retains actua
  section('function lettureCompensiTest_','function elencoPersoneSaldoTest(')+
  section('function calcolaSaldoTest_','/**\n * Pensioni ricorrenti'),f.ctx);
  Object.assign(f.ctx,{checkAdmin_:()=> 'fixture',SALDI_TEST:{persone:'Persone',pagamenti:'Pagamenti',dettagli:'Dettaglio saldi',centsLimit:100000000},getPrestazioniSheet_:()=>f.book.getSheetByName('Prestazioni'),preloaded:[['Prestazioni|22',[night().slice(0,22)]]]});
- const result=call(f.ctx,"calcolaSaldoTest_('sara','2026-12-15','2026-12-16',null,lettureCompensiTest_(getPrestazioniSheet_(),true,null,preloaded))");
+ const calculate=()=>call(f.ctx,"calcolaSaldoTest_('sara','2026-12-15','2026-12-16',null,lettureCompensiTest_(getPrestazioniSheet_(),true,null,preloaded))");
+ f.ctx.Date=class extends Date{static now(){return Date.parse('2026-12-16T04:59:59Z');}};
+ const early=calculate();assert.equal(early.totalHours,0);assert.equal(early.totalCents,0);assert.ok(early.blocked.some(x=>x.reason==='Prestazione non conclusa'));
+ f.ctx.Date=class extends Date{static now(){return Date.parse('2026-12-16T05:00:00Z');}};
+ const result=calculate();
  assert.equal(result.totalHours,8);assert.equal(result.totalCents,8000);assert.equal(result.items.length,1);assert.equal(result.items[0].endLocal,'2026-12-16T06:00+01:00');
  assert.deepEqual(result.blocked,[]);
 });
