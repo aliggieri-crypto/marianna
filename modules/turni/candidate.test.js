@@ -125,9 +125,10 @@ test('candidate admin email wiring uses the existing marker, fresh preferences a
  const digest=s=>crypto.createHash('sha256').update(s).digest('hex');
  const owner='a@example.invalid',email='b@example.invalid',id='fixture-archive',title='Marianna – archivio test prestazioni (non usare per dati reali)';
  const personId='sara',row={id:'fixture-shift',personId,start:D.instant('2026-12-16T09:00+01:00'),end:D.instant('2026-12-16T10:00+01:00')};
- const notice={key:'fixture-notice',shiftId:row.id,personId,recipientId:'mgr-'+digest('turni-manager-v1:'+email),kind:'review',channel:'email'};
- const fixture=({paused=false,mode='immediate',overlap=false,quota=10,enabled=true}={})=>{
-  const settings={TURNI_NOTICE_EMAIL_TEST:enabled?'true':'false',TURNI_ENABLED_TEST:'true',TURNI_PERFORMANCE_ENABLED_TEST:'true',STAFF_CENTRAL_WRITES_TEST:'true',ENVIRONMENT:'DEV',ADMIN_EMAIL:owner,SPREADSHEET_ID:id,TURNI_ARCHIVE_ID_TEST:id,SHIFT_CORRECTIONS_DEV_ARCHIVE_ID:id,TURNI_SHEET_IDS_TEST:'{}',TURNI_NOTICE_CONFIG_TEST:JSON.stringify({activeFrom:1,reminderMinutes:60,graceMinutes:30})};
+ const review={key:'fixture-notice',shiftId:row.id,personId,recipientId:'mgr-'+digest('turni-manager-v1:'+email),kind:'review',channel:'email'};
+ const fixture=({paused=false,mode='immediate',overlap=false,quota=10,enabled=true,reminder=false,staffRecipients={'sara':'staff@example.invalid'}}={})=>{
+  const notice=reminder?{...review,kind:'reminder',recipientId:personId}:review;
+  const settings={TURNI_NOTICE_EMAIL_TEST:enabled&&!reminder?'true':'false',TURNI_NOTICE_STAFF_EMAIL_TEST:enabled&&reminder?'true':'false',TURNI_STAFF_REMINDER_RECIPIENTS_TEST:JSON.stringify(staffRecipients),TURNI_ENABLED_TEST:'true',TURNI_PERFORMANCE_ENABLED_TEST:'true',STAFF_CENTRAL_WRITES_TEST:'true',ENVIRONMENT:'DEV',ADMIN_EMAIL:owner,SPREADSHEET_ID:id,TURNI_ARCHIVE_ID_TEST:id,SHIFT_CORRECTIONS_DEV_ARCHIVE_ID:id,TURNI_SHEET_IDS_TEST:'{}',TURNI_NOTICE_CONFIG_TEST:JSON.stringify({activeFrom:1,reminderMinutes:60,graceMinutes:30})};
   const marker={pause:paused?{}:null,active:{id:'a'.repeat(32)}},props={getProperty:k=>settings[k]??null};
   let calls=0,claims=0,sent=[],claimed=false,writer;
   const rows=overlap?[['fixture-performance',null,'2026-12-16',personId,null,'09:15','09:45',null,null,null,null,null,null,null,'Approvato']]:[];
@@ -154,6 +155,9 @@ test('candidate admin email wiring uses the existing marker, fresh preferences a
   return {result,calls,claims,sent};
  };
  const ok=fixture();assert.equal(ok.calls,1);assert.equal(ok.claims,1);assert.equal(ok.result.sent,1);
+ const staff=fixture({reminder:true});assert.equal(staff.calls,1);assert.equal(staff.claims,1);assert.equal(staff.sent[0].to,'staff@example.invalid');assert.match(staff.sent[0].subject,/Promemoria turno/);
+ for(const scenario of [{reminder:true,paused:true},{reminder:true,overlap:true},{reminder:true,quota:0},{reminder:true,enabled:false}]){const x=fixture(scenario);assert.equal(x.calls,0);assert.equal(x.claims,0);}
+ assert.throws(()=>fixture({reminder:true,staffRecipients:{sara:email}}));
  assert.equal(ok.sent[0].to,email);assert.ok(!ok.sent[0].body.includes(personId));
  for(const scenario of [{paused:true},{enabled:false},{mode:'daily'},{mode:'off'},{overlap:true},{quota:0}]){
   const x=fixture(scenario);assert.equal(x.calls,0);assert.equal(x.claims,0);
