@@ -67,8 +67,14 @@ const TurniDomain = (() => {
   }
   function unique(rows,key) { id(key); requireThat(!rows.some(x=>x.id===key),'DUPLICATE_ID'); }
   function revision(row,expected) { requireThat(Number.isSafeInteger(expected)&&row.revision===expected,'STALE_REVISION'); }
-  function conflict(s,person,span,except) {
-    requireThat(!s.shifts.some(x=>x.id!==except && x.personId===person && active(x)&&overlaps(x,span)), 'SHIFT_OVERLAP');
+  function conflict(s,person,span,except,secondExcept) {
+    requireThat(!s.shifts.some(x=>x.id!==except && x.id!==secondExcept && x.personId===person && active(x)&&overlaps(x,span)), 'SHIFT_OVERLAP');
+  }
+  function pendingChange(s,key) {
+    return s.shifts.some(x=>x.status==='proposed'&&x.changeOf===key);
+  }
+  function changeable(row) {
+    requireThat(!row.attendance&&!row.performance&&!row.noService,'ATTENDANCE_REVIEW_REQUIRED');
   }
   function canonical(v) {
     if(v===null||typeof v==='string'||typeof v==='boolean') return JSON.stringify(v);
@@ -168,10 +174,42 @@ const TurniDomain = (() => {
         row=lookup(s.shifts,c.entityId); own(a,row.personId); staff(roster,row.personId); revision(row,c.expectedRevision);
         requireThat(row.status==='proposed'&&typeof c.accept==='boolean','INVALID_TRANSITION');
         requireThat(row.proposerRole==='manager'?a.role==='staff':manager(a),'FORBIDDEN');
-        if(c.accept) conflict(s,row.personId,row,row.id);
+        let original=null;
+        if(c.accept&&row.changeOf) {
+          original=lookup(s.shifts,row.changeOf);
+          requireThat(original.status==='confirmed'&&original.revision===row.baseRevision,'STALE_CHANGE');
+          changeable(original);
+          requireThat(now<original.start&&now<row.start,'CHANGE_ALREADY_STARTED');
+          conflict(s,row.personId,row,row.id,original.id);
+        } else if(c.accept) conflict(s,row.personId,row,row.id);
         prev=copy(row); row.status=c.accept?'confirmed':'declined'; row.revision++;
         row.confirmation=c.accept?{mode:'digital',actorId:a.id,at:now}:null;
-        result=mark(s,a,c,row,now,prev,'shiftResponded'); break;
+        result=mark(s,a,c,row,now,prev,'shiftResponded');
+        if(original) {
+          const priorOriginal=copy(original);
+          original.status='cancelled'; original.cancellationReason=row.changeReason;
+          original.replacedBy=row.id; original.revision++;
+          row.supersedes=original.id;
+          const ev=s.journal[s.journal.length-1];
+          ev.next=copy(row); ev.originalBefore=priorOriginal; ev.originalAfter=copy(original);
+        }
+        break;
+      }
+      case 'proposeShiftChange': {
+        fields(c,['entityId','expectedRevision','replacementId','personId','start','end','reason']);
+        manage(a); row=lookup(s.shifts,c.entityId); revision(row,c.expectedRevision);
+        requireThat(row.status==='confirmed','INVALID_TRANSITION'); changeable(row);
+        requireThat(!pendingChange(s,row.id),'CHANGE_PENDING');
+        unique(s.shifts,c.replacementId);
+        const personId=staff(roster,c.personId),span=interval(c.start,c.end);
+        requireThat(now<row.start&&now<span.start,'CHANGE_ALREADY_STARTED');
+        requireThat(personId!==row.personId||span.start!==row.start||span.end!==row.end,'NO_CHANGE');
+        conflict(s,personId,span,row.id);
+        const replacement={id:c.replacementId,personId,...span,revision:1,status:'proposed',
+          proposerRole:'manager',confirmation:null,impediment:null,supersedes:null,replacedBy:null,
+          changeOf:row.id,baseRevision:row.revision,changeReason:text(c.reason)};
+        s.shifts.push(replacement);
+        result=mark(s,a,c,replacement,now,null,'shiftChangeProposed'); break;
       }
       case 'reportImpediment': {
         fields(c,['entityId','expectedRevision','reason','alternative']);
@@ -256,7 +294,8 @@ const TurniDomain = (() => {
         fields(c,['entityId','expectedRevision','reason']);
         manage(a); row=lookup(s.shifts,c.entityId); revision(row,c.expectedRevision);
         requireThat(active(row),'INVALID_TRANSITION');
-        requireThat(!row.attendance&&!row.performance&&!row.noService,'ATTENDANCE_REVIEW_REQUIRED');
+        requireThat(!pendingChange(s,row.id),'CHANGE_PENDING');
+        changeable(row);
         prev=copy(row); row.status='cancelled'; row.cancellationReason=text(c.reason); row.revision++;
         result=mark(s,a,c,row,now,prev,'shiftCancelled'); break;
       }
@@ -264,7 +303,8 @@ const TurniDomain = (() => {
         fields(c,['entityId','expectedRevision','replacementId','personId','start','end','reason']);
         manage(a); row=lookup(s.shifts,c.entityId); revision(row,c.expectedRevision);
         requireThat(row.status==='confirmed','INVALID_TRANSITION');
-        requireThat(!row.attendance&&!row.performance&&!row.noService,'ATTENDANCE_REVIEW_REQUIRED');
+        requireThat(!pendingChange(s,row.id),'CHANGE_PENDING');
+        changeable(row);
         unique(s.shifts,c.replacementId); const personId=staff(roster,c.personId),span=interval(c.start,c.end);
         conflict(s,personId,span,row.id); prev=copy(row);
         const replacement={id:c.replacementId,personId,...span,revision:1,status:'confirmed',
@@ -330,7 +370,7 @@ const TurniDomain = (() => {
       })),
       shifts:state.shifts.filter(x=>x.personId===a.id).map(x=>({
         id:x.id,personId:x.personId,start:x.start,end:x.end,revision:x.revision,status:x.status,
-        proposerRole:x.proposerRole,impediment:x.impediment,attendance:attendanceView(x)
+        proposerRole:x.proposerRole,impediment:x.impediment,attendance:attendanceView(x),changeProposal:Boolean(x.changeOf)
       }))
     });
   }
@@ -340,6 +380,51 @@ const TurniDomain = (() => {
       .sort((x,y)=>x.start-y.start||x.id.localeCompare(y.id));
     return {scheduledNow:shifts.filter(x=>x.start<=now&&now<x.end),
       next:shifts.filter(x=>x.start>now).slice(0,2)};
+  }
+  // Manager-only indicators, scoped to an explicit availability request.
+  function planningIndicators(state,a,shiftId,requestId,roster) {
+    authenticate(a,roster); manage(a);
+    const row=lookup(state.shifts,shiftId);
+    let availability='unknown';
+    if(requestId!==null) {
+      const r=lookup(state.requests,requestId);
+      const answer=r.responses.find(x=>x.personId===row.personId);
+      const inside=local(row.start).slice(0,10)>=r.from&&local(row.end-1).slice(0,10)<=r.to;
+      if(r.status!=='cancelled'&&inside&&answer&&answer.status!=='pending') {
+        let covered=row.start,any=false;
+        for(const slot of answer.slots) {
+          if(overlaps(row,slot)) any=true;
+          if(slot.start<=covered&&slot.end>covered) covered=slot.end;
+        }
+        availability=covered>=row.end?'full':any?'partial':'outside';
+      }
+    }
+    const concurrent=state.shifts.filter(x=>x.id!==row.id&&x.personId!==row.personId&&
+      x.status==='confirmed'&&overlaps(row,x)).map(x=>({shiftId:x.id,personId:x.personId,
+        start:Math.max(row.start,x.start),end:Math.min(row.end,x.end),impediment:Boolean(x.impediment)}));
+    return {availability,concurrent};
+  }
+  // No implicit 24h assistance requirement: each requested interval is explicit.
+  function coverage(state,a,needs,roster) {
+    authenticate(a,roster); manage(a);
+    requireThat(Array.isArray(needs)&&needs.length<=366,'INVALID_COVERAGE');
+    return needs.map(n=>{
+      requireThat(n&&Number.isSafeInteger(n.minimum)&&n.minimum>0&&n.minimum<=100,'INVALID_COVERAGE');
+      const span=interval(n.start,n.end);
+      const confirmed=state.shifts.filter(x=>x.status==='confirmed'&&!x.impediment&&!x.noService&&overlaps(x,span));
+      const points=[...new Set([span.start,span.end,...confirmed.flatMap(x=>[Math.max(x.start,span.start),Math.min(x.end,span.end)])])].sort((a,b)=>a-b);
+      const gaps=[];
+      for(let i=0;i<points.length-1;i++){
+        const start=points[i],end=points[i+1];
+        const count=new Set(confirmed.filter(x=>x.start<=start&&x.end>=end).map(x=>x.personId)).size;
+        if(count<n.minimum) {
+          const last=gaps[gaps.length-1];
+          if(last&&last.end===start&&last.count===count) last.end=end;
+          else gaps.push({start,end,count,missing:n.minimum-count});
+        }
+      }
+      return {...span,minimum:n.minimum,gaps};
+    });
   }
   // Internal scheduler API: trusted configuration, clock, recipients and state.
   // No transport here. Persist claims by CAS before contacting any channel.
@@ -406,6 +491,6 @@ const TurniDomain = (() => {
     return {state:s,replayed:false};
   }
   return Object.freeze({empty,instant,interval,overlaps,apply,view,upcoming,
-    recordVerifiedPerformance,performanceDraft,attendanceView,notificationPlan,claimNotification,recordNotificationOutcome});
+    recordVerifiedPerformance,performanceDraft,attendanceView,notificationPlan,claimNotification,recordNotificationOutcome,planningIndicators,coverage});
 })();
 if(typeof module!=='undefined'&&module.exports) module.exports=TurniDomain;
