@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: af5aea20c9969f1150dba0c7be8f0518fc8b696c
+          ref: 43c158d5b77f67306abdb2005d16d44aa6ffac7f
           fetch-depth: 0
           persist-credentials: false
       - name: Materialize candidate in memory from verified TEST native sources
@@ -78,6 +78,11 @@ jobs:
               const s=input[variant][role][key];
               console.log('ANCHOR_CHECK',role,variant,label,typeof s==='string'?s.split(anchor).length-1:-1);
             }
+            for(const role of Object.keys(input.web))for(const variant of ['web','head']){
+              const units=Object.entries(input[variant][role]).filter(([k])=>k.endsWith('|SERVER_JS'));
+              const legacy=units.filter(([k,v])=>/function\s+(?:aggiornaTurnoMariannaTest|confermaPagamentoMariannaTest|calcolaPagamentiMarianna_)\s*\(/.test(v));
+              console.log('LEGACY_LOCAL_PATHS',role,variant,legacy.length);
+            }
             const r=C.prepare(input.web,input.head,sources);
             for(const role of Object.keys(r.web)){
               for(const candidate of [r.web[role],r.head[role]]){
@@ -94,7 +99,7 @@ jobs:
           """
               p=subprocess.run(['node','-e',js],input=json.dumps({'web':web,'head':head}),text=True,capture_output=True,env={'PATH':os.environ['PATH']},timeout=30)
               for line in p.stdout.splitlines():
-                  if re.fullmatch(r'ANCHOR_CHECK (admin|central|personal|staff) (web|head) [a-z_]+ -?[0-9]+',line) or re.fullmatch(r'CANDIDATE_SCOPE (admin|central|personal|staff) [0-9]+',line) or line=='CANDIDATE_REVIEW_OK protected central unit; editor deltas preserved; release blocked' or re.fullmatch(r'CANDIDATE_REVIEW_STOP [A-Z_]+',line):print(line,flush=True)
+                  if re.fullmatch(r'LEGACY_LOCAL_PATHS (admin|central|personal|staff) (web|head) [0-9]+',line) or re.fullmatch(r'ANCHOR_CHECK (admin|central|personal|staff) (web|head) [a-z_]+ -?[0-9]+',line) or re.fullmatch(r'CANDIDATE_SCOPE (admin|central|personal|staff) [0-9]+',line) or line=='CANDIDATE_REVIEW_OK protected central unit; editor deltas preserved; release blocked' or re.fullmatch(r'CANDIDATE_REVIEW_STOP [A-Z_]+',line):print(line,flush=True)
               require(p.returncode==0,'candidate_review_failed')
               print('READ_ONLY_REVIEW_COMPLETE; no publication or mutation',flush=True)
           except Exception as e:
