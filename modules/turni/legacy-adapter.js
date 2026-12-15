@@ -36,6 +36,27 @@ const TurniLegacyAdapter=(()=>{
     original={...raw,notes:raw.notes.slice(1)};
    return E.verify(H,digest,q,[original],effective,auditRows);
   }
+  // Explicit manager-selected ID only. No search by person/time, no write to
+  // Prestazioni, no automatic inference of a corrected registration.
+  function readManualAssociation(q){
+   check(q&&q.operation==='linkPerformance'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(q.performanceId),'INVALID_PERFORMANCE_EVIDENCE');
+   const {b,sh,audit}=sheets(),all=rows(sh,22),audits=rows(audit,6);
+   const hits=all.map((r,i)=>String(r[0])===q.performanceId?i:-1).filter(i=>i>=0);
+   const events=audits.map((r,i)=>String(r[4])===q.performanceId&&String(r[1])==='REGISTRA_PRESTAZIONE_TEST'?i:-1).filter(i=>i>=0);
+   check(hits.length===1&&events.length===1,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+   check(!sh.getRange(hits[0]+2,1,1,22).getFormulas()[0].some(Boolean)&&!audit.getRange(events[0]+2,1,1,6).getFormulas()[0].some(Boolean),'INVALID_PERFORMANCE_EVIDENCE');
+   const plans=readPlans(b);
+   check(!plans.some(p=>p.event.shiftId===q.performanceId&&p.event.action==='CORREGGI'),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+   const raw=entry(all[hits[0]]),current=effectiveRows(all,plans).filter(r=>String(r[0])===q.performanceId).map(entry);
+   const event=audits[events[0]],identity=String(event[2]||'').trim().toLowerCase();
+   const sources={amministratore:'Admin manuale TEST',marianna:'Marianna manuale TEST',assistente:'Area personale TEST'};
+   const role=String(event[3]);
+   check(Object.hasOwn(sources,role)&&raw.source===sources[role]&&identity.length>0&&(role!=='assistente'||identity===q.personId),'INVALID_PERFORMANCE_EVIDENCE');
+   check(raw.person===q.personId&&current.length===1&&current[0].person===q.personId&&['In attesa','Approvato'].includes(raw.verificationStatus)&&['In attesa','Approvato'].includes(current[0].verificationStatus),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+   // The manager's explicit association is distinct from a reservation.
+   // Return only the evidence needed by the domain, never the legacy row.
+   return {id:q.performanceId,personId:q.personId,shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered'};
+  }
   function unused(id){
    const {sh,audit}=sheets();
    return !rows(sh,22).some(r=>String(r[0])===id)&&!rows(audit,6).some(r=>String(r[4])===id);
@@ -48,7 +69,8 @@ const TurniLegacyAdapter=(()=>{
     validateLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');if(role==='staff')check(p.person===identity,'FORBIDDEN');return validate(p);},
     assertUnused(id,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');return unused(id);},
     saveLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');archive();return save(p,identity,roleMap[role],()=>verified()&&unused(p.id));},
-    readAuthoritative(q){check(verified(),'FORBIDDEN');return readAuthoritative(q);}
+    readAuthoritative(q){check(verified(),'FORBIDDEN');return readAuthoritative(q);},
+    readManualAssociation(q){check(role!=='staff'&&verified(),'FORBIDDEN');return readManualAssociation(q);}
    });
   }
   return Object.freeze({make});
