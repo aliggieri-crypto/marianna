@@ -46,7 +46,7 @@ jobs:
               controller=c['Controller'](key,transport)
               state=controller.status()
               require(api.target()==target and api.editor()==head,'state_changed')
-              print('SIGNED_TEST_STATUS',state['state'],'expired',state['expired'],'stale',bool(state['active'] and state['active']['stale']),flush=True)
+              print('SIGNED_TEST_STATUS',state['state'],'expired',state['expired'],'stale',bool(state['active'] and state['active']['stale']),'active_age_seconds',max(0,(int(__import__('time').time()*1000)-state['active']['since'])//1000) if state['active'] else 0,flush=True)
               require(state['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and not (state['active'] and state['active']['stale']),'unexpected_maintenance_state')
               print('SIGNED_STATUS_PASS: authenticated response, no pause/resume or data writes requested',flush=True)
           except Exception as e:
