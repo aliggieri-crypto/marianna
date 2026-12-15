@@ -19,8 +19,8 @@ const money=v=>Math.round(Number(v)*100);
 function context(rows,extended=true){
  const book={getSheetByName:n=>sheets[n]},sheets={
   'Prestazioni':sheet(rows,extended?[...head,...R.headers]:head),
-  'Persone':sheet([['sara','Fixture','Assistenza',10,'sì',25,'','']],['ID persona','Nome','Tipo attività','Tariffa oraria (€)','Attivo','Forfait accompagnamento (€)','','']),
-  'Pagamenti':sheet([],['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al','Ore saldate','Totale liquidato (€)','','','Note','Fonte pagamento']),
+  'Persone':sheet([['sara','Sara','Assistenza',10,'sì',25,'','']],['ID persona','Nome','Tipo attività','Tariffa oraria (€)','Attivo','Forfait accompagnamento (€)','','']),
+  'Pagamenti':sheet([],['ID pagamento','Data pagamento','Persona','Periodo dal','Periodo al','Ore saldate','Totale liquidato (€)','Confermato da','Data conferma','Note','Fonte pagamento']),
   'Dettaglio saldi':sheet([],['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione'])
  };
  const ctx=vm.createContext({book,archivioPonte_:()=>book,controlloDatePonte_:p=>({from:p.from,to:p.to}),dataPonte_:v=>String(v),denaroPonte_:money,
