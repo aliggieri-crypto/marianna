@@ -69,3 +69,18 @@ test('approval preflight ignores serialization key order but not actual data cha
  assert.equal(eq([{...reordered,unknown:true}]),false);assert.equal(eq([reordered,reordered]),false);assert.equal(eq([],true),false);assert.equal(eq([reordered],false),false);
  assert.equal(c.adminEqualPrestazioneData_([1,2],[2,1]),false);assert.equal(c.adminEqualPrestazioneData_([1,2],{0:1,1:2}),false);
 });
+
+test('approval flow calls write exactly once for equal reordered data, never for changed data or invalidated epoch',async()=>{
+ const p={id:'synthetic-1',person:'Collaboratrice test',date:'2026-01-01',status:'In attesa',paid:'Non saldato',compensation:{totalCents:2000,breakdownValid:true}};
+ const fresh={compensation:{breakdownValid:true,totalCents:2000},paid:'Non saldato',status:'In attesa',date:p.date,person:p.person,id:p.id};
+ for(const scenario of ['equal','changed','epoch','duplicate']){
+  const writes=[],feedback=[];
+  const c=vm.createContext({busy:false,scrittureVisteEconomicheAdmin_:0,adminReadEpoch_:0,descrizioneCompensoScheda:()=>({valid:true,total:'test'}),confermaInterna_:async()=>true,setBusy:()=>{},shiftCardStatus_:(_p,msg)=>feedback.push(msg),adminReadForget_:()=>{},load:()=>{},scritturaEconomicaAdmin_:(_success,_failure,invoke)=>invoke({aggiornaStatoTest:(...args)=>writes.push(args)})});
+  c.adminFreshRead_=async()=>{if(scenario==='epoch')c.adminReadEpoch_++;return {test:true,rows:scenario==='duplicate'?[fresh,fresh]:[{...fresh,...(scenario==='changed'?{status:'Rifiutato'}:{})}]};};
+  const a=html.indexOf('function adminEqualPrestazioneData_('),b=html.indexOf('function setBusy(',a),d=html.indexOf('async function changeState(',b),e=html.indexOf("$('#reload').addEventListener",d);
+  assert.ok(a>=0&&b>a&&d>b&&e>d);vm.runInContext(html.slice(a,b)+html.slice(d,e),c);
+  await c.changeState(p,'Approvato');
+  assert.deepEqual(writes,scenario==='equal'?[[p.id,'Approvato']]:[]);
+  if(scenario!=='equal')assert.ok(feedback.some(s=>s.includes('Dati cambiati')));
+ }
+});
