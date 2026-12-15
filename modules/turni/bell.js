@@ -5,7 +5,7 @@ const TurniBell=(()=>{
  const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
  const fmt=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
  const period=r=>fmt.format(new Date(r.start))+' – '+fmt.format(new Date(r.end));
- const titles={shiftCreated:'Nuovo turno',weeklySeriesCreated:'Nuova serie di turni',shiftResponded:'Risposta alla proposta',shiftChangeProposed:'Proposta di modifica del turno',shiftCancelled:'Turno annullato',shiftReplaced:'Turno sostituito',impedimentReported:'Impedimento segnalato'};
+ const titles={shiftCreated:'Nuovo turno',weeklySeriesCreated:'Nuova serie di turni',shiftResponded:'Risposta alla proposta',shiftChangeProposed:'Proposta di modifica del turno',shiftCancelled:'Turno annullato',shiftReplaced:'Turno sostituito',impedimentReported:'Impedimento segnalato',attendanceCorrectionRequested:'Richiesta correzione timbrature',attendanceCorrectionApproved:'Correzione timbrature approvata',attendanceCorrectionRejected:'Correzione timbrature rifiutata'};
  function project(D,state,actor,roster,names,now,cfg,digest,journalOnly=false){
   check(actor&&['admin','owner','staff'].includes(actor.role)&&typeof digest==='function'&&Number.isSafeInteger(now)&&cfg&&Number.isSafeInteger(cfg.activeFrom)&&cfg.activeFrom>0,'INVALID_NOTICE_CONFIG');
   D.view(state,actor,roster);
@@ -56,7 +56,7 @@ const TurniBell=(()=>{
   for(const n of plan.candidates){
    if(n.channel!=='portal'||n.recipientId!==actor.id||(staff?n.kind!=='reminder':n.kind!=='review'))continue;
    const r=byId.get(n.shiftId);if(!r)continue;
-   const reviewTitles={performanceSaveUncertain:'Registrazione della prestazione da verificare',performanceNotWritten:'Tentativo non eseguito da sbloccare',missingClockIn:'Entrata non timbrata',missingClockOut:'Uscita non timbrata',overnightReview:'Turno oltre mezzanotte da verificare',dstReview:'Cambio ora da verificare',timeCorrectionRequired:'Orari effettivi da verificare',performanceAnnulled:'Prestazione collegata annullata',draftNotSaved:'Bozza da completare'};
+   const reviewTitles={attendanceCorrectionPending:'Correzione timbrature in attesa di verifica',performanceSaveUncertain:'Registrazione della prestazione da verificare',performanceNotWritten:'Tentativo non eseguito da sbloccare',missingClockIn:'Entrata non timbrata',missingClockOut:'Uscita non timbrata',overnightReview:'Turno oltre mezzanotte da verificare',dstReview:'Cambio ora da verificare',timeCorrectionRequired:'Orari effettivi da verificare',performanceAnnulled:'Prestazione collegata annullata',draftNotSaved:'Bozza da completare'};
    const title=staff?'Promemoria del prossimo turno':reviewTitles[n.reason]||'Turno da verificare';
    const detail=(staff?'':(names[r.personId]||'Collaboratrice')+' · ')+period(r)+(staff?'':' · Controlla il calendario e le prestazioni.');
    add(['due',n.key],n.due,title,detail,{kind:'shift',id:r.id});
