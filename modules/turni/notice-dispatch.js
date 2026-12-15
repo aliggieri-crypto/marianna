@@ -5,6 +5,7 @@ const TurniNoticeDispatch=(()=>{
  const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
  function create({repository,clock,config,recipients,withGuard,verifyFresh,deliver,preflight=null}){
   check(repository&&[clock,config,recipients,withGuard,verifyFresh,deliver].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
+  check(preflight===null||typeof preflight==='function','SERVER_NOT_CONFIGURED');
   function run(limit=10){
    check(Number.isSafeInteger(limit)&&limit>=1&&limit<=50,'INVALID_LIMIT');
    const outcome={attempted:0,sent:0,uncertain:0,skipped:0};
@@ -16,7 +17,10 @@ const TurniNoticeDispatch=(()=>{
      const cfg=config(),r=recipients();
      if(!cfg||cfg.enabled!==true)break;
      const plan=repository.planNotifications(clock(),cfg,r.adminIds,r.roster);
-     const candidate=plan.candidates.find(c=>!omitted.has(c.key));if(!candidate)break;
+     const available=plan.candidates.filter(c=>!omitted.has(c.key));
+     if(!available.length)break;
+     const offset=preflight?Math.floor(clock()/60000)%available.length:0;
+     const candidate=available[offset];
      omitted.add(candidate.key);
      const claim=repository.claimNotice(plan.version,candidate.key,clock(),cfg,r.adminIds,r.roster,preflight?(notice,context)=>{
        lease.assertActive();return preflight(notice,lease,context)===true;
