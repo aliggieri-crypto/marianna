@@ -24,7 +24,7 @@ function context(role,rows,{payments=[],details=[],plans=[],today='2026-12-20'}=
   'Dettaglio saldi':sheet(details,['ID pagamento','ID prestazione','Compenso saldato (€)','Data associazione']),
   'Monte ore assistenti':sheet([['sara','2026-01-01',1200,'timestamp','fixture'],['sonia','2026-01-01',1200,'timestamp','fixture']],['ID persona','Decorrenza','Minuti settimanali','Data registrazione','Registrato da'])
  };
- const ctx=vm.createContext({book,console,Utilities:{formatDate:(v,z,f)=>f==='yyyy-MM-dd'?today:String(v)}});
+ const ctx=vm.createContext({Date:class extends Date{static now(){return Date.parse('2027-01-03T00:00:00Z');}},book,console,Utilities:{formatDate:(v,z,f)=>f==='yyyy-MM-dd'?today:String(v)}});
  vm.runInContext(R.runtimeSource(read('modules/turni/domain.js'),read('modules/turni/service-interval.js'))+J.runtimeSource()+P.runtimeSource(),ctx);
  vm.runInContext(j.common,ctx);
  if(role==='staff')vm.runInContext(p.staff,ctx);
@@ -112,6 +112,17 @@ test('approved start-day attribution: month, week and configuration boundary, bo
    const result=call(ctx,'monteCalcola_("sara",m.from,m.to,"2027-01-02",history,rows)',{m,history,rows});
    assert.equal(result.total.expected,300);
    assert.equal(result.total.actual,480);
+  }
+ }
+});
+
+test('monte ore excludes an explicit interval until its exact end instant',()=>{
+ for(const role of ['central','staff']){
+  const ctx=context(role,[night()],{today:'2026-12-16'});
+  const input={person:'sara',from:'2026-12-15',to:'2026-12-16'};
+  for(const [now,expected] of [['2026-12-16T04:59:59Z',0],['2026-12-16T05:00:00Z',480]]){
+   ctx.Date=class extends Date{static now(){return Date.parse(now);}};
+   assert.equal(call(ctx,'leggiMonteOrePonteTest_(input)',{input}).people[0].total.actual,expected);
   }
  }
 });
