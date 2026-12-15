@@ -10,9 +10,9 @@ const m='appsscript|JSON';
 function fixture(){
  const web={
   central:{'Codice|SERVER_JS':read('backend/PonteArchivioPrivatoTest.gs'),[m]:'{"runtimeVersion":"V8"}','NotifichePonteTest|SERVER_JS':'// retained'},
-  admin:{'PonteAdminClientTest|SERVER_JS':read('backend/PonteAdminClientTest.gs'),[m]:'{}'},
-  personal:{'Codice|SERVER_JS':read('backend/PonteIdentitaMariannaTest.gs'),[m]:'{}'},
-  staff:{'Codice|SERVER_JS':read('backend/Prestazioni.gs'),[m]:'{}'}
+  admin:{'Admin|HTML':read('backend/Admin.html'),'PonteAdminClientTest|SERVER_JS':read('backend/PonteAdminClientTest.gs'),[m]:'{}'},
+  personal:{'PonteMarianna|HTML':read('backend/PonteMarianna.html'),'Codice|SERVER_JS':read('backend/PonteIdentitaMariannaTest.gs'),[m]:'{}'},
+  staff:{'AreaPersonale|HTML':read('backend/AreaPersonale.html'),'Codice|SERVER_JS':read('backend/Prestazioni.gs'),[m]:'{}'}
  };
  const head=JSON.parse(JSON.stringify(web));
  Object.assign(head.central,{'AttivaCorrezioniTest|SERVER_JS':'// private owner helper','VerificaCanaleCorrezioniTest|SERVER_JS':'// private review helper',[m]:'{"runtimeVersion":"V8","extra":"private delta"}'});
@@ -25,7 +25,7 @@ test('offline candidate preserves manifests, maintenance route and all editor-on
  assert.equal(JSON.stringify({web,head}),before);
  assert.equal(r.executable,false);assert.equal(r.releaseAllowed,false);
  assert.ok(r.blockers.includes('PROTECTED_CENTRAL_UNIT'));
- assert.deepEqual(r.changes,{central:['Codice|SERVER_JS','TurniBridgeCandidateTest|SERVER_JS'],admin:['PonteAdminClientTest|SERVER_JS'],personal:['Codice|SERVER_JS'],staff:['Codice|SERVER_JS']});
+ assert.deepEqual(r.changes,{central:['Codice|SERVER_JS','TurniBridgeCandidateTest|SERVER_JS'],admin:['Admin|HTML','PonteAdminClientTest|SERVER_JS'],personal:['Codice|SERVER_JS','PonteMarianna|HTML'],staff:['AreaPersonale|HTML','Codice|SERVER_JS']});
  for(const role of Object.keys(web)){assert.equal(r.web[role][m],web[role][m]);assert.equal(r.head[role][m],head[role][m]);}
  assert.equal(r.web.central['NotifichePonteTest|SERVER_JS'],'// retained');
  assert.equal(r.web.staff['VerificaCanaleCorrezioniTest|SERVER_JS'],undefined);
@@ -67,4 +67,14 @@ test('new portal wrappers expose only role-specific actions and delegate auth to
   assert.throws(()=>vm.runInContext(name+'('+(role==='staff'?"'fixture-token',":"")+"'maintenanceNotificationsV1',{})",ctx));
   assert.equal(calls.length,1);
  }
+});
+
+test('portal UI patches preserve original navigation and add one section with fixed authenticated transport',()=>{
+ const r=prepared();
+ for(const [role,key,fn] of [['admin','Admin|HTML','turniAdminCandidateTest'],['personal','PonteMarianna|HTML','turniMariannaCandidateTest'],['staff','AreaPersonale|HTML','turniStaffCandidateTest']]){
+  const html=r.web[role][key];assert.equal(html.split('id="turniPortalRoot"').length,2);assert.ok(html.includes(fn));assert.ok(!html.includes('Anteprima ruolo'));
+  const src=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'));new vm.Script(src);
+ }
+ const {web,head}=fixture();for(const a of [web,head])a.staff['AreaPersonale|HTML']=a.staff['AreaPersonale|HTML'].replace('const sectionNames={','const missingNames={');
+ assert.throws(()=>C.prepare(web,head,sources),e=>e.code==='PORTAL_ANCHOR_MISMATCH');
 });
