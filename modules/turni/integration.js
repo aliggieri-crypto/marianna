@@ -5,9 +5,9 @@ const TurniIntegration=(()=>{
  const fail=code=>{throw Object.assign(Error(code),{code});};
  const check=(v,code)=>{if(!v)fail(code);};
  const roles=Object.freeze({
-  adminTurniViewTest:'admin',adminTurniCommandTest:'admin',adminTurniRecoveryTest:'admin',adminTurniReportTest:'admin',adminTurniDraftTest:'admin',
-  turniViewTest:'owner',turniCommandTest:'owner',turniReportTest:'owner',turniDraftTest:'owner',
-  staffTurniViewTest:'staff',staffTurniCommandTest:'staff',staffTurniReportTest:'staff',staffTurniDraftTest:'staff'
+  adminTurniViewTest:'admin',adminTurniCommandTest:'admin',adminTurniRecoveryTest:'admin',adminTurniReportTest:'admin',adminTurniDraftTest:'admin',adminTurniReconcileTest:'admin',
+  turniViewTest:'owner',turniCommandTest:'owner',turniReportTest:'owner',turniDraftTest:'owner',turniReconcileTest:'owner',
+  staffTurniViewTest:'staff',staffTurniCommandTest:'staff',staffTurniReportTest:'staff',staffTurniDraftTest:'staff',staffTurniSaveTest:'staff',staffTurniReconcileTest:'staff'
  });
  const own=(obj,key)=>Object.prototype.hasOwnProperty.call(obj,key);
  const localFmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -26,7 +26,7 @@ const TurniIntegration=(()=>{
   if(a.slice(0,4)<'2020'||a.slice(0,4)>'2100')return {...base,blockReason:'DATE_REVIEW'};
   return {...base,legacyFields:{person:draft.personId,date:a.slice(0,10),start:a.slice(11),end:b.slice(11)}};
  }
- function create({D,R,S,E,port,digest,clock,enabled,verifyManager,verifyStaff,stillAuthorized,readPeople}){
+ function create({D,R,S,E,port,digest,clock,enabled,verifyManager,verifyStaff,stillAuthorized,readPeople,performance=null}){
   check([digest,clock,enabled,verifyManager,verifyStaff,stillAuthorized,readPeople].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
   // One invocation gets one request-local context. No global mutable identity.
   function handle(action,request){
@@ -61,13 +61,33 @@ const TurniIntegration=(()=>{
     };
     const lockedPort={...port,exclusive:fn=>port.exclusive(()=>{recheck();return fn();})};
     const repository=R.create(D,lockedPort,digest);
+    const perfEnabled=()=>performance?.enabled(role,identity)===true;
+    if(action.endsWith('SaveTest')||action.endsWith('ReconcileTest')){
+     check(perfEnabled()&&JSON.stringify(payload).length<=1800,'INVALID_COMMAND');
+     const actor={role,id:role==='staff'?identity:'mgr-'+digest('turni-manager-v1:'+identity.trim().toLowerCase())};
+     const handoff=performance.make(identity,role,actor,repository);
+     let result;
+     if(action.endsWith('SaveTest')){
+      check(role==='staff'&&Object.keys(payload).sort().join(',')==='expectedRevision,operationId,payload,shiftId','INVALID_COMMAND');
+      check(payload.payload&&payload.payload.person===identity,'FORBIDDEN');
+      result=handoff.submit(actor,roster,payload);
+     }else{
+      check(Object.keys(payload).join(',')==='shiftId'&&typeof payload.shiftId==='string','INVALID_COMMAND');
+      result=handoff.reconcile(actor,roster,payload.shiftId);
+     }
+     return {ok:true,role,data:result};
+    }
     if(action.endsWith('ReportTest')||action.endsWith('DraftTest')){
      check(JSON.stringify(payload).length<=2000,'INVALID_COMMAND');
      const actor={role,id:role==='staff'?identity:'mgr-'+digest('turni-manager-v1:'+identity.trim().toLowerCase())};
      let data;
      if(action.endsWith('DraftTest')){
       check(Object.keys(payload).join(',')==='shiftId'&&typeof payload.shiftId==='string','INVALID_COMMAND');
-      data=repository.readProjection(actor,roster,state=>draftForLegacy(D,D.performanceDraft(state,actor,payload.shiftId,roster)));
+      data=repository.readProjection(actor,roster,state=>{
+       const draft=draftForLegacy(D,D.performanceDraft(state,actor,payload.shiftId,roster));
+       const row=state.shifts.find(s=>s.id===payload.shiftId);
+       return {...draft,canSubmit:role==='staff'&&perfEnabled()&&!!draft.legacyFields&&!row.performanceIntent&&!lockedPort.pending()};
+      });
      }else{
       check(Object.keys(payload).every(k=>['from','to','personId','status'].includes(k)),'INVALID_COMMAND');
       data=repository.readProjection(actor,roster,state=>{
@@ -89,7 +109,7 @@ const TurniIntegration=(()=>{
       attendance:manager?D.attendanceView(s):s.attendance
      })).map(s=>({...s,attendance:{status:s.attendance.status,clockInAt:s.attendance.clockInAt,clockOutAt:s.attendance.clockOutAt}}));
      return {...result,data:{...result.data,shifts},context:{serverNow:clock(),personId:manager?null:identity,
-      people:people.filter(p=>manager||p.id===identity).map(p=>({id:p.id,name:p.name}))}};
+      performanceEnabled:perfEnabled(),people:people.filter(p=>manager||p.id===identity).map(p=>({id:p.id,name:p.name}))}};
     }
     return result;
    }catch(e){
