@@ -156,7 +156,7 @@ def main():
         print("APPROVAL_SCOPED_PREFLIGHT_OK; no publication or mutation",flush=True);return
     request=os.environ["RELEASE_REQUEST"]
     require(re.fullmatch(r"[a-f0-9]{32}",request) is not None,"invalid_request")
-    binding={"operation":"TEST_APPROVAL_HOTFIX","environment":"TEST","candidate":PIN,"digest":digest,"request":request,"executor":os.environ["GITHUB_SHA"],"evidence":"49571560381-49571647028-49575916502"}
+    binding={"operation":"TEST_APPROVAL_HOTFIX","environment":"TEST","candidate":PIN,"digest":digest,"request":request,"executor":m["git"]("rev-parse","HEAD").decode().strip(),"evidence":"49571560381-49571647028-49575916502"}
     record=private_approval(doc,token,binding)
     def authorized():
         return private_approval(doc,token,binding)==record
