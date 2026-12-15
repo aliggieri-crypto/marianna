@@ -92,6 +92,28 @@ const TurniPortalTools=(()=>{
   }
   return out;
  }
- return Object.freeze({planning,availability,changes,instant,date,slot,slots,form,interval,it});
+ // Planning-only indicator, never a statement about actual presence.
+ function gaps(shifts,start,end,minimum){
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start>=end||!Number.isInteger(minimum)||minimum<1||minimum>100)fail();
+  const active=shifts.filter(s=>s.status==='confirmed'&&!s.impediment&&s.attendance.status!=='notPerformed'&&s.start<end&&s.end>start);
+  const edges=[...new Set([start,end,...active.flatMap(s=>[Math.max(start,s.start),Math.min(end,s.end)])])].sort((a,b)=>a-b);
+  const out=[];
+  for(let i=0;i<edges.length-1;i++){
+   const a=edges[i],b=edges[i+1],count=new Set(active.filter(s=>s.start<b&&s.end>a).map(s=>s.personId)).size;
+   if(count<minimum){const prev=out.at(-1);if(prev&&prev.end===a&&prev.count===count)prev.end=b;else out.push({start:a,end:b,count});}
+  }
+  return out;
+ }
+ function coverage(ctx,shifts){
+  const result=el('div'),f=form('Verifica copertura programmata',v=>{
+   const range=interval(v),minimum=Number(v.minimum),items=gaps(shifts,Date.parse(range.start),Date.parse(range.end),minimum);
+   result.replaceChildren(el('p',items.length?'Fasce con copertura inferiore al minimo indicato:':'Copertura programmata sufficiente per questa fascia.'));
+   for(const g of items)result.append(el('p',slot(g)+' · '+g.count+' su '+minimum));
+  },'Verifica fascia');
+  timeFields(f,ctx.serverNow,ctx.serverNow+3600000);f.field('minimum','Numero minimo di collaboratrici','1');
+  f.box.append(el('p','Verifica solo la fascia richiesta, non le presenze effettive. Non salva un fabbisogno permanente.'),result);
+  return f.box;
+ }
+ return Object.freeze({planning,availability,changes,coverage,gaps,instant,date,slot,slots,form,interval,it});
 })();
 if(typeof module!=='undefined'&&module.exports)module.exports=TurniPortalTools;
