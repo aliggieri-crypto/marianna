@@ -1,0 +1,193 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+const D=require('./domain'),R=require('./repository'),P=require('./sheets-port');
+const digest=text=>crypto.createHash('sha256').update(text,'utf8').digest('hex');
+const copy=x=>JSON.parse(JSON.stringify(x));
+const title='Marianna – archivio test prestazioni (non usare per dati reali)';
+const archiveId='synthetic-test-archive';
+const roster=['staff-a','staff-b'],admin={role:'admin',id:'admin-a'},a={role:'staff',id:'staff-a'},b={role:'staff',id:'staff-b'};
+const now=Date.parse('2026-12-15T07:00:00Z'),at=h=>D.instant('2026-12-16T'+h+'+01:00');
+const create={id:'create',type:'createShift',entityId:'shift-a',personId:a.id,start:'2026-12-16T09:30+01:00',end:'2026-12-16T13:00+01:00',mode:'agreed'};
+const punch={id:'punch',type:'clockIn',entityId:'shift-a',expectedRevision:1};
+const err=(fn,code)=>assert.throws(fn,e=>e.code===code);
+function fixture(){
+  const initial=P.initialRows(R,D,digest);
+  const ids=Object.fromEntries(Object.keys(initial).map((n,i)=>[n,100+i]));
+  let data=Object.fromEntries(Object.entries(initial).map(([k,v])=>[k,copy(v)]));
+  data.legacy=[['Prestazioni'],['synthetic legacy data']];
+  let held=false,allowed=true,lockBusy=false,bookTitle=title,zone='Europe/Rome',bookId=archiveId,mode='ok',faultCall=2;
+  const formulaCells=new Set();
+  const stats={batches:[],locks:0,releases:0,flushes:0};
+  const sheet=(key)=>({
+    getSheetId:()=>ids[key],
+    getLastColumn:()=>Math.max(...data[key].map(r=>r.length)),
+    getLastRow:()=>data[key].length,
+    getRange(row,col,n,w){
+      assert.ok(held);
+      return {
+        getValues:()=>Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>data[key][row-1+i]?.[col-1+j]??'')),
+        getFormulas:()=>Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>formulaCells.has([key,row-1+i,col-1+j].join(':'))?'=1+1':''))
+      };
+    }
+  });
+  const services={
+    LockService:{getScriptLock:()=>({tryLock(){
+      if(lockBusy)return false;
+      assert.equal(held,false);held=true;stats.locks++;return true;
+    },releaseLock(){assert.equal(held,true);held=false;stats.releases++;}})},
+    SpreadsheetApp:{openById(id){
+      assert.ok(held);assert.equal(id,archiveId);
+      return {getId:()=>bookId,getName:()=>bookTitle,getSpreadsheetTimeZone:()=>zone,
+        getSheetByName(name){const key=Object.keys(P.names).find(k=>P.names[k]===name);return key&&data[key]?sheet(key):null;}};
+    },flush(){assert.ok(held);stats.flushes++;}},
+    Sheets:{Spreadsheets:{batchUpdate(body,id){
+      assert.ok(held);assert.equal(id,archiveId);
+      const call=stats.batches.push(copy(body));
+      if(mode==='before'&&call===faultCall)throw Error('transport before write');
+      const next=copy(data);
+      for(const request of body.requests){
+        const op=request.updateCells||request.appendCells;
+        assert.ok(op);assert.equal(op.fields,'userEnteredValue');
+        const key=Object.keys(ids).find(k=>ids[k]===(op.start?.sheetId??op.sheetId));
+        assert.ok(key);assert.notEqual(key,'legacy');
+        const decode=row=>row.values.map(c=>{
+          const v=c.userEnteredValue;
+          assert.equal(Object.keys(v).length,1);
+          assert.ok('stringValue' in v||'numberValue' in v);
+          return v.stringValue??v.numberValue;
+        });
+        if(request.appendCells)next[key].push(...op.rows.map(decode));
+        else op.rows.forEach((row,i)=>{
+          const index=op.start.rowIndex+i;
+          next[key][index]??=[];
+          decode(row).forEach((value,j)=>{next[key][index][op.start.columnIndex+j]=value;});
+        });
+      }
+      data=next;
+      if(mode==='after'&&call===faultCall)throw Error('transport after write');
+      return {};
+    }}}
+  };
+  const config={environment:'TEST',archiveId,archiveTitle:title,sheetIds:{...ids},assertWriter:()=>allowed};
+  const port=(over={})=>P.create(R,services,{...config,...over},digest);
+  return {port,repo:()=>R.create(D,port(),digest),stats,config,services,
+    data:()=>copy(data),alter:fn=>fn(data),formula:key=>formulaCells.add(key),
+    allow:v=>allowed=v,busy:v=>lockBusy=v,title:v=>bookTitle=v,zone:v=>zone=v,identity:v=>bookId=v,
+    fault:(v,n=2)=>{mode=v;faultCall=n;}};
+}
+test('initial six tables are separate and have valid empty digest',()=>{
+  const f=fixture(),p=f.port();
+  assert.equal(Object.keys(P.names).length,6);
+  assert.deepEqual(p.exclusive(()=>R.decode(p.load(),digest)),{...D.empty(),notificationLedger:[]});
+  assert.equal(f.stats.batches.length,0);
+});
+test('single central lock; denied lock or unauthorized writer cannot access storage',()=>{
+  const f=fixture(),p=f.port();
+  err(()=>p.load(),'CENTRAL_LOCK_REQUIRED');
+  err(()=>p.exclusive(()=>p.exclusive(()=>{})),'NESTED_CENTRAL_LOCK');
+  f.busy(true);err(()=>p.exclusive(()=>{}),'CENTRAL_LOCK_BUSY');
+  f.busy(false);f.allow(false);err(()=>f.repo().view(admin,roster),'CENTRAL_WRITER_NOT_AUTHORIZED');
+  assert.equal(f.stats.batches.length,0);assert.equal(f.stats.locks,f.stats.releases);
+});
+test('TEST archive, title, timezone, and sheet binding are mandatory',()=>{
+  const f=fixture();
+  err(()=>f.port({environment:'PROD'}),'ARCHIVE_NOT_AUTHORIZED');
+  err(()=>f.port({archiveTitle:'wrong'}),'ARCHIVE_NOT_AUTHORIZED');
+  f.identity('other');err(()=>f.repo().view(admin,roster),'ARCHIVE_NOT_AUTHORIZED');f.identity(archiveId);
+  f.title('other');err(()=>f.repo().view(admin,roster),'ARCHIVE_NOT_AUTHORIZED');f.title(title);
+  f.zone('UTC');err(()=>f.repo().view(admin,roster),'ARCHIVE_NOT_AUTHORIZED');f.zone('Europe/Rome');
+  const bad={...f.config.sheetIds,meta:999};
+  const p=f.port({sheetIds:bad});err(()=>p.exclusive(()=>p.load()),'INVALID_SHEET_BINDING');
+  assert.equal(f.stats.batches.length,0);
+});
+
+test('schema mismatch, missing sheet, formulas and corruption stop before writes',()=>{
+  const f=fixture();f.alter(x=>x.shifts[0][0]='wrong');
+  err(()=>f.repo().execute(admin,create,now,roster),'INVALID_SHEET_SCHEMA');
+  f.alter(x=>x.shifts[0][0]='Chiave');f.formula('shifts:0:0');
+  err(()=>f.repo().execute(admin,create,now,roster),'FORMULA_IN_STORAGE');
+  const g=fixture();g.alter(x=>delete x.shifts);
+  err(()=>g.repo().view(admin,roster),'INVALID_SHEET_BINDING');
+  const h=fixture();h.alter(x=>x.meta[1][2]='0'.repeat(64));
+  err(()=>h.repo().execute(admin,create,now,roster),'STORAGE_DIGEST_MISMATCH');
+  assert.equal(f.stats.batches.length+g.stats.batches.length+h.stats.batches.length,0);
+});
+test('begin, atomic records plus marker, finish; no legacy writes and no replay duplication',()=>{
+  const f=fixture(),r=f.repo(),legacy=f.data().legacy;
+  assert.equal(r.execute(admin,create,now,roster).replayed,false);
+  assert.equal(f.stats.batches.length,3);
+  assert.equal(f.stats.batches[0].requests.length,1);
+  assert.equal(f.stats.batches[1].requests.length,4);
+  const d=f.data();assert.equal(d.meta[1][1],1);assert.equal(d.meta[1][3],'create');assert.equal(d.meta[1][4],'');
+  assert.deepEqual(d.legacy,legacy);
+  assert.equal(f.repo().execute(admin,create,now,roster).replayed,true);
+  assert.equal(f.stats.batches.length,3);
+  assert.equal(r.view(a,roster).data.shifts.length,1);assert.equal(r.view(b,roster).data.shifts.length,0);
+  assert.equal(r.view(a,roster).data.receipts,undefined);
+});
+test('update existing row by stable key, append history; physical row order not identity',()=>{
+  const f=fixture(),r=f.repo();
+  r.execute(admin,create,now,roster);
+  r.execute(admin,{...create,id:'other',entityId:'shift-b',personId:b.id},now,roster);
+  f.alter(x=>{[x.shifts[1],x.shifts[2]]=[x.shifts[2],x.shifts[1]];});
+  r.execute(a,punch,at('09:30'),roster);
+  const rows=f.data().shifts;
+  assert.equal(rows[1][0],'shift-b');assert.equal(rows[2][0],'shift-a');
+  assert.equal(JSON.parse(rows[2][2]).attendance.inAt,at('09:30'));
+  assert.equal(f.data().journal.length,4);
+  assert.equal(f.stats.batches[7].requests.filter(x=>x.updateCells).length,2);
+});
+test('staff denied before any mutation; literal formula-like reason stays stringValue',()=>{
+  const f=fixture(),r=f.repo();
+  err(()=>r.execute(b,create,now,roster),'FORBIDDEN');assert.equal(f.stats.batches.length,0);
+  r.execute(admin,create,now,roster);
+  r.execute(a,{id:'imp',type:'reportImpediment',entityId:'shift-a',expectedRevision:1,reason:'=1+1'},now,roster);
+  assert.equal(JSON.parse(f.data().shifts[1][2]).impediment.reason,'=1+1');
+  assert.ok(JSON.stringify(f.stats.batches).includes('stringValue'));
+  assert.ok(!JSON.stringify(f.stats.batches).includes('formulaValue'));
+});
+test('lost commit response reconciled without resubmitting batch',()=>{
+  const f=fixture();f.fault('after');
+  const r=f.repo().execute(admin,create,now,roster);
+  assert.equal(r.recovered,true);assert.equal(f.stats.batches.length,3);
+  assert.equal(f.data().meta[1][4],'');
+  assert.equal(f.repo().execute(admin,create,now,roster).replayed,true);
+  assert.equal(f.stats.batches.length,3);
+});
+test('uncertain commit with old snapshot blocks mutation across fresh port instances',()=>{
+  const f=fixture();f.fault('before');
+  err(()=>f.repo().execute(admin,create,now,roster),'STORAGE_RECONCILIATION_REQUIRED');
+  assert.equal(f.data().meta[1][1],0);assert.ok(f.data().meta[1][4]);
+  assert.equal(f.repo().view(admin,roster).writeBlocked,true);
+  assert.equal(f.repo().recover().status,'reviewRequired');
+  err(()=>f.repo().execute(admin,create,now,roster),'STORAGE_RECONCILIATION_REQUIRED');
+  assert.equal(f.stats.batches.length,2);
+});
+test('lost begin response never reaches commit, even if intent was stored',()=>{
+  const f=fixture();f.fault('after',1);
+  assert.throws(()=>f.repo().execute(admin,create,now,roster),/transport after write/);
+  assert.equal(f.stats.batches.length,1);assert.equal(f.data().meta[1][1],0);
+  assert.equal(f.repo().recover().status,'reviewRequired');
+});
+test('lost finish response does not duplicate already committed operation',()=>{
+  const f=fixture();f.fault('after',3);
+  assert.throws(()=>f.repo().execute(admin,create,now,roster),/transport after write/);
+  assert.equal(f.data().meta[1][1],1);assert.equal(f.data().meta[1][4],'');
+  assert.equal(f.repo().execute(admin,create,now,roster).replayed,true);
+  assert.equal(f.stats.batches.length,3);
+});
+test('changed baseline and intent mismatch rejected before batch',()=>{
+  const f=fixture(),p=f.port(),image=f.repo().view(admin,roster);
+  assert.equal(image.data.version,0);
+  p.exclusive(()=>{
+    const s=p.load(),next=D.apply(D.empty(),admin,create,now,roster).state,encoded=R.encode(next,digest);
+    const intent={operationId:'create',fromVersion:s.version,fromDigest:s.digest,toVersion:encoded.version,toDigest:encoded.digest};
+    err(()=>p.begin({...intent,fromVersion:1}),'STALE_STORAGE_BASELINE');
+    p.begin(intent);
+    err(()=>p.commit({...intent,operationId:'other'},R.diff(s,encoded)),'STORAGE_INTENT_MISMATCH');
+    err(()=>p.finish(intent),'STORAGE_COMMIT_UNVERIFIED');
+  });
+  assert.equal(f.stats.batches.length,1);
+});
