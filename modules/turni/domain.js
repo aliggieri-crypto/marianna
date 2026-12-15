@@ -109,7 +109,7 @@ const TurniDomain = (() => {
     return s.shifts.some(x=>x.status==='proposed'&&x.changeOf===key);
   }
   function changeable(row) {
-    requireThat(!row.attendance&&!row.performance&&!row.noService,'ATTENDANCE_REVIEW_REQUIRED');
+    requireThat(!row.attendance&&!row.performance&&!row.noService&&!row.performanceIntent,'ATTENDANCE_REVIEW_REQUIRED');
   }
   function canonical(v) {
     if(v===null||typeof v==='string'||typeof v==='boolean') return JSON.stringify(v);
@@ -134,7 +134,9 @@ const TurniDomain = (() => {
     requireThat(c&&typeof c==='object'&&!Array.isArray(c),'INVALID_COMMAND');
     id(c.id); const fingerprint=canonical(c);
     // Verified performance events use a private adapter boundary, not a browser command.
+    const reservationCommand=c.type==='reservePerformanceSave';
     const verifiedCommand=['linkPerformance','voidPerformanceLink'].includes(c.type);
+    requireThat(!reservationCommand||evidence&&evidence.kind==='validatedPerformanceSave','VERIFIED_PERFORMANCE_REQUIRED');
     requireThat(!verifiedCommand||evidence!==null,'VERIFIED_PERFORMANCE_REQUIRED');
     if(verifiedCommand) {
       requireThat(evidence&&evidence.id===c.performanceId&&evidence.shiftId===c.entityId&&
@@ -300,6 +302,20 @@ const TurniDomain = (() => {
         result=mark(s,a,c,row,now,prev,c.type==='clockIn'?'clockedIn':'clockedOut');
         break;
       }
+      case 'reservePerformanceSave': {
+        fields(c,['entityId','expectedRevision','performanceId','payloadDigest']);
+        row=lookup(s.shifts,c.entityId); own(a,row.personId); revision(row,c.expectedRevision);
+        requireThat(row.status==='confirmed'&&!row.noService,'INVALID_TRANSITION');
+        requireThat(row.attendance&&row.attendance.outAt!==null,'CLOCK_OUT_REQUIRED');
+        requireThat(!row.performance||row.performance.status==='annulled','PERFORMANCE_ALREADY_LINKED');
+        requireThat(!row.performanceIntent,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+        requireThat(typeof c.performanceId==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(c.performanceId)&&/^[a-f0-9]{64}$/.test(c.payloadDigest),'INVALID_COMMAND');
+        requireThat(evidence.id===c.performanceId&&evidence.shiftId===row.id&&evidence.personId===row.personId&&evidence.payloadDigest===c.payloadDigest,'INVALID_PERFORMANCE_EVIDENCE');
+        requireThat(!s.shifts.some(x=>x.performanceIntent&&x.performanceIntent.id===c.performanceId||x.performance&&x.performance.id===c.performanceId||(x.performanceHistory||[]).some(y=>y.id===c.performanceId)),'PERFORMANCE_ID_ALREADY_USED');
+        prev=copy(row);
+        row.performanceIntent={id:c.performanceId,payloadDigest:c.payloadDigest,actorId:a.id,actorRole:a.role,reservedAt:now};
+        row.revision++;result=mark(s,a,c,row,now,prev,'performanceSaveReserved');break;
+      }
       case 'linkPerformance':
       case 'voidPerformanceLink': {
         fields(c,['entityId','expectedRevision','performanceId']);
@@ -309,6 +325,10 @@ const TurniDomain = (() => {
         requireThat(row.status==='confirmed','INVALID_TRANSITION');
         prev=copy(row);
         if(c.type==='linkPerformance') {
+          if(row.performanceIntent){
+            requireThat(row.performanceIntent.id===c.performanceId&&row.performanceIntent.payloadDigest===evidence.payloadDigest&&evidence.origin==='reservedSave','INVALID_PERFORMANCE_EVIDENCE');
+            requireThat(manager(a)||row.performanceIntent.actorId===a.id,'FORBIDDEN');
+          }
           requireThat(!row.performance||row.performance.status==='annulled','PERFORMANCE_ALREADY_LINKED');
           requireThat(!row.noService,'REVIEW_CLOSED');
           // Check current AND historical links, so a voided ID cannot be reused.
@@ -318,6 +338,7 @@ const TurniDomain = (() => {
             row.performanceHistory=(row.performanceHistory||[]).concat([copy(row.performance)]);
           }
           row.performance={id:c.performanceId,status:'registered'};
+          if(row.performanceIntent)delete row.performanceIntent;
         } else {
           requireThat(row.performance&&row.performance.id===c.performanceId&&
             row.performance.status==='registered','PERFORMANCE_LINK_MISMATCH');
@@ -335,6 +356,7 @@ const TurniDomain = (() => {
         requireThat(!row.performance||row.performance.status!=='registered','PERFORMANCE_ALREADY_LINKED');
         prev=copy(row);
         if(c.type==='resolveNoService') {
+          requireThat(!row.performanceIntent,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
           requireThat(!row.noService,'REVIEW_CLOSED');
           row.noService={reason:text(c.reason),actorId:a.id,at:now};
         } else {
@@ -390,6 +412,10 @@ const TurniDomain = (() => {
     requireThat(c&&['linkPerformance','voidPerformanceLink'].includes(c.type),'INVALID_COMMAND');
     return execute(state,a,c,now,roster,evidence||null);
   }
+  function reserveVerifiedPerformanceSave(state,a,c,now,roster,evidence) {
+    requireThat(c&&c.type==='reservePerformanceSave','INVALID_COMMAND');
+    return execute(state,a,c,now,roster,evidence||null);
+  }
   const minute = ms => ms===null?null:Math.floor(ms/60000)*60000;
   function attendanceView(row) {
     const punch=row.attendance||{inAt:null,outAt:null};
@@ -398,6 +424,7 @@ const TurniDomain = (() => {
     if(punch.inAt!==null) status='clockedIn';
     if(punch.outAt!==null) status='draftRequired';
     if(performance) status=performance.status==='registered'?'registered':'reviewRequired';
+    if(row.performanceIntent) status='reviewRequired';
     if(row.noService) status='notPerformed';
     return {status,clockInAt:punch.inAt,clockOutAt:punch.outAt,
       performance:copy(performance)};
@@ -550,6 +577,6 @@ const TurniDomain = (() => {
     return {state:s,replayed:false};
   }
   return Object.freeze({empty,instant,interval,overlaps,apply,view,upcoming,
-    recordVerifiedPerformance,performanceDraft,attendanceView,notificationPlan,claimNotification,recordNotificationOutcome,planningIndicators,coverage,weeklyPreview});
+    recordVerifiedPerformance,reserveVerifiedPerformanceSave,performanceDraft,attendanceView,notificationPlan,claimNotification,recordNotificationOutcome,planningIndicators,coverage,weeklyPreview});
 })();
 if(typeof module!=='undefined'&&module.exports) module.exports=TurniDomain;
