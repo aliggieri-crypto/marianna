@@ -558,7 +558,20 @@ let homeRendered=false,reviewRendered=false,budgetRendered=false,expenseCategori
 let reviewSnapshot=null,reviewGeneration=0,reviewReadParts=null;
 function mariannaReviewPart_(seq,part){const r=reviewReadParts;if(!r||r.seq!==seq||seq!==simpleSeq||tab!=='review')return;r[part]=true;if(r.hours&&r.payments)mariannaRemember_('review',r.key,r.epoch);}
 function mariannaFreshRead_(name,...args){return new Promise((resolve,reject)=>portalLoadingRunner_().withSuccessHandler(resolve).withFailureHandler(reject)[name](...args));}
-function sameReviewItem_(a,b){return !!(a&&b&&['id','person','date','start','end','activity','status','note'].every(k=>a[k]===b[k])&&JSON.stringify(a.compensation)===JSON.stringify(b.compensation));}
+function mariannaEqualReviewData_(a,b){
+ if(a===b)return true;
+ if(a===null||b===null||typeof a!=='object'||typeof b!=='object')return false;
+ if(Array.isArray(a)!==Array.isArray(b))return false;
+ if(Array.isArray(a))return a.length===b.length&&a.every((v,i)=>mariannaEqualReviewData_(v,b[i]));
+ const keys=Object.keys(a),other=Object.keys(b);
+ return keys.length===other.length&&keys.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&mariannaEqualReviewData_(a[k],b[k]));
+}
+function sameReviewItem_(a,b){return !!(a&&b&&mariannaEqualReviewData_(a,b));}
+function mariannaSamePendingReview_(fresh,p){
+ if(!p||!fresh||fresh.test!==true||!Array.isArray(fresh.pending))return false;
+ const matches=fresh.pending.filter(x=>x&&x.id===p.id);
+ return matches.length===1&&sameReviewItem_(matches[0],p);
+}
 function samePaymentItems_(fresh,original,items){if(!fresh||fresh.test!==true||fresh.person!==original.person||fresh.from!==original.from||fresh.to!==original.to||!fresh.canConfirm||!Array.isArray(fresh.items)||!Array.isArray(fresh.excluded)||fresh.excluded.some(x=>!String(x.reason).startsWith('Non approvato')&&x.reason!=='Già saldato'))return false;return items.every(item=>fresh.items.some(x=>x.id===item.id&&JSON.stringify(x)===JSON.stringify(item)))&&(items.length!==original.items.length||fresh.items.length===items.length);}
 const mariannaReadViews=new Map();
 function mariannaInvalidateReads_(){mariannaReadEpoch++;mariannaReadViews.clear();}
@@ -1985,7 +1998,7 @@ async function simpleDecision(p,decision,card){
  if(simpleReviewBusy||simplePayBusy||tab!=='review'||$('#simpleReview').inert)return;simpleReviewBusy=true;
  const seq=simpleSeq;const buttons=[...card.querySelectorAll('button')],states=buttons.map(b=>b.disabled);buttons.forEach(b=>b.disabled=true);
  const restore=()=>{simpleReviewBusy=false;buttons.forEach((b,i)=>b.disabled=states[i]);};
- try{const fresh=await mariannaFreshRead_('homeMariannaTest');if(!fresh||fresh.test!==true||!Array.isArray(fresh.pending)||!sameReviewItem_(fresh.pending.find(x=>x.id===p.id),p))throw Error('changed');}catch(e){restore();mariannaReadViews.delete('review');simpleText('simpleReviewStatus','I dati potrebbero essere cambiati. Premi Aggiorna prima di riprovare.');return;}
+ try{const fresh=await mariannaFreshRead_('homeMariannaTest');if(!mariannaSamePendingReview_(fresh,p))throw Error('changed');}catch(e){restore();mariannaReadViews.delete('review');simpleText('simpleReviewStatus','I dati potrebbero essere cambiati. Premi Aggiorna prima di riprovare.');return;}
  const dayLabel=new Date(p.date+'T12:00:00Z').toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'Europe/Rome'});
  const accepted=await chiediConfermaPagamento(decision==='Approvato'?'Vuoi approvare '+(p.activity==='Accompagnamento'?'l’accompagnamento':'le ore')+' di '+p.person+' di '+dayLabel+' per '+eur(p.compensation.totalCents)+'?':'Vuoi non approvare l’attività di '+p.person+' di '+dayLabel+'?');
  if(!accepted||tab!=='review'||seq!==simpleSeq){restore();return;}
