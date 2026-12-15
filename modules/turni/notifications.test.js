@@ -196,3 +196,13 @@ test('bell aggregates weekly series and distinguishes current pending registrati
  assert.equal(due[0].title,'Registrazione della prestazione da verificare');
  assert.equal(B.project(D,verified(shift()),admin,roster,names,at('13:00'),cfg,hash).length,0);
 });
+
+test('staff reminders require a separate channel and explicitly configured unique active recipient',()=>{
+ const staffOnly=Q.settings({...cfg,enabled:true,adminReview:false,staffReminders:true});
+ assert.equal(plan(shift(),at('11:12'),staffOnly).candidates.length,0);
+ const upcoming=plan(shift(),at('08:30'),staffOnly).candidates;
+ assert.equal(upcoming.length,1);assert.equal(upcoming[0].channel,'email');assert.equal(upcoming[0].recipientId,a.id);
+ const d=Q.staffDirectory({'staff-a':'a@example.invalid'},roster,['admin@example.invalid']);
+ assert.equal(d.get(a.id),'a@example.invalid');assert.equal(d.has('staff-b'),false);
+ for(const x of [{'other':'a@example.invalid'},{'staff-a':'bad'},{'staff-a':'admin@example.invalid'},{'staff-a':'a@example.invalid','staff-b':'a@example.invalid'},{}])err(()=>Q.staffDirectory(x,roster,['admin@example.invalid']),'INVALID_RECIPIENTS');
+});
