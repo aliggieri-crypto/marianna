@@ -142,7 +142,7 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             expect(panel.locator("[data-turni-shift=one]")).to_have_count(0)
             panel.get_by_label("Filtra collaboratrice").select_option("")
             panel.locator("[data-turni-shift=one]").click()
-            expect(panel.get_by_label("Data della prestazione")).to_have_value("2026-12-15")
+            expect(panel.get_by_label("Data della prestazione (gg/mm/aaaa)")).to_have_value("15/12/2026")
             panel.get_by_role("button",name="Cerca prestazioni",exact=True).click()
             expect(panel).to_contain_text("Ricerca completata. Nessun collegamento automatico.")
             assert page.evaluate("window.turniCalls.filter(x=>x.op==='associate').length===0")
