@@ -70,8 +70,8 @@ test('changing availability does not cancel agreed shifts',()=>{
   err(()=>answer(s2,a,{id:'stale-answer'}),'STALE_REVISION');
 });
 test('closed request and elapsed deadline reject answers',()=>{
-  const s=req(D.empty(),owner,{deadline:t('08:00','2026-12-15')});
-  err(()=>cmd(s,a,{id:'late',type:'answerAvailability',entityId:'request-a',expectedRevision:0,status:'unavailable',slots:[]},now+60000),'REQUEST_CLOSED');
+  const s=req(D.empty(),owner,{deadline:t('08:01','2026-12-15')});
+  err(()=>cmd(s,a,{id:'late',type:'answerAvailability',entityId:'request-a',expectedRevision:0,status:'unavailable',slots:[]},now+120000),'REQUEST_CLOSED');
   const closed=cmd(req(),admin,{id:'close',type:'closeAvailability',entityId:'request-a',expectedRevision:1,cancel:false}).state;
   err(()=>answer(closed),'REQUEST_CLOSED');
 });
