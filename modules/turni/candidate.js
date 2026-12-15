@@ -3,7 +3,7 @@
 // Input native sources must be obtained and verified independently. No I/O.
 const TurniCandidate=(()=>{
  const roles=['central','admin','personal','staff'];
- const bridgeFiles=['domain.js','repository.js','sheets-port.js','server.js','export.js','integration.js','runtime-probe.js','performance-handoff.js','legacy-evidence.js','legacy-adapter.js','apps-script-bridge.js'];
+ const bridgeFiles=['domain.js','repository.js','sheets-port.js','server.js','export.js','integration.js','runtime-probe.js','performance-handoff.js','legacy-evidence.js','legacy-adapter.js','notice-dispatch.js','notice-policy.js','apps-script-bridge.js'];
  const files=[...bridgeFiles,'portal-tools.js','portal-ui.js'];
  const portalPatch=require('./portal-patch');
  const managerAdmin=['adminTurniViewTest','adminTurniCommandTest','adminTurniRecoveryTest','adminTurniReportTest','adminTurniDraftTest','adminTurniReconcileTest','adminTurniAssociationOptionsTest','adminTurniAssociationPreviewTest','adminTurniAssociateTest'];
@@ -33,7 +33,7 @@ const TurniCandidate=(()=>{
   for(const n of files)check(typeof sources[n]==='string'&&sources[n].length>0,'CANDIDATE_MODULE_MISSING');
   // Globals are initialized only after the new route and flag have passed.
   return 'function turniBuildModulesTest_(){\n'+bridgeFiles.slice(0,-1).map(n=>sources[n]).join('\n;\n')+
-   '\nreturn {D:TurniDomain,R:TurniRepository,P:TurniSheetsPort,S:TurniServer,E:TurniExport,I:TurniIntegration,V:TurniRuntimeProbe,H:TurniPerformanceHandoff,L:TurniLegacyEvidence,A:TurniLegacyAdapter};\n}\n'+sources[bridgeFiles.at(-1)];
+   '\nreturn {D:TurniDomain,R:TurniRepository,P:TurniSheetsPort,S:TurniServer,E:TurniExport,I:TurniIntegration,V:TurniRuntimeProbe,H:TurniPerformanceHandoff,L:TurniLegacyEvidence,A:TurniLegacyAdapter,N:TurniNoticeDispatch,Q:TurniNoticePolicy};\n}\n'+sources[bridgeFiles.at(-1)];
  }
  function patch(input,sources){
   const out=Object.fromEntries(roles.map(r=>[r,{...input[r]}]));
@@ -53,6 +53,9 @@ const TurniCandidate=(()=>{
   registration=once(registration,'function registraPrestazioneManualePonteTest_(p,email,role){','function registraPrestazioneManualePonteTest_(p,email,role,turniGuard){');
   registration=once(registration,"    if(staff&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true')throw Error('Registrazione centrale non disponibile.');","    if(turniGuard!==undefined&&(typeof turniGuard!=='function'||turniGuard()!==true))throw Error('Registrazione turno non disponibile.');\n    if(staff&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true')throw Error('Registrazione centrale non disponibile.');");
   c[registrationKey]=registration;
+  const noticeKey=key('NotifichePonteTest');
+  const runAnchor='return notifMaintenanceRunTest_(props,inviaNotificheCorpoTest_);';
+  c[noticeKey]=once(c[noticeKey],runAnchor,"return notifMaintenanceRunTest_(props,()=>{const result=inviaNotificheCorpoTest_();try{turniNoticeTickTest_();}catch(e){console.error('Avvisi turni TEST non confermati.');}return result;});");
   out.admin[adminKey]=appendActions(out.admin[adminKey],"'adminAuditLeggiTest','adminNotificheTest'",managerAdmin)+wrapper('turniAdminCandidateTest',managerAdmin,'chiamaPonteAdminTest_');
   out.personal[ownerKey]=appendActions(out.personal[ownerKey],"'auditLeggiTest','homeMariannaTest'",managerOwner)+wrapper('turniMariannaCandidateTest',managerOwner,'chiamaPressioneMariannaPonteTest_');
   out.staff[staffKey]=appendActions(out.staff[staffKey],"'staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'",staff)+wrapper('turniStaffCandidateTest',staff,'chiamaSegnalazioneCentraleTest_',true);
