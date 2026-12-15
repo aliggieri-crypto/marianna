@@ -1,0 +1,87 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const crypto=require('node:crypto');
+const D=require('./domain'),R=require('./repository'),S=require('./server'),E=require('./export'),I=require('./integration');
+const digest=s=>crypto.createHash('sha256').update(s,'utf8').digest('hex');
+const copy=x=>JSON.parse(JSON.stringify(x));
+const now=Date.parse('2026-12-15T10:00:00+01:00');
+const admin={id:'fixture-admin',role:'admin'},a={id:'staff-a',role:'staff'},roster=['staff-a','staff-b'];
+function fixture(){
+ let state=D.empty();
+ const add=(actor,command,clock=now)=>{state=D.apply(state,actor,command,clock,roster).state;};
+ for(const [id,personId] of [['one','staff-a'],['two','staff-b']])
+  add(admin,{id:'create-'+id,type:'createShift',entityId:id,personId,start:'2026-12-15T09:30+01:00',end:'2026-12-15T12:00+01:00',mode:'agreed'});
+ add(a,{id:'in',type:'clockIn',entityId:'one',expectedRevision:1},Date.parse('2026-12-15T09:30+01:00'));
+ add(a,{id:'out',type:'clockOut',entityId:'one',expectedRevision:2},Date.parse('2026-12-15T10:42+01:00'));
+ let image={...R.encode(state,digest),lastCommit:'out'},intent=null,allowed=true,enabled=true,locked=false,people=[{id:'staff-a',name:'A'},{id:'staff-b',name:'B'}];
+ const stats={reads:0,commits:0,verifies:0};
+ const port={
+  exclusive(fn){assert.equal(locked,false);locked=true;try{return fn();}finally{locked=false;}},
+  load(){assert.ok(locked);stats.reads++;return copy(image);},
+  pending(){return copy(intent);},
+  begin(p){intent=copy(p);return true;},
+  commit(p,changes){
+   assert.deepEqual(p,intent);stats.commits++;
+   for(const n of R.names){const m=new Map(image.tables[n].map(x=>[x.key,x]));for(const row of changes[n].upserts)m.set(row.key,row);image.tables[n]=[...m.values()];}
+   Object.assign(image,{version:p.toVersion,digest:p.toDigest,lastCommit:p.operationId});return true;
+  },
+  finish(){intent=null;return true;}
+ };
+ const app=I.create({D,R,S,E,port,digest,clock:()=>now,enabled:()=>enabled,
+  verifyManager(req){stats.verifies++;if(req.signature!=='fixture-manager'||req.action.startsWith('admin')!==(req.email==='admin@example.invalid'))throw Error('private');return req.data;},
+  verifyStaff(req){stats.verifies++;if(req.signature!=='fixture-staff')throw Error('private');return {person:req.person,payload:req.data};},
+  stillAuthorized:()=>{assert.ok(locked);return allowed;},readPeople:()=>copy(people)});
+ const staff=(action,data={},person='staff-a')=>app.handle(action,{action,person,signature:'fixture-staff',data:{person,...data}});
+ const manage=(action,data={},email='admin@example.invalid')=>app.handle(action,{action,email,signature:'fixture-manager',data});
+ return {app,staff,manage,stats,allow:v=>allowed=v,enable:v=>enabled=v,people:v=>people=v};
+}
+test('candidate maps signed staff person and manager role, no browser actor injection',()=>{
+ const f=fixture(),r=f.staff('staffTurniViewTest');
+ assert.equal(r.ok,true);assert.equal(r.data.shifts.length,1);assert.equal(r.data.shifts[0].id,'one');
+ assert.equal(f.manage('adminTurniViewTest').data.shifts.length,2);
+ assert.equal(f.manage('turniViewTest',{},'owner@example.invalid').role,'owner');
+ assert.equal(f.staff('staffTurniViewTest',{person:'staff-b'}).ok,false);
+ assert.equal(f.manage('adminTurniViewTest',{},'owner@example.invalid').ok,false);
+ assert.equal(f.stats.commits,0);
+});
+test('revocation under lock blocks even reads and commands before repository activity',()=>{
+ const f=fixture();f.allow(false);
+ assert.equal(f.staff('staffTurniViewTest').ok,false);
+ assert.equal(f.manage('adminTurniCommandTest',{command:{id:'fake',type:'createShift'}}).ok,false);
+ assert.equal(f.stats.reads,0);assert.equal(f.stats.commits,0);
+ f.enable(false);assert.equal(f.manage('adminTurniViewTest').ok,false);
+});
+test('server reports filtered inside repository, no raw snapshot or other staff names',()=>{
+ const f=fixture(),filters={from:'2026-12-15',to:'2026-12-15'},r=f.staff('staffTurniReportTest',filters);
+ assert.equal(r.ok,true);assert.equal(r.data.sheets.length,5);
+ assert.equal(r.data.rows,undefined);assert.equal(r.data.journal,undefined);
+ assert.ok(!JSON.stringify(r.data).includes('"B"'));
+ assert.equal(f.staff('staffTurniReportTest',{...filters,personId:'staff-b'}).ok,false);
+ assert.equal(f.manage('adminTurniReportTest',filters).data.sheets.length,7);
+ assert.equal(f.stats.commits,0);
+});
+test('same-day draft maps only existing form fields, no financial values or save',()=>{
+ const f=fixture(),r=f.staff('staffTurniDraftTest',{shiftId:'one'});
+ assert.equal(r.ok,true);assert.deepEqual(r.data.legacyFields,{person:'staff-a',date:'2026-12-15',start:'09:30',end:'10:42'});
+ assert.equal(r.data.blockReason,null);assert.equal(r.data.activity,undefined);
+ assert.equal(f.staff('staffTurniDraftTest',{shiftId:'two'}).ok,false);
+ assert.equal(f.stats.commits,0);
+});
+test('overnight and DST cannot silently pass to old accounting form',()=>{
+ const draft=(a,b)=>({personId:'staff-a',proposedStart:Date.parse(a),proposedEnd:Date.parse(b),missingStart:false,requiresTimeCorrection:false});
+ for(const [a,b,reason] of [
+  ['2026-12-15T23:00+01:00','2026-12-16T01:00+01:00','OVERNIGHT_REVIEW'],
+  ['2027-03-28T01:00+01:00','2027-03-28T04:00+02:00','DST_REVIEW'],
+  ['2027-10-31T02:00+02:00','2027-10-31T04:00+01:00','DST_REVIEW'],
+  ['2027-10-31T01:00+02:00','2027-10-31T02:30+02:00','DST_REVIEW']
+ ]){const r=I.draftForLegacy(D,draft(a,b));assert.equal(r.blockReason,reason);assert.equal(r.legacyFields,null);}
+ assert.equal(I.draftForLegacy(D,{missingStart:true}).blockReason,'MISSING_START');
+});
+test('ordinary commands still write only turni state via existing domain and repository',()=>{
+ const f=fixture(),r=f.manage('adminTurniCommandTest',{command:{id:'new',type:'createShift',entityId:'three',personId:'staff-b',start:'2026-12-16T09:00+01:00',end:'2026-12-16T12:00+01:00',mode:'agreed'}});
+ assert.equal(r.ok,true);assert.equal(f.stats.commits,1);
+ assert.equal(f.staff('staffTurniViewTest',{},'staff-b').data.shifts.length,2);
+ assert.equal(f.manage('adminTurniCommandTest',{command:{id:'x',type:'linkPerformance'}}).ok,false);
+ assert.equal(f.stats.commits,1);
+});
