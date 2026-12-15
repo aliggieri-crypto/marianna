@@ -6,8 +6,8 @@ const TurniCandidate=(()=>{
  const bridgeFiles=['domain.js','repository.js','sheets-port.js','server.js','export.js','integration.js','runtime-probe.js','performance-handoff.js','legacy-evidence.js','legacy-adapter.js','apps-script-bridge.js'];
  const files=[...bridgeFiles,'portal-tools.js','portal-ui.js'];
  const portalPatch=require('./portal-patch');
- const managerAdmin=['adminTurniViewTest','adminTurniCommandTest','adminTurniRecoveryTest','adminTurniReportTest','adminTurniDraftTest','adminTurniReconcileTest','adminTurniAssociationPreviewTest','adminTurniAssociateTest'];
- const managerOwner=['turniViewTest','turniCommandTest','turniReportTest','turniDraftTest','turniReconcileTest','turniAssociationPreviewTest','turniAssociateTest'];
+ const managerAdmin=['adminTurniViewTest','adminTurniCommandTest','adminTurniRecoveryTest','adminTurniReportTest','adminTurniDraftTest','adminTurniReconcileTest','adminTurniAssociationOptionsTest','adminTurniAssociationPreviewTest','adminTurniAssociateTest'];
+ const managerOwner=['turniViewTest','turniCommandTest','turniReportTest','turniDraftTest','turniReconcileTest','turniAssociationOptionsTest','turniAssociationPreviewTest','turniAssociateTest'];
  const staff=['staffTurniViewTest','staffTurniCommandTest','staffTurniReportTest','staffTurniDraftTest','staffTurniSaveTest','staffTurniReconcileTest'];
  const all=[...managerAdmin,...managerOwner,...staff];
  const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
@@ -22,7 +22,7 @@ const TurniCandidate=(()=>{
  const deltaExpected={central:[key('AttivaCorrezioniTest'),key('VerificaCanaleCorrezioniTest'),manifest],admin:[],personal:[],staff:[key('VerificaCanaleCorrezioniTest')]};
  function diff(a,b){return [...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>a[k]!==b[k]).sort();}
  function wrapper(name,actions,call,staffMode=false){
-  const map=Object.fromEntries(actions.map(a=>[a.match(/(View|Command|Recovery|Report|Draft|Save|Reconcile|AssociationPreview|Associate)Test$/)[1].toLowerCase(),a]));
+  const map=Object.fromEntries(actions.map(a=>[a.match(/(View|Command|Recovery|Report|Draft|Save|Reconcile|AssociationOptions|AssociationPreview|Associate)Test$/)[1].toLowerCase(),a]));
   return '\n\n// Turni TEST: explicit route map; existing transport authenticates every call.\nfunction '+name+'('+(staffMode?'token,':'')+'operation,payload){\n'+
    ' const map='+JSON.stringify(map)+';\n'+
    ' if(!Object.prototype.hasOwnProperty.call(map,operation)||!payload||typeof payload!==\'object\'||Array.isArray(payload))throw Error(\'Operazione turni non valida.\');\n'+
