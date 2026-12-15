@@ -16,6 +16,8 @@ mock=r"""
  function apply(a,c,clock=now){const r=D.apply(state,a,c,clock,roster);state=r.state;return r;}
  for(const [id,personId,start,end,mode,a] of [['one','sara','09:00','12:00','agreed',admin],['two','sonia','14:00','17:00','agreed',admin],['three','sara','15:00','16:00','proposed',role==='staff'?admin:staff]])
   apply(a,{id:'fixture-'+(++n),type:'createShift',entityId:id,personId,start:'2026-12-15T'+start+'+01:00',end:'2026-12-15T'+end+'+01:00',mode});
+ apply(admin,{id:'fixture-missing-start',type:'createShift',entityId:'missing-start',personId:'sara',start:'2026-12-14T09:00+01:00',end:'2026-12-14T10:00+01:00',mode:'agreed'});
+ apply(staff,{id:'fixture-missing-start-out',type:'clockOut',entityId:'missing-start',expectedRevision:1},Date.parse('2026-12-14T10:00+01:00'));
  apply(admin,{id:'fixture-request',type:'openAvailability',entityId:'request-one',from:'2026-12-15',to:'2026-12-20',recipients:roster});
  if(role!=='staff'){
   apply(admin,{id:'fixture-recovery',type:'createShift',entityId:'recovery',personId:'sara',start:'2026-12-15T12:15+01:00',end:'2026-12-15T13:15+01:00',mode:'agreed'});
@@ -38,7 +40,7 @@ mock=r"""
     if(op==='command'){const c=payload.command;try{const result=apply(actor,c,c.type==='clockOut'?now+15*60000:now);
       if(window.turniLoseOnce){window.turniLoseOnce=false;return fail({message:'Synthetic response lost'});}
       return ok({test:true,ok:true,result:result.result,replayed:result.replayed});}catch(e){return ok({test:true,ok:false,code:e.code||'SERVICE_UNAVAILABLE'});}}
-    if(op==='draft'){const d=D.performanceDraft(state,actor,payload.shiftId,roster);return ok({test:true,ok:true,role,data:{...d,canSubmit:true,legacyFields:{person:'sara',date:'2026-12-15',start:'10:00',end:'10:15'}}});}
+    if(op==='draft'){const d=D.performanceDraft(state,actor,payload.shiftId,roster);return ok({test:true,ok:true,role,data:{...d,canSubmit:!d.missingStart,blockReason:d.missingStart?'MISSING_START':null,legacyFields:d.missingStart?null:{person:'sara',date:'2026-12-15',start:'10:00',end:'10:15'}}});}
     if(op==='save'){
      const p=payload.payload;
      if(role!=='staff'||p.person!==actor.id||p.date!=='2026-12-15'||p.start!=='10:00'||p.end!=='10:15'||p.activity!=='Assistenza')return fail({message:'Invalid fixture save'});
@@ -135,6 +137,15 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
         expect(panel.locator(".tu-status")).to_have_text("Turni aggiornati.")
         expect(panel.locator(".tu-detail").first).to_be_focused()
         print('PORTAL_TURNI_TARGET_OK',role,flush=True)
+        panel.locator("[data-turni-shift=missing-start]").click()
+        expect(panel.locator(".tu-detail").first).to_contain_text("Entrata non timbrata")
+        expect(panel.locator(".tu-detail").first).to_contain_text("UTC+01:00")
+        if role=="staff":
+            panel.get_by_role("button",name="Visualizza bozza prestazione").click()
+            expect(panel).to_contain_text("Entrata mancante: occorre verificare l’orario effettivo.")
+            expect(panel.get_by_role("button",name="Apri modulo prestazione")).to_have_count(0)
+        page.screenshot(path=str(screens/(role+"-missing-punch.png")),full_page=True)
+        print("PORTAL_MISSING_PUNCH_OK",role,flush=True)
         if role=="staff":
             expect(panel).not_to_contain_text("Collaboratrice B")
             expect(panel.get_by_label("Filtra collaboratrice")).to_be_hidden()
