@@ -44,6 +44,12 @@ const TurniPortalPatch=(()=>{
    p("const activeToken=token;\n if(!await confermaInterna_('Confermi la registrazione", "const activeToken=token,activeDraft=turniDraftContext_;\n if(!await confermaInterna_('Confermi la registrazione");
    p("const requestId=staffRegistrationId_(p);","if(activeDraft!==turniDraftContext_)return;\n if(activeDraft){await submitTurniDraft_(p,activeDraft,activeToken);return;}\n const requestId=staffRegistrationId_(p);");
   }
+  // The host still marks the notification and navigates; the component
+  // selects only an entity actually returned by a fresh authorized view.
+  const nav=role==='admin'?'navigateApp(e.section);':role==='personal'?'changeTab(e.section,options);':'showPanel(e.section);';
+  const follow="if(e.section==='turniplan'&&e.target&&window.turniPortalUI_)window.turniPortalUI_.openNotice(e.target);";
+  const occurrences=s.split(nav).length-1;
+  check(occurrences===(role==='personal'?1:2),'PORTAL_ANCHOR_MISMATCH');s=s.split(nav).join(nav+follow);
   const roleName=role==='personal'?'owner':role;
   const rpc=role==='staff'?"async(op,payload)=>{const active=token;try{const r=await staffReportRead_('turniStaffCandidateTest',active,op,payload);if(active!==token)throw Error('session');return r;}catch(e){if(active===token)secureFailure(e);throw e;}}":role==='admin'?"(op,payload)=>adminFreshRead_('turniAdminCandidateTest',op,payload)":"(op,payload)=>mariannaFreshRead_('turniMariannaCandidateTest',op,payload)";
   const ready=role==='staff'?"()=>!!token&&document.body.classList.contains('authorized')":"()=>true";
