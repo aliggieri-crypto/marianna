@@ -158,3 +158,17 @@ test('linked service reconciliation preserves turn and punches, voids only the l
  assert.equal(after.revision,original.revision+1);assert.equal(h.calls(),1);
  assert.equal(app.reconcile(staff,roster,'shift').status,'annulled');assert.equal(calls,4);
 });
+
+test('notification preflight skips without durable claim, checks freshness again before delivery',()=>{
+ const f=fixture(false);f.time(at('09:00'));let allow=false,attempts=0,pre=0,fresh=0;
+ const cfg={enabled:true,activeFrom:at('07:00'),reminderMinutes:60,graceMinutes:30};
+ const app=()=>N.create({repository:f.repository,clock:f.clock,config:()=>cfg,recipients:()=>({adminIds:[admin.id],roster}),
+  withGuard(fn){return fn({assertActive(){}});},
+  preflight(n,l,c){assert.ok(f.locked());assert.equal(c.row.id,n.shiftId);pre++;return allow;},
+  verifyFresh(n,l,c){assert.ok(f.locked());assert.equal(c.row.personId,n.personId);fresh++;return true;},
+  deliver(){assert.ok(f.locked());attempts++;return true;}});
+ assert.equal(app().run().attempted,0);assert.equal(pre,2);assert.equal(fresh,0);
+ assert.equal((f.state().notificationLedger||[]).length,0);
+ allow=true;assert.equal(app().run().sent,2);assert.equal(fresh,2);assert.equal(attempts,2);
+ assert.equal(app().run().attempted,0);
+});
