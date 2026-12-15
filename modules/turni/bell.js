@@ -1,0 +1,54 @@
+'use strict';
+// Private read-only projection of turni notifications into the existing bell.
+// The journal is authoritative; never return notes, actor identities or raw rows.
+const TurniBell=(()=>{
+ const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
+ const fmt=new Intl.DateTimeFormat('it-IT',{timeZone:'Europe/Rome',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ const period=r=>fmt.format(new Date(r.start))+' – '+fmt.format(new Date(r.end));
+ const titles={shiftCreated:'Nuovo turno',weeklySeriesCreated:'Nuova serie di turni',shiftResponded:'Risposta alla proposta',shiftChangeProposed:'Proposta di modifica del turno',shiftCancelled:'Turno annullato',shiftReplaced:'Turno sostituito',impedimentReported:'Impedimento segnalato'};
+ function project(D,state,actor,roster,names,now,cfg,digest){
+  check(actor&&['admin','owner','staff'].includes(actor.role)&&typeof digest==='function'&&Number.isSafeInteger(now)&&cfg&&Number.isSafeInteger(cfg.activeFrom)&&cfg.activeFrom>0,'INVALID_NOTICE_CONFIG');
+  D.view(state,actor,roster);
+  if(now<cfg.activeFrom)return [];
+  const staff=actor.role==='staff',events=[],keys=new Set(),byId=new Map(state.shifts.map(r=>[r.id,r]));
+  function add(id,time,title,detail){
+   const key=digest(JSON.stringify(['turni-bell-v1',actor.role,actor.id,id]));
+   check(/^[a-f0-9]{64}$/.test(key)&&!keys.has(key),'INVALID_NOTICE_EVIDENCE');
+   keys.add(key);events.push({key,time,title,detail,section:'turniplan',turni:true});
+  }
+  for(const e of state.journal){
+   if(!Object.hasOwn(titles,e.kind)||e.actorId===actor.id)continue;
+   const at=Date.parse(e.at);if(!Number.isFinite(at)||at<cfg.activeFrom||at>now)continue;
+   const rows=e.kind==='weeklySeriesCreated'?e.next:[e.next,e.replacement,e.originalAfter].filter(Boolean);
+   check(Array.isArray(rows),'INVALID_NOTICE_EVIDENCE');
+   const visible=rows.filter(r=>r&&roster.includes(r.personId)&&(!staff||r.personId===actor.id));
+   if(!visible.length)continue;
+   // A staff member sees only manager-originated events concerning her;
+   // her own replies and impediments notify the managers, not herself.
+   if(staff&&e.actorRole==='staff')continue;
+   const r=visible[0],current=byId.get(r.id);
+   if(!current)continue;
+   const title=e.kind==='shiftCreated'?(r.status==='confirmed'?'Turno confermato':'Nuova proposta di turno'):e.kind==='shiftResponded'?(r.status==='confirmed'?'Turno confermato':'Proposta di turno rifiutata'):titles[e.kind];
+   let detail;
+   if(e.kind==='weeklySeriesCreated')detail=visible.length+' turni '+(r.status==='confirmed'?'confermati':'proposti')+' · dal '+fmt.format(new Date(r.start));
+   else detail=period(r);
+   if(!staff)detail=(names[r.personId]||'Collaboratrice')+' · '+detail;
+   if(e.kind==='shiftReplaced'&&visible.length>1)detail+=' · Consulta il nuovo turno nel calendario.';
+   if(current.status!==r.status)detail+=' · Stato aggiornato nel calendario.';
+   add(['journal',e.id,e.kind],at,title,detail);
+  }
+  // The current actionable notices are derived without creating a transport
+  // claim. Read status uses the existing per-recipient notification ledger.
+  const plan=D.notificationPlan(state,now,{...cfg,channelsByKind:{review:['portal'],reminder:['portal']}},actor.role==='admin'?[actor.id]:[],roster);
+  for(const n of plan.candidates){
+   if(n.channel!=='portal'||n.recipientId!==actor.id||(staff?n.kind!=='reminder':n.kind!=='review'))continue;
+   const r=byId.get(n.shiftId);if(!r)continue;
+   const title=staff?'Promemoria del prossimo turno':n.reason==='performanceSaveUncertain'?'Registrazione della prestazione da verificare':'Turno da verificare';
+   const detail=(staff?'':(names[r.personId]||'Collaboratrice')+' · ')+period(r)+(staff?'':' · Controlla il calendario e le prestazioni.');
+   add(['due',n.key],n.due,title,detail);
+  }
+  return events.sort((a,b)=>b.time-a.time||a.key.localeCompare(b.key));
+ }
+ return Object.freeze({project});
+})();
+if(typeof module!=='undefined'&&module.exports)module.exports=TurniBell;
