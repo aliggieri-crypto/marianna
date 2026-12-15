@@ -529,7 +529,9 @@ const TurniDomain = (() => {
     const reviews=[],candidates=[];
     if(now<config.activeFrom) return {reviews,candidates};
     function add(row,kind,reason,due,recipients,occurrence) {
-      for(const recipientId of recipients) for(const channel of ['email','portal']) {
+      const channels=config.channelsByKind===undefined?['email','portal']:config.channelsByKind[kind];
+      requireThat(Array.isArray(channels)&&new Set(channels).size===channels.length&&channels.every(c=>['email','portal'].includes(c)),'INVALID_NOTICE_CONFIG');
+      for(const recipientId of recipients) for(const channel of channels) {
         const key=JSON.stringify([row.id,row.personId,row.start,row.end,kind,occurrence,recipientId,channel]);
         if(ledger.some(x=>x.key===key)) continue;
         candidates.push({key,shiftId:row.id,personId:row.personId,kind,reason,due,recipientId,channel});
