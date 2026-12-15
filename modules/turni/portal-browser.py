@@ -69,7 +69,7 @@ mock=r"""
   }
   setTimeout(()=>{if(name==='verificaLinkPersonaleTest')ok({test:true,person:'Sara'});else if(/notifiche|leggiNotifica/i.test(name)){
     if(/^leggiNotifica/i.test(name))window.turniBellRead=true;
-    ok({test:true,total:1,unread:window.turniBellRead?0:1,entries:[{id:'a'.repeat(64),at:new Date(now).toISOString(),title:'Notifica turno di prova',detail:'Consulta il tuo calendario.',read:window.turniBellRead,section:'turniplan'}]});
+    ok({test:true,total:1,unread:window.turniBellRead?0:1,entries:[{id:'a'.repeat(64),at:new Date(now).toISOString(),title:'Notifica turno di prova',detail:'Consulta il tuo calendario.',read:window.turniBellRead,section:'turniplan',target:{kind:'shift',id:'one'}}]});
    }else fail({message:'Funzione legacy non esercitata nella fixture turni'});},10);
  };
  }});}
@@ -110,6 +110,9 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
         expect(panel).to_be_visible()
         expect(panel.locator(".tu-status")).to_have_text("Turni aggiornati.")
         expect(panel).to_contain_text("Collaboratrice A")
+        expect(panel.locator('.tu-detail').first).to_contain_text('Collaboratrice A')
+        assert page.evaluate("document.activeElement===document.querySelector('#turniPortalRoot .tu-detail')")
+        print('PORTAL_TURNI_TARGET_OK',role,flush=True)
         if role=="staff":
             expect(panel).not_to_contain_text("Collaboratrice B")
             expect(panel.get_by_label("Filtra collaboratrice")).to_be_hidden()
