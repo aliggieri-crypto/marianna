@@ -819,6 +819,11 @@ function adminCanReuse_(name,key){const x=adminSessionReads_.get(name);return !s
 function adminReadStart_(name,key){const x={key,epoch:adminReadEpoch_,pending:true};adminSessionReads_.set(name,x);return x;}
 function adminReadFinish_(name,x,ok){if(adminSessionReads_.get(name)!==x)return false;if(!ok||x.epoch!==adminReadEpoch_||scrittureVisteEconomicheAdmin_){adminSessionReads_.delete(name);return false;}x.pending=false;return true;}
 function adminReadForget_(name){adminSessionReads_.delete(name);}
+let adminApprovalSeen_=null,adminApprovalRefreshPending_=false;
+function adminApprovalNotice_(e){return !!(e&&typeof e.id==='string'&&e.id&&e.section==='prestazioni'&&['Prestazione approvata','Prestazione rifiutata','Prestazione da verificare'].includes(e.title));}
+function adminApprovalInvalidate_(){adminApprovalRefreshPending_=true;adminReadForget_('prestazioni');adminReadForget_('audit');}
+function adminObserveApprovals_(entries){const first=adminApprovalSeen_===null;if(first)adminApprovalSeen_=new Set();let changed=false;for(const e of entries){if(!adminApprovalNotice_(e))continue;if(!adminApprovalSeen_.has(e.id)&&(!first||e.read===false))changed=true;adminApprovalSeen_.add(e.id);}if(changed)adminApprovalInvalidate_();}
+function adminApprovalTryRefresh_(){if(adminApprovalRefreshPending_&&!busy&&!scrittureVisteEconomicheAdmin_&&!document.hidden&&!document.querySelector('dialog[open]')&&$('[data-view="prestazioni"]')?.hidden===false)load();}
 function adminInvalidateSession_(){adminReadEpoch_++;adminSessionReads_.clear();saldoPreview=null;++saldoSequence;$('#saldoConferma').hidden=true;if(!saldoWriting)$('#saldoCalcola').disabled=false;$('#saldoRisultato').replaceChildren();$('#saldoStorico').replaceChildren();statusSaldo('Dati da aggiornare. Premi Calcola.');movInvalidate();}
 function adminEconomicNavigate_(name,load){const c=visteEconomicheAdmin_[name],state=statoVisteEconomicheAdmin_[name],key=filtriVistaEconomicaAdmin_(c).key;if(!scrittureVisteEconomicheAdmin_&&((state.confirmed&&state.key===key&&state.day===monteToday())||(state.pending&&state.pending.key===key&&state.pending.day===monteToday())))return;load();}
 function invalidaVistaEconomicaAdmin_(name,message){
@@ -1015,6 +1020,7 @@ function setBusy(next){busy=next;['reload','filter','shiftFindPerson','shiftFind
 function shiftCardStatus_(p,message,error=false){shiftCardFeedback_={id:p.id,message,error};setStatus(message,error);render();}
 function load(){
  if(scrittureVisteEconomicheAdmin_)return;
+ adminApprovalRefreshPending_=false;
  shiftCardFeedback_=null;
  const read=adminReadStart_('prestazioni',adminReadKey_([]));
  setBusy(true);setStatus('Caricamento delle prestazioni…');
@@ -2992,16 +2998,17 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
  let busy=false,version=0,dirty=false,lastListAttempt=null;
  const ready=()=>(true);
  const send=(kind,id,all,success,failure,prefs)=>{const s=portalLoadingRunner_().withSuccessHandler(success).withFailureHandler(failure);if(kind==='list')s.notificheAdminTest();else if(kind==='mark')s.leggiNotificaAdminTest(id,all);else s.preferenzeNotificheAdminTest(prefs);};
- function clear(){version++;busy=false;lastListAttempt=null;bell.hidden=true;el('notifCount').hidden=true;entries.replaceChildren();if(dialog.open)dialog.close();}
+ function clear(){version++;busy=false;lastListAttempt=null;adminApprovalSeen_=null;bell.hidden=true;el('notifCount').hidden=true;entries.replaceChildren();if(dialog.open)dialog.close();}
  function render(r){
   if(!r||r.test!==true||!Array.isArray(r.entries)||!Number.isSafeInteger(r.unread))throw Error('Risposta notifiche non valida.');
+  adminObserveApprovals_(r.entries);adminApprovalTryRefresh_();
   const count=el('notifCount');count.textContent=r.unread>99?'99+':String(r.unread);count.hidden=r.unread===0;bell.hidden=false;bell.setAttribute('aria-label','Notifiche, '+r.unread+' non lette');
   entries.replaceChildren();status.textContent=r.total?r.unread+' da leggere'+(r.extra?' · Mostrate le prime '+r.entries.length:''):'Non ci sono notifiche.';
   el('notifAll').disabled=r.unread===0;
   r.entries.forEach(e=>{
    const wrap=document.createElement('div'),b=document.createElement('button'),title=document.createElement('strong'),detail=document.createElement('span'),time=document.createElement('small');
    wrap.className='notif-entry'+(e.read?'':' unread');b.type='button';title.textContent=(e.read?'':'• ')+e.title;detail.textContent=e.detail;const d=new Date(e.at);time.textContent=Number.isNaN(d.getTime())?'':d.toLocaleString('it-IT',{timeZone:'Europe/Rome',dateStyle:'medium',timeStyle:'short'});
-   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;if(e.read){dialog.close();if(e.correction){adminReadForget_('prestazioni');adminReadForget_('segnalazioni');adminReadForget_('rettifiche');adminReadForget_('audit');}navigateApp(e.section);return;}request('mark',e.id,false,()=>{dialog.close();if(e.correction){adminReadForget_('prestazioni');adminReadForget_('segnalazioni');adminReadForget_('rettifiche');adminReadForget_('audit');}navigateApp(e.section);});});
+   b.append(title,detail,time);wrap.append(b);entries.append(wrap);b.addEventListener('click',()=>{if(busy)return;if(e.read){dialog.close();if(adminApprovalNotice_(e))adminApprovalInvalidate_();if(e.correction){adminReadForget_('prestazioni');adminReadForget_('segnalazioni');adminReadForget_('rettifiche');adminReadForget_('audit');}navigateApp(e.section);return;}request('mark',e.id,false,()=>{dialog.close();if(adminApprovalNotice_(e))adminApprovalInvalidate_();if(e.correction){adminReadForget_('prestazioni');adminReadForget_('segnalazioni');adminReadForget_('rettifiche');adminReadForget_('audit');}navigateApp(e.section);});});
   });
   if(r.prefs&&!dirty)fillPrefs(r.prefs);
  }
@@ -3028,7 +3035,7 @@ function confermaInterna_(message,title='Confermi questa operazione?'){
 
  function tick(){
   if(!ready()){if(!bell.hidden)clear();return;}
-  bell.hidden=false;
+  bell.hidden=false;adminApprovalTryRefresh_();
   if(notifAutoConsentitaAdmin_(Date.now(),lastListAttempt,!document.hidden,dialog.open,busy,letturaEconomicaAttivaAdmin_()))request();
  }
  window.addEventListener('focus',tick);document.addEventListener('visibilitychange',tick);
