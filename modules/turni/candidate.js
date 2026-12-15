@@ -58,7 +58,7 @@ const TurniCandidate=(()=>{
   c[noticeKey]=once(c[noticeKey],runAnchor,"return notifMaintenanceRunTest_(props,()=>{const result=inviaNotificheCorpoTest_();try{turniSyncLinkedTest_();turniNoticeTickTest_();}catch(e){console.error('Avvisi turni TEST non confermati.');}return result;});");
   // Bell-only events never enter notifEventsTest_, which feeds legacy mail.
   const commonKey=key('NotificheComuniTest');let common=c[commonKey];
-  common=once(common,'function notifViewTest_(e,role,read){','function notifViewTest_(e,role,read){\n if(e.turni===true)return {id:e.key,at:new Date(e.time).toISOString(),title:e.title,detail:e.detail,read,section:\'turniplan\'};');
+  common=once(common,'function notifViewTest_(e,role,read){','function notifViewTest_(e,role,read){\n if(e.turni===true)return {id:e.key,at:new Date(e.time).toISOString(),title:e.title,detail:e.detail,read,section:\'turniplan\',...(e.target?{target:e.target}:{})};');
   common=once(common,'function notifListCoreTest_(book,role,identity,probe){','function notifListCoreTest_(book,role,identity,probe,turniRows){');
   common=once(common,'const all=notifEventsTest_(book,lookups).filter(e=>notifVisibleTest_(e,role,identity));','const all=notifEventsTest_(book,lookups).filter(e=>notifVisibleTest_(e,role,identity)).concat(turniRows===undefined?turniBellEventsTest_(book,role,identity):turniRows);');
   common=once(common,'function notifMarkCoreTest_(book,role,identity,id,all){','function notifMarkCoreTest_(book,role,identity,id,all,maxAt){');
