@@ -52,6 +52,12 @@ function patch(archive,common,paid,flow){
  n=once(n,'   index.set(a.shiftId,','   turniJournalPlan_(p);\n   index.set(a.shiftId,');
  n=once(n,'const copy=r.slice();for(const i of [2,5,6,7,8,9,10,11,19])copy[i]=a.row[i];','if(a.original.length===24||a.row.length===24){const raw=turniJournalRow_(r);if(raw.length!==a.original.length||[2,5,6,7,22,23].some(i=>JSON.stringify(i===2?dataPonte_(raw[i]):i===5||i===6?turniServiceClock_(raw[i]):raw[i])!==JSON.stringify(a.original[i])))throw Error("Intervallo originale cambiato.");}\n  const copy=r.slice();for(const i of [2,5,6,7,8,9,10,11,19,...(a.row.length===24?[22,23]:[])])copy[i]=a.row[i];');
  n=once(n,'historicalCents:historical,correctedCents:','...(a.original.length===24?{originalStartLocal:a.original[22],originalEndLocal:a.original[23]}:{}),...(a.row.length===24?{startLocal:a.row[22],endLocal:a.row[23]}:{}),historicalCents:historical,correctedCents:');
+ // Notifications must read the same explicit row and retain the existing
+ // event key. Extended writes are atomic, so never synthesize an audit-less
+ // registration event for a 24-column row.
+ n=once(n,"const shifts=new Map(notifRowsTest_(book,'Prestazioni',22).filter(r=>r[0]).map(r=>[String(r[0]),r]));","const sh=book.getSheetByName('Prestazioni');\n const serviceRows=sh&&sh.getLastColumn()!==22?turniExtendedRows_(sh):notifRowsTest_(book,'Prestazioni',22);\n const shifts=new Map(serviceRows.filter(r=>r[0]).map(r=>[String(r[0]),r]));");
+ n=once(n,"const base=String(shift[4])+' · '+dataPonte_(shift[2])+' · '+String(shift[8]);","const interval=turniServiceInterval_(shift,dataPonte_(shift[2]),turniServiceClock_(shift[5]),turniServiceClock_(shift[6]));\n   const serviceDate=interval?interval.startLocal+' – '+interval.endLocal:dataPonte_(shift[2]);\n   const base=String(shift[4])+' · '+serviceDate+' · '+String(shift[8]);");
+ n=once(n,"shifts.forEach((r,id)=>{if(String(r[16])==='Area personale TEST'","shifts.forEach((r,id)=>{if(r.length===22&&String(r[16])==='Area personale TEST'");
  r=once(r,'row.length!==22||row[14]','![22,24].includes(row.length)||row[14]');
  r=once(r,'const id=String(row[0]),payId=','turniJournalRow_(row);\n const id=String(row[0]),payId=');
  r=once(r,'a.corrected.length!==22||','![22,24].includes(a.corrected.length)||');
