@@ -16,7 +16,7 @@ const TurniPerformanceHandoff=(()=>{
   check(uuid(out.id)&&keys.slice(1,8).every(k=>typeof out[k]==='string')&&Number.isSafeInteger(out.ticketCents)&&typeof out.withForfait==='boolean','INVALID_COMMAND');
   return out;
  }
- function create({repository,domain,integration,digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative,readManualAssociation=null,readLinkedStatus=null,readManualCandidates=null}){
+ function create({repository,domain,integration,digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative,readManualAssociation=null,readLinkedStatus=null,readManualCandidates=null,assertRetirable=null}){
   check(repository&&[digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
   const hash=v=>{const h=digest(canonical(v));check(/^[a-f0-9]{64}$/.test(h),'INVALID_DIGEST');return h;};
   function reconcile(actor,roster,shiftId){
@@ -85,12 +85,30 @@ const TurniPerformanceHandoff=(()=>{
    });
    if(!reserved.saveAllowed)return reconcile(actor,roster,request.shiftId);
    try{
+    const arm=repository.fencePerformance(actor,{id:'handoff-arm-'+payload.id,type:'armPerformanceSave',entityId:request.shiftId,expectedRevision:reserved.result.revision,performanceId:payload.id},clock(),roster,row=>authorize(actor)===true&&row.performanceIntent?.payloadDigest===digestValue&&assertUnused(payload.id,actor)===true);
+    if(!arm.saveAllowed)return reconcile(actor,roster,request.shiftId);
     check(authorize(actor)===true,'FORBIDDEN');
     // No outer repository lock during legacy call; it owns its writer lock.
-    // Do not trust a successful response as proof of the persisted record.
-    saveLegacy(payload,actor);
+    // The durable arm prevents closure while a delayed call may still write.
+    const result=saveLegacy(payload,actor);
+    if(result?.status==='definitelyNotWritten'){
+     const row=repository.inspectPerformanceReservation(actor,request.shiftId,roster);
+     repository.fencePerformance(actor,{id:'handoff-no-write-'+payload.id,type:'markPerformanceNotWritten',entityId:request.shiftId,expectedRevision:row.revision,performanceId:payload.id},clock(),roster,r=>authorize(actor)===true&&r.performanceIntent?.payloadDigest===digestValue&&assertUnused(payload.id,actor)===true);
+    }
    }catch(e){/* Readback only. No automatic retry. */}
    return reconcile(actor,roster,request.shiftId);
+  }
+  // Only reservations proven never dispatched, or explicitly refused before
+  // any legacy write, can be closed. An absent row after an armed attempt is
+  // NOT proof that a remote write cannot still arrive.
+  function retire(actor,roster,request){
+   check(actor&&['admin','owner'].includes(actor.role)&&authorize(actor)===true,'FORBIDDEN');
+   check(typeof assertRetirable==='function','SERVER_NOT_CONFIGURED');
+   check(request&&Object.keys(request).sort().join(',')==='expectedRevision,operationId,reason,shiftId'&&uuid(request.operationId)&&typeof request.shiftId==='string'&&Number.isSafeInteger(request.expectedRevision)&&typeof request.reason==='string'&&request.reason.trim().length>0&&request.reason.length<=500,'INVALID_COMMAND');
+   const row=repository.inspectPerformanceReservation(actor,request.shiftId,roster);
+   check(row.intent&&['reserved','notWritten'].includes(row.intent.phase)&&row.revision===request.expectedRevision,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+   repository.fencePerformance(actor,{id:request.operationId,type:'retirePerformanceSave',entityId:request.shiftId,expectedRevision:row.revision,performanceId:row.intent.id,reason:request.reason},clock(),roster,r=>authorize(actor)===true&&['reserved','notWritten'].includes(r.performanceIntent?.phase)&&assertRetirable(r.performanceIntent.id,actor)===true);
+   return {status:'retired'};
   }
   // Private manager operations. The preview is read-only and the confirmed
   // fingerprint is checked again inside the writer lock.
@@ -104,7 +122,7 @@ const TurniPerformanceHandoff=(()=>{
     check(authorize(actor)===true,'FORBIDDEN');
     const row=state.shifts.find(s=>s.id===request.shiftId);
     check(row&&row.revision===request.expectedRevision&&row.status==='confirmed'&&!row.noService&&!row.performanceIntent&&(!row.performance||row.performance.status==='annulled'),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
-    const excludedIds=state.shifts.flatMap(s=>[s.performanceIntent?.id,s.performance?.id,...(s.performanceHistory||[]).map(p=>p.id)]).filter(Boolean);
+    const excludedIds=state.shifts.flatMap(s=>[s.performanceIntent?.id,s.performance?.id,...(s.performanceHistory||[]).map(p=>p.id),...(s.retiredPerformanceIds||[])]).filter(Boolean);
     const list=readManualCandidates({personId:row.personId,date:request.date,excludedIds});
     check(Array.isArray(list)&&list.length<=20&&list.every(p=>p&&uuid(p.performanceId)&&p.date===request.date&&!excludedIds.includes(p.performanceId)&&['start','end','activity','state'].every(k=>typeof p[k]==='string')),'INVALID_PERFORMANCE_EVIDENCE');
     return {shiftId:row.id,revision:row.revision,personId:row.personId,date:request.date,options:list.map(({performanceId,date,start,end,activity,state})=>({performanceId,date,start,end,activity,state}))};
@@ -118,7 +136,7 @@ const TurniPerformanceHandoff=(()=>{
     check(authorize(actor)===true,'FORBIDDEN');
     const row=state.shifts.find(s=>s.id===request.shiftId);
     check(row&&row.revision===request.expectedRevision&&row.status==='confirmed'&&!row.noService&&!row.performanceIntent&&(!row.performance||row.performance.status==='annulled'),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
-    check(!state.shifts.some(s=>s.performanceIntent?.id===request.performanceId||s.performance?.id===request.performanceId||(s.performanceHistory||[]).some(p=>p.id===request.performanceId)),'PERFORMANCE_ID_ALREADY_USED');
+    check(!state.shifts.some(s=>s.performanceIntent?.id===request.performanceId||s.performance?.id===request.performanceId||(s.performanceHistory||[]).some(p=>p.id===request.performanceId)||(s.retiredPerformanceIds||[]).includes(request.performanceId)),'PERFORMANCE_ID_ALREADY_USED');
     const e=readManualAssociation({shiftId:row.id,personId:row.personId,performanceId:request.performanceId,operation:'linkPerformance',preview:true});
     check(e&&e.id===request.performanceId&&e.personId===row.personId&&e.shiftId===row.id&&e.origin==='explicitManualAssociation'&&e.status==='registered'&&e.preview?.performanceId===e.id&&/^[a-f0-9]{64}$/.test(e.preview.fingerprint),'INVALID_PERFORMANCE_EVIDENCE');
     const {performanceId,date,start,end,activity,state:verificationState,fingerprint}=e.preview;
@@ -170,7 +188,7 @@ const TurniPerformanceHandoff=(()=>{
    }
    return result;
   }
-  return Object.freeze({submit,reconcile,listManual,previewManual,associateManual,syncAnnulments});
+  return Object.freeze({submit,reconcile,retire,listManual,previewManual,associateManual,syncAnnulments});
  }
  return Object.freeze({create,normalized,canonical});
 })();
