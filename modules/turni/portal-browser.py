@@ -216,7 +216,7 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             panel.locator("[data-turni-shift=one]").click()
             expect(panel.locator(".tu-detail").first).to_contain_text("Prestazione registrata")
             print("PORTAL_LINKED_FORM_OK",flush=True)
-            panel.locator("[data-turni-shift=night]").click()
+            panel.locator("[data-turni-shift=night]").first.click()
             panel.get_by_role("button",name="Visualizza bozza prestazione").click()
             expect(panel).to_contain_text("480 minuti")
             panel.get_by_role("button",name="Apri modulo prestazione").click()
@@ -237,7 +237,7 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             if not nav.is_visible():page.locator("#menuToggle").click()
             nav.click()
             expect(panel.locator(".tu-status")).to_have_text("Turni aggiornati.")
-            panel.locator("[data-turni-shift=night]").click()
+            panel.locator("[data-turni-shift=night]").first.click()
             expect(panel.locator(".tu-detail").first).to_contain_text("Prestazione registrata")
             print("PORTAL_EXTENDED_FORM_OK",flush=True)
         else:
