@@ -1,0 +1,53 @@
+'use strict';
+// Candidate adapter to the existing TEST registration service.
+// Private, no route or Apps Script trigger. The caller derives identity
+// from the signed guard and holds the central writer lock for evidence reads.
+const TurniLegacyAdapter=(()=>{
+ const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
+ const roleMap={admin:'amministratore',owner:'marianna',staff:'assistente'};
+ function create({H,E,digest,archive,authorized,validate,save,normalizeRow,date,cents,readPlans,effectiveRows}){
+  check([digest,archive,authorized,validate,save,normalizeRow,date,cents,readPlans,effectiveRows].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
+  function rows(sh,width){const n=sh.getLastRow();check(Number.isSafeInteger(n)&&n>=1&&n<=30001,'LEGACY_ARCHIVE_LIMIT');return n===1?[]:sh.getRange(2,1,n-1,width).getValues();}
+  function sheets(){
+   const b=archive(),sh=b.getSheetByName('Prestazioni'),audit=b.getSheetByName('Audit');
+   check(sh&&audit&&b.getSheetByName('Registro correzioni prestazioni'),'LEGACY_SCHEMA_REQUIRED');
+   return {b,sh,audit};
+  }
+  function entry(r){
+   const v=normalizeRow(r);
+   check(Array.isArray(v)&&v.length===22,'INVALID_PERFORMANCE_EVIDENCE');
+   return {id:String(v[0]),person:String(v[3]),date:date(v[2]),start:String(v[5]),end:String(v[6]),activity:String(v[8]),mezzo:String(v[9]||''),ticketCents:cents(v[10]),withForfait:v[8]==='Accompagnamento',notes:String(v[19]||''),source:String(v[16]),verificationStatus:String(v[14]||'')};
+  }
+  function readAuthoritative(q){
+   const {b,sh,audit}=sheets(),all=rows(sh,22),hits=[];
+   for(let i=0;i<all.length;i++)if(String(all[i][0])===q.performanceId)hits.push(i);
+   check(hits.length===1,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+   check(!sh.getRange(hits[0]+2,1,1,22).getFormulas()[0].some(Boolean),'INVALID_PERFORMANCE_EVIDENCE');
+   const plans=readPlans(b);
+   // A correction can overwrite the original fields in Prestazioni.
+   // Do not guess its previous version from an unverified history chain.
+   check(!plans.some(p=>p.event.shiftId===q.performanceId&&p.event.action==='CORREGGI'),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+   const raw=entry(all[hits[0]]),effective=effectiveRows(all,plans).filter(r=>String(r[0])===q.performanceId).map(entry);
+   const auditRows=rows(audit,6).filter(r=>String(r[4])===q.performanceId&&String(r[1])==='REGISTRA_PRESTAZIONE_TEST').map(r=>({id:String(r[4]),operation:String(r[1]),identity:String(r[2]),role:String(r[3])}));
+   // Manual append may have escaped formula-like notes. Only accept an
+   // alternate representation if it matches the reserved digest exactly.
+   let original=raw;
+   if(digest(H.canonical(H.normalized(raw)))!==q.expectedDigest&&q.originalActorRole!=='staff'&&/^'[\s]*[=+@\-]/.test(raw.notes))
+    original={...raw,notes:raw.notes.slice(1)};
+   return E.verify(H,digest,q,[original],effective,auditRows);
+  }
+  function make(identity,role,actor){
+   const verified=()=>authorized(role,identity)===true;
+   check(Object.hasOwn(roleMap,role)&&actor.role===role&&verified(),'FORBIDDEN');
+   return Object.freeze({
+    authorize(a){return a.id===actor.id&&a.role===role&&verified();},
+    validateLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');if(role==='staff')check(p.person===identity,'FORBIDDEN');return validate(p);},
+    saveLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');archive();return save(p,identity,roleMap[role]);},
+    readAuthoritative(q){check(verified(),'FORBIDDEN');return readAuthoritative(q);}
+   });
+  }
+  return Object.freeze({make});
+ }
+ return Object.freeze({create});
+})();
+if(typeof module!=='undefined'&&module.exports)module.exports=TurniLegacyAdapter;
