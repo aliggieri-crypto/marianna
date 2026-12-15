@@ -135,6 +135,14 @@ const TurniSheetsPort=(()=>{
         locked=true;
         try{return fn();}finally{locked=false;lock.releaseLock();}
       },
+      // Only a private central caller may supply its already-held script lock.
+      // No callback, writes or nested acquisition on this read-only path.
+      readForBell(lock){
+        check(!locked&&lock&&typeof lock.hasLock==='function'&&lock.hasLock(),'CENTRAL_LOCK_REQUIRED');
+        locked=true;
+        try{const s=snapshot(guard());check(!s.pending,'STORAGE_RECONCILIATION_REQUIRED');return R.decode(s.image,digest);}
+        finally{locked=false;}
+      },
       load(){return snapshot(guard()).image;},
       pending(){return meta(guard().meta).pending;},
       begin(p){
