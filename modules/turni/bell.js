@@ -11,14 +11,25 @@ const TurniBell=(()=>{
   D.view(state,actor,roster);
   if(now<cfg.activeFrom)return [];
   const staff=actor.role==='staff',events=[],keys=new Set(),byId=new Map(state.shifts.map(r=>[r.id,r]));
-  function add(id,time,title,detail){
+  function add(id,time,title,detail,target){
    const key=digest(JSON.stringify(['turni-bell-v1',actor.role,actor.id,id]));
    check(/^[a-f0-9]{64}$/.test(key)&&!keys.has(key),'INVALID_NOTICE_EVIDENCE');
-   keys.add(key);events.push({key,time,title,detail,section:'turniplan',turni:true});
+   check(target&&['shift','request'].includes(target.kind)&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(target.id),'INVALID_NOTICE_EVIDENCE');
+   keys.add(key);events.push({key,time,title,detail,section:'turniplan',turni:true,target});
   }
   for(const e of state.journal){
-   if(!Object.hasOwn(titles,e.kind)||e.actorId===actor.id)continue;
+   if(e.actorId===actor.id)continue;
    const at=Date.parse(e.at);if(!Number.isFinite(at)||at<cfg.activeFrom||at>now)continue;
+   if(['availabilityOpened','availabilityAnswered','availabilityClosed'].includes(e.kind)){
+    const r=e.next,current=state.requests.find(q=>q.id===e.entityId);
+    if(!r||!current||!Array.isArray(r.responses)||!Array.isArray(current.responses))continue;
+    if(staff&&(e.actorRole==='staff'||!current.responses.some(a=>a.personId===actor.id)))continue;
+    if(e.kind==='availabilityAnswered'&&(!roster.includes(e.actorId)||staff))continue;
+    const title=e.kind==='availabilityOpened'?'Richiesta di disponibilità':e.kind==='availabilityAnswered'?'Disponibilità aggiornata':r.status==='cancelled'?'Richiesta di disponibilità annullata':'Richiesta di disponibilità chiusa';
+    const detail=(e.kind==='availabilityAnswered'?(names[e.actorId]||'Collaboratrice')+' · ':'')+r.from+' – '+r.to;
+    add(['journal',e.id,e.kind],at,title,detail,{kind:'request',id:r.id});continue;
+   }
+   if(!Object.hasOwn(titles,e.kind))continue;
    const rows=e.kind==='weeklySeriesCreated'?e.next:[e.next,e.replacement,e.originalAfter].filter(Boolean);
    check(Array.isArray(rows),'INVALID_NOTICE_EVIDENCE');
    const visible=rows.filter(r=>r&&roster.includes(r.personId)&&(!staff||r.personId===actor.id));
@@ -28,14 +39,14 @@ const TurniBell=(()=>{
    if(staff&&e.actorRole==='staff')continue;
    const r=visible[0],current=byId.get(r.id);
    if(!current)continue;
-   const title=e.kind==='shiftCreated'?(r.status==='confirmed'?'Turno confermato':'Nuova proposta di turno'):e.kind==='shiftResponded'?(r.status==='confirmed'?'Turno confermato':'Proposta di turno rifiutata'):titles[e.kind];
+   const title=e.kind==='shiftResponded'&&r.id!==e.next.id?'Turno sostituito':e.kind==='shiftCreated'?(r.status==='confirmed'?'Turno confermato':'Nuova proposta di turno'):e.kind==='shiftResponded'?(r.status==='confirmed'?'Turno confermato':'Proposta di turno rifiutata'):titles[e.kind];
    let detail;
    if(e.kind==='weeklySeriesCreated')detail=visible.length+' turni '+(r.status==='confirmed'?'confermati':'proposti')+' · dal '+fmt.format(new Date(r.start));
    else detail=period(r);
    if(!staff)detail=(names[r.personId]||'Collaboratrice')+' · '+detail;
    if(e.kind==='shiftReplaced'&&visible.length>1)detail+=' · Consulta il nuovo turno nel calendario.';
    if(current.status!==r.status)detail+=' · Stato aggiornato nel calendario.';
-   add(['journal',e.id,e.kind],at,title,detail);
+   add(['journal',e.id,e.kind],at,title,detail,{kind:'shift',id:r.id});
   }
   // The current actionable notices are derived without creating a transport
   // claim. Read status uses the existing per-recipient notification ledger.
@@ -45,7 +56,7 @@ const TurniBell=(()=>{
    const r=byId.get(n.shiftId);if(!r)continue;
    const title=staff?'Promemoria del prossimo turno':n.reason==='performanceSaveUncertain'?'Registrazione della prestazione da verificare':'Turno da verificare';
    const detail=(staff?'':(names[r.personId]||'Collaboratrice')+' · ')+period(r)+(staff?'':' · Controlla il calendario e le prestazioni.');
-   add(['due',n.key],n.due,title,detail);
+   add(['due',n.key],n.due,title,detail,{kind:'shift',id:r.id});
   }
   return events.sort((a,b)=>b.time-a.time||a.key.localeCompare(b.key));
  }
