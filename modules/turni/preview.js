@@ -124,7 +124,7 @@ function renderDetail(v){
     panel.append(el('p','Il modulo prestazioni esistente non è ancora collegato: questa bozza non crea compensi né registrazioni.','muted'));box.append(panel);
    }
   }
-  if(NOW<s.end)action('Segnala impedimento',()=>formBlock('Comunica impedimento',[reason,...intervalFields.map(x=>({...x,label:'Alternativa facoltativa · '+x.label,value:'',required:false}))],'Invia segnalazione di prova',f=>feedback(()=>{
+  if(NOW<s.end&&att.status==='notClocked')action('Segnala impedimento',()=>formBlock('Comunica impedimento',[reason,...intervalFields.map(x=>({...x,label:'Alternativa facoltativa · '+x.label,value:'',required:false}))],'Invia segnalazione di prova',f=>feedback(()=>{
    const alternative=[f.day,f.start,f.endDay,f.end].some(Boolean)?spanFrom(f):null;
    apply(actor(),{type:'reportImpediment',entityId:s.id,expectedRevision:s.revision,reason:f.reason,alternative});
   },'detailStatus')));
@@ -151,8 +151,8 @@ function renderCalendar(v){
 }
 function slotInput(d='2026-12-21',start='09:00',end='12:00',endDay=d){
  const row=el('div',undefined,'slot');
- for(const [label,type,val,key] of [['Data inizio','date',d,'day'],['Dalle','time',start,'start'],['Data fine','date',endDay,'endDay'],['Alle','time',end,'end']]){
-  const l=el('label',label),input=el('input');input.type=type;input.value=val;input.required=true;input.dataset.field=key;l.append(input);row.append(l);
+ for(const [label,type,val,key] of [['Data inizio (gg/mm/aaaa)','date',d,'day'],['Dalle (hh:mm)','time',start,'start'],['Data fine (gg/mm/aaaa)','date',endDay,'endDay'],['Alle (hh:mm)','time',end,'end']]){
+  const l=el('label',label),input=el('input');input.type='text';input.value=type==='date'?italian(val):val;input.placeholder=type==='date'?'gg/mm/aaaa':'hh:mm';input.required=true;input.dataset.field=key;l.append(input);row.append(l);
  }
  const remove=el('button','Rimuovi');remove.type='button';remove.addEventListener('click',()=>row.remove());row.append(remove);$('slots').append(row);
 }
@@ -188,24 +188,26 @@ function render(){
  const v=view();
  $('heading').textContent=manager()?'Gestione turni':'I miei turni';$('roleLabel').textContent=manager()?actor().role==='admin'?'Area amministratori':'Portale Marianna':people[actor().id];
  $('todayText').textContent=italian(iso(NOW))+' · '+fmt.format(NOW)+' · orologio di prova';
- $('createTitle').textContent=manager()?'Nuovo turno':'Proponi un turno';$('createPersonWrap').hidden=!manager();$('createModeWrap').hidden=!manager();$('repeatWrap').hidden=!manager();$('skipWrap').hidden=!manager();$('createSubmit').textContent=manager()?'Salva turno':'Invia proposta di prova';$('coverageCard').hidden=!manager();$('reviewCard').hidden=!manager();renderReviews();
+ $('createToggle').textContent=manager()?'Nuovo turno':'Proponi un turno';$('createPersonWrap').hidden=!manager();$('createModeWrap').hidden=!manager();$('repeatWrap').hidden=!manager();$('skipWrap').hidden=!manager();$('createSubmit').textContent=manager()?'Salva turno':'Invia proposta di prova';$('coverageCard').hidden=!manager();$('reviewCard').hidden=!manager();renderReviews();
  $('filterWrap').hidden=!manager();for(const id of ['createPerson','createMode','repeatCount','skipWeeks'])$(id).disabled=!manager();$('coverageResult').textContent='';renderSummary(v);renderCalendar(v);renderAvailability(v);
 }
 function feedback(fn,target='status'){
  try{fn();$(target).textContent='Salvato nell’anteprima. Nessun dato reale modificato.';render();}
  catch(e){$(target).textContent='Non salvato: '+({AVAILABILITY_OVERLAP:'le fasce si sovrappongono.',OUTSIDE_PERIOD:'fascia fuori dal periodo richiesto.',INVALID_INTERVAL:'controlla gli orari.',INVALID_RESPONSE:'inserisci almeno una fascia.',INVALID_PERIOD:'controlla le date.',INVALID_DATE:'inserisci una data valida (gg/mm/aaaa).',SHIFT_OVERLAP:'esiste già un turno sovrapposto per questa collaboratrice.',CHANGE_PENDING:'ritira prima la proposta di modifica pendente.',STALE_CHANGE:'il turno originale è cambiato; occorre una nuova proposta.',INVALID_CLOCK_ORDER:'avanza l’orologio di prova prima di timbrare l’uscita.',INVALID_SERIES_EXCEPTION:'controlla le settimane da saltare.',AMBIGUOUS_SERIES_TIME:'la ricorrenza incontra un orario ambiguo: escludi la settimana interessata.',NONEXISTENT_SERIES_TIME:'la ricorrenza incontra un orario inesistente: escludi la settimana interessata.',INVALID_LOCAL_TIME:'orario inesistente o ambiguo al cambio dell’ora; scegli un’altra fascia.'}[e.code]||'controlla i dati inseriti.');}
 }
-$('role').addEventListener('change',()=>{resetCreate();selected=null;$('filter').value='';for(const id of ['status','createStatus','detailStatus','coverageResult'])$(id).textContent='';render();});
+function toggleCreate(open){$('createForm').hidden=!open;$('createToggle').setAttribute('aria-expanded',String(open));}
+$('createToggle').addEventListener('click',()=>toggleCreate($('createForm').hidden));
+$('role').addEventListener('change',()=>{toggleCreate(false);resetCreate();selected=null;$('filter').value='';for(const id of ['status','createStatus','detailStatus','coverageResult'])$(id).textContent='';render();});
 $('filter').addEventListener('change',()=>{selected=null;renderCalendar(view());});
 document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.mode;selected=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderCalendar(view());}));
 for(const [id,n] of [['prev',-1],['next',1]])$(id).addEventListener('click',()=>{anchor=mode==='month'?addMonth(anchor,n):shiftDay(anchor,n*7);selected=null;renderCalendar(view());});
 $('today').addEventListener('click',()=>{anchor=today;selected=null;renderCalendar(view());});
-$('requestFrom').value='2026-12-21';$('requestTo').value='2026-12-27';
-$('requestForm').addEventListener('submit',e=>{e.preventDefault();feedback(()=>apply(actor(),{type:'openAvailability',entityId:'request-'+(seq+1),from:$('requestFrom').value,to:$('requestTo').value,recipients:roster}));});
+$('requestFrom').value='21/12/2026';$('requestTo').value='27/12/2026';
+$('requestForm').addEventListener('submit',e=>{e.preventDefault();feedback(()=>apply(actor(),{type:'openAvailability',entityId:'request-'+(seq+1),from:parseDay($('requestFrom').value),to:parseDay($('requestTo').value),recipients:roster}));});
 $('requestSelect').addEventListener('change',selectRequest);$('addSlot').addEventListener('click',()=>{const r=view().requests.find(x=>x.id===$('requestSelect').value);if(r)slotInput(r.from);});
 function answer(status){
  const r=view().requests.find(x=>x.id===$('requestSelect').value);if(!r)return;
- feedback(()=>{const slots=status==='unavailable'?[]:[...$('slots').children].map(row=>{const get=k=>row.querySelector('[data-field='+k+']').value;return {start:stamp(get('day'),get('start')),end:stamp(get('endDay'),get('end'))};});apply(actor(),{type:'answerAvailability',entityId:r.id,expectedRevision:r.response.revision,status,slots});});
+ feedback(()=>{const slots=status==='unavailable'?[]:[...$('slots').children].map(row=>{const get=k=>row.querySelector('[data-field='+k+']').value;return {start:stamp(parseDay(get('day')),get('start')),end:stamp(parseDay(get('endDay')),get('end'))};});apply(actor(),{type:'answerAvailability',entityId:r.id,expectedRevision:r.response.revision,status,slots});});
 }
 $('answerForm').addEventListener('submit',e=>{e.preventDefault();answer('available');});$('unavailable').addEventListener('click',()=>answer('unavailable'));
 function renderReviews(){
