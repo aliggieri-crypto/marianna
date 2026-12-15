@@ -266,3 +266,21 @@ test('journal email cutover is independent of the bell and excludes past events'
  assert.deepEqual(run("turniJournalMailEventsTest_(book,'"+who+"',lock)"),[]);
  assert.throws(()=>run("turniJournalMailEventsTest_(book,'"+who+"',lock,true)"));
 });
+
+test('all three generated portals preserve legacy labels and show exact overnight and autumn intervals',()=>{
+ const r=prepared();
+ for(const [role,key] of [['admin','Admin|HTML'],['personal','PonteMarianna|HTML'],['staff','AreaPersonale|HTML']]){
+  const html=r.web[role][key],start=html.lastIndexOf('function turniHistoryInterval_('),end=html.indexOf('\n',start);
+  assert.ok(start>=0&&end>start);
+  const ctx=vm.createContext({});
+  vm.runInContext(html.slice(start,end),ctx);
+  const fmt=(row)=>{ctx.row=row;return vm.runInContext("turniHistoryInterval_(row,'15/12/2026 · 09:00–10:00')",ctx);};
+  assert.equal(fmt({}),'15/12/2026 · 09:00–10:00');
+  const night={startLocal:'2026-12-15T22:00+01:00',endLocal:'2026-12-16T06:00+01:00'};
+  assert.equal(fmt(night),'15/12/2026 22:00 (UTC+01:00) – 16/12/2026 06:00 (UTC+01:00)');
+  assert.equal(fmt({compensation:night}),fmt(night));
+  assert.equal(fmt({startLocal:'2026-10-25T02:30+02:00',endLocal:'2026-10-25T02:30+01:00'}),'25/10/2026 02:30 (UTC+02:00) – 25/10/2026 02:30 (UTC+01:00)');
+  assert.equal(fmt({startLocal:night.startLocal}),'Intervallo da verificare');
+  assert.equal(fmt({startLocal:night.endLocal,endLocal:night.startLocal}),'Intervallo da verificare');
+ }
+});
