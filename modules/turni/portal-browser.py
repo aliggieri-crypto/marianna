@@ -10,8 +10,14 @@ mock=r"""
 (()=>{
  const role=ROLE;
  const now=Date.parse('2026-12-15T10:00:00+01:00');
- const shift=(id,personId,start,end,status,proposerRole)=>({id,personId,start:Date.parse('2026-12-15T'+start+'+01:00'),end:Date.parse('2026-12-15T'+end+'+01:00'),status,proposerRole,revision:1,attendance:{status:'notClocked',clockInAt:null,clockOutAt:null}});
- const shifts=[shift('one','staff-a','09:00','12:00','confirmed','manager'),shift('two','staff-b','14:00','17:00','confirmed','manager'),shift('three','staff-a','15:00','16:00','proposed',role==='staff'?'manager':'staff')];
+ const D=TurniDomain,roster=['staff-a','staff-b'],people={'staff-a':'Collaboratrice A','staff-b':'Collaboratrice B'};
+ const admin={id:'fixture-admin',role:'admin'},staff={id:'staff-a',role:'staff'},actor=role==='staff'?staff:role==='owner'?{id:'fixture-owner',role:'owner'}:admin;
+ let state=D.empty(),n=0;
+ function apply(a,c,clock=now){const r=D.apply(state,a,c,clock,roster);state=r.state;return r;}
+ for(const [id,personId,start,end,mode,a] of [['one','staff-a','09:00','12:00','agreed',admin],['two','staff-b','14:00','17:00','agreed',admin],['three','staff-a','15:00','16:00','proposed',role==='staff'?admin:staff]])
+  apply(a,{id:'fixture-'+(++n),type:'createShift',entityId:id,personId,start:'2026-12-15T'+start+'+01:00',end:'2026-12-15T'+end+'+01:00',mode});
+ apply(admin,{id:'fixture-request',type:'openAvailability',entityId:'request-one',from:'2026-12-15',to:'2026-12-20',recipients:roster});
+ window.turniLoseOnce=false;
  window.turniCalls=[];window.turniDelay=10;window.turniWrongRole=false;window.turniFail=false;
  window.confirm=()=>true;
  const expected={admin:'turniAdminCandidateTest',owner:'turniMariannaCandidateTest',staff:'turniStaffCandidateTest'}[role];
@@ -21,11 +27,12 @@ mock=r"""
   return (...args)=>{if(name===expected){
    const op=args[role==='staff'?1:0],payload=args[role==='staff'?2:1];window.turniCalls.push({op,payload});
    const response=()=>{if(window.turniFail){fail({message:'Fixture error'});return;}
-    if(op==='view')return ok({test:true,ok:true,role:window.turniWrongRole?'other':role,writeBlocked:false,context:{serverNow:now,personId:role==='staff'?'staff-a':null,people:role==='staff'?[{id:'staff-a',name:'Collaboratrice A'}]:[{id:'staff-a',name:'Collaboratrice A'},{id:'staff-b',name:'Collaboratrice B'}]},data:{requests:[],shifts:shifts.filter(s=>role!=='staff'||s.personId==='staff-a')}});
-    if(op==='command'){const c=payload.command,s=shifts.find(s=>s.id===c.entityId);if(!s||s.revision!==c.expectedRevision)return ok({test:true,ok:false,code:'STALE_REVISION'});
-      s.revision++;if(c.type==='respondShift')s.status=c.accept?'confirmed':'declined';if(c.type==='clockIn'){s.attendance.status='clockedIn';s.attendance.clockInAt=now;}if(c.type==='clockOut'){s.attendance.status='draftRequired';s.attendance.clockOutAt=now+15*60000;}
-      return ok({test:true,ok:true,result:{entityId:s.id}});}
-    if(op==='draft')return ok({test:true,ok:true,role,data:{legacyFields:{date:'2026-12-15',start:'10:00',end:'10:15'}}});
+    if(op==='view'){const v=D.view(state,actor,roster);return ok({test:true,ok:true,role:window.turniWrongRole?'other':role,writeBlocked:false,context:{serverNow:now,personId:role==='staff'?'staff-a':null,people:roster.filter(id=>role!=='staff'||id===actor.id).map(id=>({id,name:people[id]}))},data:{...v,shifts:v.shifts.map(s=>({...s,attendance:role==='staff'?s.attendance:D.attendanceView(s)}))}});}
+    if(op==='command'){const c=payload.command;try{const result=apply(actor,c,c.type==='clockOut'?now+15*60000:now);
+      if(window.turniLoseOnce){window.turniLoseOnce=false;return fail({message:'Synthetic response lost'});}
+      return ok({test:true,ok:true,result:result.result,replayed:result.replayed});}catch(e){return ok({test:true,ok:false,code:e.code||'SERVICE_UNAVAILABLE'});}}
+    if(op==='draft'){const d=D.performanceDraft(state,actor,payload.shiftId,roster);return ok({test:true,ok:true,role,data:{...d,legacyFields:{date:'2026-12-15',start:'10:00',end:'10:15'}}});}
+    if(op==='report'){const r=TurniExport.report(D,state,actor,roster,people,payload,now);return ok({test:true,ok:true,role,data:{period:r.period,person:r.person,sheets:r.sheets}});}
     return fail({message:'Invalid turni fixture operation'});
    };setTimeout(response,window.turniDelay);return;
   }
@@ -44,7 +51,7 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
     for role,filename in files.items():
         html=subprocess.check_output(["node","-e",node,role,filename],cwd=root,text=True)
         doc=Path(temp)/(role+".html")
-        doc.write_text(html.replace("<head>","<head>"+mock.replace("ROLE",json.dumps("owner" if role=="personal" else role)),1),encoding="utf-8")
+        doc.write_text(html.replace("<head>","<head><script>"+(root/"modules/turni/domain.js").read_text()+"</script>"+mock.replace("ROLE",json.dumps("owner" if role=="personal" else role)),1),encoding="utf-8")
         page=browser.new_page(viewport={"width":1366,"height":900},locale="it-IT",timezone_id="Europe/Rome")
         page.route("https://**/*",lambda route:route.abort())
         errors=[]
@@ -80,6 +87,55 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
         panel.locator("[data-turni-shift=three]").click()
         panel.get_by_role("button",name="Conferma turno",exact=True).click()
         expect(panel.locator(".tu-detail").first).to_contain_text("Confermato")
+        # Exercise added form commands against the actual domain, not a mock success.
+        if role=="staff":
+            form=panel.locator("details").filter(has=page.get_by_text("Comunica o aggiorna disponibilità",exact=True))
+            form.locator("summary").click()
+            form.locator("[name=slots]").fill("16/12/2026 09:00 16/12/2026 10:30\\n16/12/2026 15:00 16/12/2026 17:00")
+            form.get_by_role("button",name="Conferma",exact=True).click()
+            expect(panel).to_contain_text("Disponibile")
+            panel.locator("[data-turni-shift=three]").click()
+            f=panel.locator("details").filter(has=page.get_by_text("Segnala impedimento o cambio orario",exact=True))
+            f.locator("summary").click();f.locator("[name=reason]").fill("Impegno di prova")
+            f.get_by_role("button",name="Conferma",exact=True).click()
+            expect(panel).to_contain_text("Impedimento: Impegno di prova")
+        else:
+            f=panel.locator("details").filter(has=page.get_by_text("Aggiungi turno o ricorrenza",exact=True))
+            f.locator("summary").click()
+            f.locator("[name=person]").select_option("staff-b")
+            f.locator("[name=mode]").select_option("agreed")
+            f.locator("[name=startDay]").fill("17/12/2026");f.locator("[name=startTime]").fill("09:00")
+            f.locator("[name=endDay]").fill("17/12/2026");f.locator("[name=endTime]").fill("10:00")
+            f.locator("[name=count]").fill("2")
+            page.evaluate("window.turniLoseOnce=true")
+            f.get_by_role("button",name="Conferma",exact=True).click()
+            retry=panel.get_by_role("button",name="Verifica e riprova la stessa operazione")
+            expect(retry).to_be_enabled()
+            retry.click()
+            expect(retry).to_be_hidden()
+            commands=page.evaluate("window.turniCalls.filter(x=>x.op==='command'&&x.payload.command.type==='createWeeklySeries').map(x=>x.payload.command)")
+            assert len(commands)==2 and commands[0]==commands[1],commands
+            assert commands[0]["count"]==2
+        report=panel.locator("details").filter(has=page.get_by_text("Esporta turni e riepiloghi",exact=True))
+        report.locator("summary").click()
+        with page.expect_download() as downloaded:
+            report.get_by_role("button",name="Prepara report").click()
+        dest=screens/(role+"-turni.xlsx")
+        downloaded.value.save_as(dest)
+        import zipfile
+        with zipfile.ZipFile(dest) as z:
+            assert z.testzip() is None
+            if role=="staff":
+                assert b'Storico' not in z.read("xl/workbook.xml")
+                assert all(b'Collaboratrice B' not in z.read(n) for n in z.namelist() if n.startswith("xl/worksheets/"))
+        expect(panel.locator(".tu-status")).to_have_text("Report generato.")
+        report.locator("[name=format]").select_option("pdf")
+        report.get_by_role("button",name="Prepara report").click()
+        expect(panel.locator(".tu-print")).to_be_visible()
+        if role=="staff":expect(panel.locator(".tu-print")).not_to_contain_text("Collaboratrice B")
+        page.screenshot(path=str(screens/(role+"-report.png")),full_page=True)
+        panel.get_by_role("button",name="Chiudi report").click()
+        print("PORTAL_OPERATIONS_OK",role,flush=True)
         panel.get_by_role("button",name="Mese",exact=True).click()
         expect(panel.locator(".tu-month .tu-box").first).to_be_visible()
         panel.get_by_role("button",name="Elenco",exact=True).click()
@@ -105,6 +161,7 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
         page.set_viewport_size({"width":390,"height":844})
         panel.get_by_role("button",name="Settimana",exact=True).click()
         assert panel.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1"),role
+        if role=='personal':assert not page.locator('body').evaluate("e=>e.classList.contains('menu-open')")
         page.screenshot(path=str(screens/(role+"-phone.png")),full_page=True)
         assert not errors,(role,errors)
         print("PORTAL_BROWSER_OK",role,flush=True)
