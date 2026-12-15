@@ -1,0 +1,153 @@
+'use strict';
+
+/**
+ * T03a storage contract, isolated. No Google API, credentials, or real sheets.
+ * A production port must hold the CENTRAL writer lock, durably record intent,
+ * atomically apply the complete diff + metadata, and reread it before clearing.
+ * All arguments to dispatch except command come from trusted server context.
+ */
+const TurniRepository = (() => {
+  const fail=code=>{throw Object.assign(new Error(code),{code});};
+  const check=(v,code)=>{if(!v)fail(code);};
+  const clone=v=>JSON.parse(JSON.stringify(v));
+  const names=Object.freeze(['requests','shifts','journal','receipts','notificationLedger']);
+  const immutable=new Set(['journal','receipts']);
+  const schemaVersion=1;
+  function canonical(v) {
+    if(v===null||typeof v==='string'||typeof v==='boolean')return JSON.stringify(v);
+    if(typeof v==='number'&&Number.isSafeInteger(v))return String(v);
+    if(Array.isArray(v))return '['+v.map(canonical).join(',')+']';
+    check(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype,'INVALID_STORAGE_VALUE');
+    return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
+  }
+  function hash(digest,v) {
+    const h=digest(canonical(v));
+    check(typeof h==='string'&&/^[a-f0-9]{64}$/.test(h),'INVALID_DIGEST');
+    return h;
+  }
+  function keyOf(name,record) {
+    check(record&&typeof record==='object'&&!Array.isArray(record),'INVALID_STORAGE_RECORD');
+    const key=name==='notificationLedger'?record.key:record.id;
+    check(typeof key==='string'&&key.length>0&&key.length<=1500,'INVALID_STORAGE_KEY');
+    return key;
+  }
+  function encode(state,digest) {
+    check(state&&Number.isSafeInteger(state.version)&&state.version>=0,'INVALID_STORAGE_VERSION');
+    check(Object.keys(state).every(k=>k==='version'||names.includes(k)),'INVALID_STORAGE_FIELD');
+    const tables={};
+    for(const n of names) {
+      const records=n==='notificationLedger'?(state[n]||[]):state[n];
+      check(Array.isArray(records),'INVALID_STORAGE_TABLE');
+      const keys=new Set();
+      tables[n]=records.map((record,ordinal)=>{
+        const key=keyOf(n,record);
+        check(!keys.has(key),'DUPLICATE_STORAGE_KEY');keys.add(key);
+        const payload=canonical(record);
+        // Keep well below the Sheets single-cell limit. Oversized records
+        // require an explicit chunking design, never truncation or partial save.
+        check(payload.length<=40000,'STORAGE_RECORD_TOO_LARGE');
+        return {key,ordinal,payload};
+      });
+    }
+    const body={schemaVersion,version:state.version,tables};
+    return {...body,digest:hash(digest,body)};
+  }
+  function decode(image,digest) {
+    check(image&&image.schemaVersion===schemaVersion&&Number.isSafeInteger(image.version)&&image.version>=0,'INVALID_STORAGE_SCHEMA');
+    check(image.tables&&Object.keys(image.tables).sort().join(',')===[...names].sort().join(','),'INVALID_STORAGE_TABLES');
+    const state={version:image.version};
+    for(const n of names) {
+      check(Array.isArray(image.tables[n]),'INVALID_STORAGE_TABLE');
+      const rows=image.tables[n].slice().sort((a,b)=>a.ordinal-b.ordinal);
+      const keys=new Set();
+      state[n]=rows.map((r,i)=>{
+        check(r&&Object.keys(r).sort().join(',')==='key,ordinal,payload'&&r.ordinal===i&&typeof r.payload==='string'&&r.payload.length<=40000,'INVALID_STORAGE_ROW');
+        let data;
+        try{data=JSON.parse(r.payload);}catch(e){fail('INVALID_STORAGE_PAYLOAD');}
+        check(canonical(data)===r.payload&&keyOf(n,data)===r.key&&!keys.has(r.key),'INVALID_STORAGE_ROW');
+        keys.add(r.key);return data;
+      });
+    }
+    const expected=encode(state,digest);
+    // Ordinals represent ordering, never identity. Physical row order can vary.
+    check(expected.digest===image.digest,'STORAGE_DIGEST_MISMATCH');
+    return state;
+  }
+  function diff(before,after) {
+    check(after.version===before.version+1,'INVALID_TRANSITION_VERSION');
+    const changes={};
+    for(const n of names) {
+      const old=new Map(before.tables[n].map(x=>[x.key,x]));
+      const next=new Map(after.tables[n].map(x=>[x.key,x]));
+      const upserts=[],deletes=[];
+      for(const [key,row] of next) {
+        const previous=old.get(key);
+        if(!previous||canonical(previous)!==canonical(row)) {
+          check(!previous||!immutable.has(n),'IMMUTABLE_HISTORY_CHANGED');
+          upserts.push(clone(row));
+        }
+      }
+      for(const key of old.keys())if(!next.has(key)) {
+        // Domain transitions retain all records. Purge/migration is separate.
+        deletes.push(key);
+      }
+      check(deletes.length===0,'STORAGE_DELETION_FORBIDDEN');
+      changes[n]={upserts,deletes};
+    }
+    return changes;
+  }
+  function create(domain,port,digest) {
+    for(const m of ['exclusive','load','pending','begin','commit','finish'])check(typeof port[m]==='function','INVALID_STORAGE_PORT');
+    check(domain&&typeof domain.apply==='function'&&typeof digest==='function','INVALID_STORAGE_PORT');
+    function read() {
+      const image=port.load();
+      const state=decode(image,digest);
+      return {image,state};
+    }
+    function recoverLocked() {
+      const p=port.pending();
+      if(!p)return {status:'clean'};
+      const current=read().image;
+      if(current.version===p.toVersion&&current.digest===p.toDigest&&current.lastCommit===p.operationId) {
+        port.finish(p);
+        return {status:'committed',operationId:p.operationId};
+      }
+      // Even if baseline looks unchanged, a transport error is not proof
+      // that the remote write won't complete. Keep durable intent and stop.
+      return {status:'reviewRequired',operationId:p.operationId};
+    }
+    function execute(actor,command,now,roster) {
+      return port.exclusive(()=>{
+        const recovery=recoverLocked();
+        check(recovery.status!=='reviewRequired','STORAGE_RECONCILIATION_REQUIRED');
+        const {image,state}=read();
+        const result=domain.apply(state,actor,command,now,roster);
+        if(result.replayed)return {result:clone(result.result),replayed:true,recovered:recovery.status==='committed'};
+        const before=encode(state,digest),after=encode(result.state,digest);
+        const intent={operationId:command.id,fromVersion:before.version,fromDigest:before.digest,
+          toVersion:after.version,toDigest:after.digest};
+        const changes=diff(before,after);
+        // begin must be durable and exclusive, and reject existing pending.
+        // Do not invoke commit if durable acknowledgement is missing.
+        check(port.begin(clone(intent))===true,'STORAGE_INTENT_UNCONFIRMED');
+        let transportError=false;
+        try {
+          check(port.commit(clone(intent),clone(changes))===true,'STORAGE_COMMIT_UNCONFIRMED');
+        } catch(e) {transportError=true;}
+        const outcome=recoverLocked();
+        check(outcome.status==='committed','STORAGE_RECONCILIATION_REQUIRED');
+        return {result:clone(result.result),replayed:false,recovered:transportError};
+      });
+    }
+    function view(actor,roster) {
+      // Readback can be safe while blocked, but expose a flag; never the ledger.
+      return port.exclusive(()=>{
+        const {state}=read();
+        return {data:domain.view(state,actor,roster),writeBlocked:Boolean(port.pending())};
+      });
+    }
+    return Object.freeze({execute,view,recover:()=>port.exclusive(recoverLocked)});
+  }
+  return Object.freeze({encode,decode,diff,create,schemaVersion,names});
+})();
+if(typeof module!=='undefined'&&module.exports)module.exports=TurniRepository;
