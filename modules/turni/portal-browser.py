@@ -18,6 +18,7 @@ mock=r"""
   apply(a,{id:'fixture-'+(++n),type:'createShift',entityId:id,personId,start:'2026-12-15T'+start+'+01:00',end:'2026-12-15T'+end+'+01:00',mode});
  apply(admin,{id:'fixture-missing-start',type:'createShift',entityId:'missing-start',personId:'sara',start:'2026-12-14T09:00+01:00',end:'2026-12-14T10:00+01:00',mode:'agreed'});
  apply(staff,{id:'fixture-missing-start-out',type:'clockOut',entityId:'missing-start',expectedRevision:1},Date.parse('2026-12-14T10:00+01:00'));
+ if(role!=='staff')apply(staff,{id:'fixture-correction',type:'requestAttendanceCorrection',entityId:'missing-start',expectedRevision:2,start:'2026-12-14T09:00+01:00',end:'2026-12-14T10:00+01:00',reason:'Ingresso dimenticato'});
  apply(admin,{id:'fixture-request',type:'openAvailability',entityId:'request-one',from:'2026-12-15',to:'2026-12-20',recipients:roster});
  if(role!=='staff'){
   apply(admin,{id:'fixture-recovery',type:'createShift',entityId:'recovery',personId:'sara',start:'2026-12-15T12:15+01:00',end:'2026-12-15T13:15+01:00',mode:'agreed'});
@@ -138,7 +139,7 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
         expect(panel.locator(".tu-detail").first).to_be_focused()
         print('PORTAL_TURNI_TARGET_OK',role,flush=True)
         panel.locator("[data-turni-shift=missing-start]").click()
-        expect(panel.locator(".tu-detail").first).to_contain_text("Entrata non timbrata")
+        expect(panel.locator(".tu-detail").first).to_contain_text("Entrata non timbrata" if role=="staff" else "Correzione timbrature · In attesa di verifica")
         expect(panel.locator(".tu-detail").first).to_contain_text("UTC+01:00")
         if role=="staff":
             panel.get_by_role("button",name="Visualizza bozza prestazione").click()
@@ -146,6 +147,30 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             expect(panel.get_by_role("button",name="Apri modulo prestazione")).to_have_count(0)
         page.screenshot(path=str(screens/(role+"-missing-punch.png")),full_page=True)
         print("PORTAL_MISSING_PUNCH_OK",role,flush=True)
+        if role=="staff":
+            form=panel.locator("details").filter(has=page.get_by_text("Comunica timbratura mancante",exact=True))
+            form.locator("summary").click()
+            expect(form.locator("[name=startDay]")).to_have_value("")
+            expect(form.locator("[name=startTime]")).to_have_value("")
+            expect(form.locator("[name=endDay]")).to_have_value("14/12/2026")
+            expect(form.locator("[name=endTime]")).to_have_attribute("readonly","")
+            form.locator("[name=startDay]").fill("14/12/2026");form.locator("[name=startTime]").fill("09:00")
+            form.locator("[name=reason]").fill("Ingresso dimenticato")
+            page.screenshot(path=str(screens/"staff-correction-request.png"),full_page=True)
+            form.get_by_role("button",name="Invia richiesta",exact=True).click()
+            expect(panel.locator(".tu-detail").first).to_contain_text("Correzione timbrature · In attesa di verifica")
+            expect(panel.get_by_role("button",name="Visualizza bozza prestazione")).to_have_count(0)
+            expect(panel.get_by_text("Decidi sulla richiesta di correzione",exact=True)).to_have_count(0)
+        else:
+            expect(panel.locator(".tu-detail").first).to_contain_text("Ingresso dimenticato")
+            expect(panel.get_by_role("button",name="Cerca prestazioni",exact=True)).to_have_count(0)
+            form=panel.locator("details").filter(has=page.get_by_text("Decidi sulla richiesta di correzione",exact=True))
+            form.locator("summary").click()
+            page.screenshot(path=str(screens/(role+"-correction-decision.png")),full_page=True)
+            form.get_by_role("button",name="Conferma decisione",exact=True).click()
+            expect(panel.locator(".tu-detail").first).to_contain_text("Correzione timbrature · Approvata")
+            expect(panel.get_by_text("Revoca correzione approvata",exact=True)).to_be_visible()
+        print("PORTAL_ATTENDANCE_CORRECTION_OK",role,flush=True)
         if role=="staff":
             expect(panel).not_to_contain_text("Collaboratrice B")
             expect(panel.get_by_label("Filtra collaboratrice")).to_be_hidden()
