@@ -264,6 +264,42 @@ function turniStaffJournalMailTest_(book,lock){
  if(!bound()||!lock.hasLock())throw Error('TURNI_MAIL_GUARD');
  return [...directory].map(([person,who])=>({person,who,events:B.staffMail(D,state,person,roster,now,cfg,digest)}));
 }
+// Reuse the existing mail ledger, with a stable staff identity rather than
+// the mutable email address. Claim and flush before attempting delivery.
+function turniStaffJournalTickTest_(){
+ const props=PropertiesService.getScriptProperties();
+ if(props.getProperty('TURNI_STAFF_JOURNAL_EMAIL_TEST')!=='true')return {disabled:true};
+ const lock=LockService.getScriptLock();
+ if(!lock.tryLock(1000))return {busy:true};
+ try{
+  const book=archivioPonte_(),log=book.getSheetByName(NOTIF_TEST.mail);
+  if(typeof turniServiceSchemaGuardTest_==='function')turniServiceSchemaGuardTest_(book);
+  const rows=notifRowsTest_(book,NOTIF_TEST.mail,4),handled=new Set(rows.map(r=>String(r[0])+'|'+String(r[1])));
+  const groups=turniStaffJournalMailTest_(book,lock);
+  let attempted=0,sent=0;
+  for(const g of groups)for(const e of g.events){
+   const recipient='staff-turni:'+g.person,key=recipient+'|'+e.key;
+   if(handled.has(key)||attempted>=3||MailApp.getRemainingDailyQuota()<1)continue;
+   // Check authorization, directory, cutover and event again under lock.
+   const fresh=turniStaffJournalMailTest_(book,lock).find(x=>x.person===g.person&&x.who===g.who);
+   if(!fresh||!fresh.events.some(x=>x.key===e.key))continue;
+   const index=log.getLastRow()+1,capacity=log.getMaxRows();
+   if(index>capacity)log.insertRowsAfter(capacity,index-capacity);
+   log.getRange(index,1,1,4).setValues([[recipient,e.key,'IN_CORSO',new Date()]]);
+   SpreadsheetApp.flush();handled.add(key);attempted++;
+   let status='DA_VERIFICARE';
+   try{
+    const latest=turniStaffJournalMailTest_(book,lock).find(x=>x.person===g.person&&x.who===g.who);
+    if(latest&&latest.events.some(x=>x.key===e.key)&&MailApp.getRemainingDailyQuota()>0){
+     MailApp.sendEmail({to:g.who,subject:'[Marianna TEST] '+e.title,body:e.description,name:'Gestionale Marianna TEST'});status='INVIATA';sent++;
+    }
+   }catch(e){console.error('Invio variazione turno TEST non confermato.');}
+   log.getRange(index,3,1,2).setValues([[status,new Date()]]);
+   SpreadsheetApp.flush();
+  }
+  return {attempted,sent};
+ }finally{lock.releaseLock();}
+}
 // Staff bell is routed through the existing dedicated signed transport only
 // when the separate client flag is enabled. No browser identity accepted.
 function turniStaffBellTest_(req){
