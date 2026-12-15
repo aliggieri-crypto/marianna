@@ -132,3 +132,37 @@ function turniNoticeTickTest_(){
  // Limit per maintenance run. Runtime/lock duration still requires live TEST.
  return runner.run(3);
 }
+
+// Private reconciliation under the existing maintenance marker. Only the
+// turni link may change, never the legacy performance or accounting record.
+function turniSyncLinkedTest_(){
+ const props=PropertiesService.getScriptProperties();
+ if(props.getProperty('TURNI_SYNC_ENABLED_TEST')!=='true')return {disabled:true};
+ const owner=String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase();
+ if(!owner||String(Session.getEffectiveUser().getEmail()||'').trim().toLowerCase()!==owner)throw Error('TURNI_SYNC_AUTH');
+ const marker=notifMaintenanceReadTest_(props);
+ if(marker.pause||!marker.active)return {paused:true};
+ const archiveId=String(props.getProperty('TURNI_ARCHIVE_ID_TEST')||''),sheetBinding=String(props.getProperty('TURNI_SHEET_IDS_TEST')||'');
+ const {D,R,P,I,V,H,L,A,Q}=turniBuildModulesTest_(),digest=V.digestFromUtilities(Utilities);
+ const lease=Q.lease(()=>notifMaintenanceReadTest_(props),marker.active.id);
+ const bound=()=>props.getProperty('TURNI_SYNC_ENABLED_TEST')==='true'&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&
+  props.getProperty('TURNI_PERFORMANCE_ENABLED_TEST')==='true'&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&
+  props.getProperty('ENVIRONMENT')==='DEV'&&archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&
+  props.getProperty('SPREADSHEET_ID')===archiveId&&props.getProperty('SHIFT_CORRECTIONS_DEV_ARCHIVE_ID')===archiveId&&
+  props.getProperty('TURNI_SHEET_IDS_TEST')===sheetBinding&&String(props.getProperty('ADMIN_EMAIL')||'').trim().toLowerCase()===owner&&
+  adminEmailConsentitaMulti_(props,owner)===true;
+ if(!bound())return {disabled:true};
+ lease.assertActive();V.check(D,R,P,Utilities);
+ const title='Marianna – archivio test prestazioni (non usare per dati reali)';
+ const book=()=>{lease.assertActive();const b=schedeRegistrazioneAdminPonteTest_().shifts.getParent();if(!bound()||b.getId()!==archiveId||b.getName()!==title||b.getSpreadsheetTimeZone()!=='Europe/Rome'||!b.getSheetByName('Registro correzioni prestazioni'))throw Error('TURNI_ARCHIVE');return b;};
+ const port=P.create(R,{SpreadsheetApp,Sheets,LockService},{environment:'TEST',archiveId,archiveTitle:title,sheetIds:JSON.parse(sheetBinding),assertWriter:()=>{lease.assertActive();return bound();}},digest);
+ const repository=R.create(D,port,digest),actor={role:'admin',id:'mgr-'+digest('turni-manager-v1:'+owner)};
+ const authorized=(role,identity)=>{lease.assertActive();return role==='admin'&&identity===owner&&bound();};
+ const adapter=A.create({H,E:L,digest,authorized,archive:book,
+  validate:()=>{throw Error('TURNI_SYNC_READ_ONLY_LEGACY');},save:()=>{throw Error('TURNI_SYNC_READ_ONLY_LEGACY');},
+  normalizeRow:normalizzaRigaCorrezionePrestazioneTest_,date:dataPonte_,cents:denaroPonte_,
+  readPlans:notifRegistroPrestazioniTest_,effectiveRows:righeEffettiveRettificheTest_});
+ const handoff=H.create({repository,domain:D,integration:I,digest,clock:()=>Date.now(),...adapter.make(owner,'admin',actor)});
+ const roster=leggiPersoneRegistrazioneAdminPonteTest_(book().getSheetByName('Persone')).map(p=>p.id);
+ return handoff.syncAnnulments(actor,roster,()=>notifRegistroPrestazioniTest_(book()).filter(p=>p.event.action==='CORREGGI'&&p.event.operation==='ANNULLA').map(p=>p.event.shiftId),3);
+}
