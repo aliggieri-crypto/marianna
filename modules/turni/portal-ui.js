@@ -14,7 +14,7 @@ const TurniPortalUI=(()=>{
  const human=d=>date(d).toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short',timeZone:'UTC'});
  const span=s=>human(day(s.start))+' '+fmt.format(s.start)+' – '+human(day(s.end))+' '+fmt.format(s.end);
  const el=(tag,value,cls)=>{const x=document.createElement(tag);if(value!==undefined)x.textContent=value;if(cls)x.className=cls;return x;};
- function mount(root,role,rpc,ready){
+ function mount(root,role,rpc,ready,openLegacy=null){
   if(!root||!['admin','owner','staff'].includes(role)||typeof rpc!=='function'||typeof ready!=='function')throw Error('Turni UI non configurata');
   const manager=role!=='staff';
   let active=false,epoch=0,busy=false,data=null,context=null,blocked=true,mode='week',anchor=null,filter='',selected=null,pending=null,pendingPerson=null;
@@ -95,6 +95,7 @@ const TurniPortalUI=(()=>{
     if(s.attendance.status==='clockedIn')act('Timbra uscita','clockOut');
     if(['draftRequired','reviewRequired'].includes(s.attendance.status)){const b=button('Visualizza bozza prestazione',()=>draft(s));b.disabled=busy;detail.append(b);}
    }
+   if(s.status==='confirmed'&&s.attendance.status==='reviewRequired'&&context.performanceEnabled===true){const b=button('Verifica registrazione',()=>reconcilePerformance(s));b.disabled=busy||blocked||!!pending;detail.append(b);}
    if(canWrite)detail.append(TurniPortalTools.changes(s,context,manager,submitCommand));
    detail.append(button('Chiudi dettagli',()=>{selected=null;detail.replaceChildren();}));
   }
@@ -158,6 +159,17 @@ const TurniPortalUI=(()=>{
    }catch(e){if(seq===epoch&&visible())status.textContent='Report non disponibile.';}
    finally{if(seq===epoch){busy=false;controls();renderDetail();}}
   }
+  async function reconcilePerformance(s){
+   if(!visible()||busy||blocked||pending||context.performanceEnabled!==true)return;
+   const seq=++epoch;busy=true;controls();renderDetail();status.textContent='Verifica registrazione…';
+   let outcome='Registrazione da verificare. Nessun nuovo invio.';
+   try{
+    const r=await rpc('reconcile',{shiftId:s.id});
+    if(seq!==epoch||!visible())return;
+    if(r?.test===true&&r.ok===true&&r.role===role&&r.data?.status==='linked')outcome='Prestazione collegata.';
+   }catch(e){/* do not resend */}
+   finally{if(seq===epoch&&visible()){busy=false;await load();if(visible()&&data)status.textContent=outcome;}}
+  }
   async function draft(s){
    if(!visible()||busy)return;
    const seq=++epoch;busy=true;controls();
@@ -167,7 +179,11 @@ const TurniPortalUI=(()=>{
     b.append(el('strong','Bozza prestazione'));
     if(d?.legacyFields)b.append(el('p',d.legacyFields.date+' · '+d.legacyFields.start+'–'+d.legacyFields.end));
     else b.append(el('p','Orari da verificare o correggere.'));
-    b.append(el('p',s.attendance.status==='reviewRequired'?'Verifica l’esito della registrazione prima di qualsiasi nuovo invio.':'Nessuna prestazione salvata. Il collegamento al modulo di registrazione è ancora da completare.'));detail.append(b);
+    b.append(el('p',s.attendance.status==='reviewRequired'?'Verifica l’esito della registrazione prima di qualsiasi nuovo invio.':'Nessuna prestazione salvata.'));
+    if(!manager&&!blocked&&!pending&&context.performanceEnabled===true&&typeof openLegacy==='function'&&d?.canSubmit===true&&d.shiftId===s.id&&d.revision===s.revision&&d.personId===context.personId&&d.legacyFields?.person===context.personId){
+     b.append(button('Apri modulo prestazione',()=>{if(visible()&&!busy&&!blocked&&!pending&&selected===s.id&&data.shifts.some(x=>x.id===s.id&&x.revision===s.revision)){try{openLegacy(d);}catch(e){status.textContent='Modulo non disponibile. Riprova dopo aver aggiornato i turni.';}}}));
+    }
+    detail.append(b);
    }catch(e){if(seq===epoch&&visible())status.textContent='Bozza non disponibile.';}
    finally{if(seq===epoch){busy=false;controls();}}
   }
