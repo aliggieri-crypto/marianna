@@ -75,3 +75,24 @@ test('admin balance reader replaces stale preloaded projection and retains actua
  assert.equal(result.totalHours,8);assert.equal(result.totalCents,8000);assert.equal(result.items.length,1);assert.equal(result.items[0].endLocal,'2026-12-16T06:00+01:00');
  assert.deepEqual(result.blocked,[]);
 });
+
+test('both central decision paths enforce actual end before any mutation',()=>{
+ for(const role of ['marianna','amministratore']){
+  const n=night();n[14]='In attesa';
+  const f=fixture([n]),sh=f.book.getSheetByName('Prestazioni'),get=sh.getRange;
+  sh.getRange=(r,c,n=1,w=1)=>{
+   const base=get(r,c,n,w);
+   const set=values=>{assert.equal(r,2);assert.equal(values.length,n);for(let i=0;i<n;i++)for(let j=0;j<w;j++)f.rows[r-2+i][c-1+j]=values[i][j];f.mutations.push('Prestazioni');};
+   return {...base,setValue:v=>set([[v]]),setValues:set};
+  };
+  vm.runInContext(g.archive,f.ctx);
+  Object.assign(f.ctx,{archivioPonte_:()=>f.book,dataPonte_:v=>String(v),correzioniRiservateAdminTest_:()=>new Set()});
+  const data=role==='marianna'?{id,expectedStatus:'In attesa',decision:'Approvato'}:{id,status:'Approvato'};
+  const run=()=>call(f.ctx,role==='marianna'?"decidiTurnoPonteTest_(data,'fixture@example.invalid')":"aggiornaStatoAdminCentralePonteTest_(data,'fixture@example.invalid')",{data});
+  f.ctx.Date=class extends Date{static now(){return Date.parse('2026-12-16T04:59:59Z');}};
+  assert.throws(run,/Prestazione non conclusa/);assert.equal(f.mutations.length,0);assert.equal(n[14],'In attesa');
+  f.ctx.Date=class extends Date{static now(){return Date.parse('2026-12-16T05:00:00Z');}};
+  assert.equal(run().changed,true);assert.equal(n[14],'Approvato');assert.equal(f.auditRows.length,1);assert.equal(f.auditRows[0][3],role);
+  assert.equal(n[22],'2026-12-15T22:00+01:00');assert.equal(n[23],'2026-12-16T06:00+01:00');
+ }
+});
