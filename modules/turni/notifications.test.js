@@ -261,3 +261,13 @@ test('review messages distinguish authoritative overlap and pending attempt, but
  assert.equal(classify({...row,performanceIntent:{phase:'reserved'}},[],false),null);
  assert.equal(Q.absence(D,row,[record]),false);
 });
+
+test('accepting a replacement notifies the original staff member without revealing the replacement identity',()=>{
+ const s=shift(),other={role:'staff',id:'staff-b'},names={'staff-a':'Fixture A','staff-b':'Fixture B'};
+ const proposed=apply(s,admin,{id:'propose-replace',type:'proposeShiftChange',entityId:'shift-a',expectedRevision:1,replacementId:'replacement',personId:other.id,start:t('09:30'),end:t('10:42'),reason:'PRIVATE'});
+ const accepted=apply(proposed,other,{id:'accept-replacement',type:'respondShift',entityId:'replacement',expectedRevision:1,accept:true});
+ const notice=B.project(D,accepted,a,roster,names,at('08:00'),cfg,hash).find(e=>e.title==='Turno sostituito');
+ assert.ok(notice);assert.equal(notice.target.id,'shift-a');
+ assert.ok(!JSON.stringify(notice).includes('Fixture B'));assert.ok(!JSON.stringify(notice).includes('PRIVATE'));
+ assert.ok(!B.project(D,accepted,other,roster,names,at('08:00'),cfg,hash).some(e=>e.title==='Turno sostituito'));
+});
