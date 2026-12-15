@@ -321,7 +321,7 @@ const TurniDomain = (() => {
           row.attendanceCorrection={status:'pending',...span,reason:text(c.reason),requestedAt:now};
         }else{
           manage(a);const correction=row.attendanceCorrection;
-          requireThat(correction?.status==='pending'&&typeof c.accept==='boolean','ATTENDANCE_REVIEW_REQUIRED');
+          requireThat(typeof c.accept==='boolean'&&(correction?.status==='pending'||correction?.status==='approved'&&!c.accept),'ATTENDANCE_REVIEW_REQUIRED');
           if(c.accept){
             requireThat(c.reason===undefined,'INVALID_COMMAND_FIELDS');
             requireThat(correction.end<=now&&(p.inAt===null||correction.start===minute(p.inAt))&&(p.outAt===null||correction.end===minute(p.outAt)),'INVALID_CLOCK_ORDER');
@@ -389,6 +389,7 @@ const TurniDomain = (() => {
           requireThat(!row.performance||row.performance.status==='annulled','PERFORMANCE_ALREADY_LINKED');
           requireThat(!row.noService,'REVIEW_CLOSED');
           requireThat(row.attendanceCorrection?.status!=='pending','ATTENDANCE_REVIEW_REQUIRED');
+          if(row.attendanceCorrection?.status==='approved'&&!row.performanceIntent){const p=row.attendanceCorrection;requireThat(evidence.origin==='explicitManualAssociation'&&evidence.approvedInterval?.start===p.start&&evidence.approvedInterval?.end===p.end,'INVALID_PERFORMANCE_EVIDENCE');}
           // Check current AND historical links, so a voided ID cannot be reused.
           requireThat(!s.shifts.some(x=>x.id!==row.id&&x.performanceIntent&&x.performanceIntent.id===c.performanceId||(x.performanceHistory||[]).some(y=>y.id===c.performanceId)||
             x.performance&&x.performance.id===c.performanceId||(x.retiredPerformanceIds||[]).includes(c.performanceId)),'PERFORMANCE_ID_ALREADY_USED');
