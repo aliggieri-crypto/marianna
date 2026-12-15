@@ -3,7 +3,9 @@
 // Input native sources must be obtained and verified independently. No I/O.
 const TurniCandidate=(()=>{
  const roles=['central','admin','personal','staff'];
- const files=['domain.js','repository.js','sheets-port.js','server.js','export.js','integration.js','runtime-probe.js','apps-script-bridge.js'];
+ const bridgeFiles=['domain.js','repository.js','sheets-port.js','server.js','export.js','integration.js','runtime-probe.js','apps-script-bridge.js'];
+ const files=[...bridgeFiles,'portal-ui.js'];
+ const portalPatch=require('./portal-patch');
  const managerAdmin=['adminTurniViewTest','adminTurniCommandTest','adminTurniRecoveryTest','adminTurniReportTest','adminTurniDraftTest'];
  const managerOwner=['turniViewTest','turniCommandTest','turniReportTest','turniDraftTest'];
  const staff=['staffTurniViewTest','staffTurniCommandTest','staffTurniReportTest','staffTurniDraftTest'];
@@ -31,8 +33,8 @@ const TurniCandidate=(()=>{
  function helper(sources){
   for(const n of files)check(typeof sources[n]==='string'&&sources[n].length>0,'CANDIDATE_MODULE_MISSING');
   // Globals are initialized only after the new route and flag have passed.
-  return 'function turniBuildModulesTest_(){\n'+files.slice(0,-1).map(n=>sources[n]).join('\n;\n')+
-   '\nreturn {D:TurniDomain,R:TurniRepository,P:TurniSheetsPort,S:TurniServer,E:TurniExport,I:TurniIntegration,V:TurniRuntimeProbe};\n}\n'+sources[files.at(-1)];
+  return 'function turniBuildModulesTest_(){\n'+bridgeFiles.slice(0,-1).map(n=>sources[n]).join('\n;\n')+
+   '\nreturn {D:TurniDomain,R:TurniRepository,P:TurniSheetsPort,S:TurniServer,E:TurniExport,I:TurniIntegration,V:TurniRuntimeProbe};\n}\n'+sources[bridgeFiles.at(-1)];
  }
  function patch(input,sources){
   const out=Object.fromEntries(roles.map(r=>[r,{...input[r]}]));
@@ -48,6 +50,7 @@ const TurniCandidate=(()=>{
   out.admin[adminKey]=appendActions(out.admin[adminKey],"'adminAuditLeggiTest','adminNotificheTest'",managerAdmin)+wrapper('turniAdminCandidateTest',managerAdmin,'chiamaPonteAdminTest_');
   out.personal[ownerKey]=appendActions(out.personal[ownerKey],"'auditLeggiTest','homeMariannaTest'",managerOwner)+wrapper('turniMariannaCandidateTest',managerOwner,'chiamaPressioneMariannaPonteTest_');
   out.staff[staffKey]=appendActions(out.staff[staffKey],"'staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'",staff)+wrapper('turniStaffCandidateTest',staff,'chiamaSegnalazioneCentraleTest_',true);
+  for(const r of ['admin','personal','staff']){const k=portalPatch.keys[r];out[r][k]=portalPatch.patch(out[r][k],r,sources['portal-ui.js']);}
   for(const r of roles)check(out[r][manifest]===input[r][manifest],'CANDIDATE_MANIFEST_CHANGED');
   return out;
  }
