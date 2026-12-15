@@ -8,12 +8,14 @@ function fixture(){
  let rows=[],audit=[],plans=[],formula=false,allowed=true,locked=false,calls=0;
  const sheet=(data,width)=>({getLastRow:()=>data.length+1,getRange(r,c,n,w){assert.equal(w,width);return {getValues:()=>data.slice(r-2,r-2+n),getFormulas:()=>[Array(width).fill(formula?'=1':'')]};}});
  const adapter=A.create({H,E,digest,archive:()=>({getSheetByName:n=>n==='Prestazioni'?sheet(rows,22):n==='Audit'?sheet(audit,6):n==='Registro correzioni prestazioni'?{}:null}),
-  authorized:(role,identity)=>allowed&&role==='staff'&&identity==='sara',validate:x=>({...x,minutes:72}),
+  authorized:(role,identity)=>allowed&&((role==='staff'&&identity==='sara')||(role==='admin'&&identity==='manager@example.invalid')||(role==='owner'&&identity==='owner@example.invalid')),validate:x=>({...x,minutes:72}),
   save(x,who,role,guard){calls++;assert.equal(who,'sara');assert.equal(role,'assistente');locked=true;try{if(!guard())throw Error('guard');rows.push([x.id,'timestamp',x.date,x.person,'A',x.start,x.end,1.2,x.activity,x.mezzo,x.ticketCents/100,0,'','','In attesa','','Area personale TEST','','',x.notes,'','Non saldato']);audit.push(['timestamp','REGISTRA_PRESTAZIONE_TEST',who,role,x.id,'']);}finally{locked=false;}},
   normalizeRow:x=>x,date:x=>x,cents:x=>Math.round(Number(x||0)*100),readPlans:()=>plans,effectiveRows:x=>x});
  const api=adapter.make('sara','staff',actor);
  const q={performanceId:id,personId:'sara',shiftId:'shift',originalActorRole:'staff',originalActorId:'sara',expectedDigest:digest(H.canonical(H.normalized(p)))};
- return {api,q,rows,audit,plans,formula:v=>formula=v,allow:v=>allowed=v,calls:()=>calls,locked:()=>locked};
+ const manager=adapter.make('manager@example.invalid','admin',{role:'admin',id:'manager-a'});
+ const owner=adapter.make('owner@example.invalid','owner',{role:'owner',id:'manager-b'});
+ return {api,manager,owner,q,rows,audit,plans,formula:v=>formula=v,allow:v=>allowed=v,calls:()=>calls,locked:()=>locked};
 }
 test('legacy adapter saves through existing registrar callback, proves exact row/audit and prevents reused IDs',()=>{
  const f=fixture();assert.equal(f.api.assertUnused(id,actor),true);f.api.saveLegacy(p,actor);
@@ -30,4 +32,31 @@ test('legacy adapter blocks formula, wrong source/person, duplicate audit, corre
  f.plans.push({event:{shiftId:id,action:'CORREGGI'}});assert.throws(()=>f.api.readAuthoritative(f.q));f.plans.pop();
  f.rows[0][14]='Annullato';assert.throws(()=>f.api.readAuthoritative(f.q));f.rows[0][14]='In attesa';
  f.allow(false);assert.throws(()=>f.api.assertUnused(id,actor));assert.throws(()=>f.api.readAuthoritative(f.q));
+});
+
+test('explicit manual association: manager or owner proves an existing exact ID without another save',()=>{
+ const f=fixture();f.api.saveLegacy(p,actor);
+ const q={performanceId:id,shiftId:'shift',personId:'sara',operation:'linkPerformance'};
+ const expected={id,shiftId:'shift',personId:'sara',origin:'explicitManualAssociation',status:'registered'};
+ assert.deepEqual(f.manager.readManualAssociation(q),expected);
+ assert.deepEqual(f.owner.readManualAssociation(q),expected);
+ f.rows[0][16]='Admin manuale TEST';f.audit[0][2]='manager@example.invalid';f.audit[0][3]='amministratore';
+ assert.deepEqual(f.manager.readManualAssociation(q),expected);
+ assert.equal(f.calls(),1);assert.equal(f.rows.length,1);
+});
+test('explicit association fails closed for unauthorized, mismatched, uncertain or annulled evidence',()=>{
+ const f=fixture();f.api.saveLegacy(p,actor);
+ const q={performanceId:id,shiftId:'shift',personId:'sara',operation:'linkPerformance'};
+ assert.throws(()=>f.api.readManualAssociation(q),/FORBIDDEN/);
+ assert.throws(()=>f.manager.readManualAssociation({...q,personId:'sonia'}));
+ assert.throws(()=>f.manager.readManualAssociation({...q,performanceId:'unknown'}));
+ assert.throws(()=>f.manager.readManualAssociation({...q,operation:'voidPerformanceLink'}));
+ f.audit.push(f.audit[0]);assert.throws(()=>f.manager.readManualAssociation(q));f.audit.pop();
+ f.rows.push(f.rows[0]);assert.throws(()=>f.manager.readManualAssociation(q));f.rows.pop();
+ f.formula(true);assert.throws(()=>f.manager.readManualAssociation(q));f.formula(false);
+ f.audit[0][2]='sonia';assert.throws(()=>f.manager.readManualAssociation(q));f.audit[0][2]='sara';
+ f.plans.push({event:{shiftId:id,action:'CORREGGI'}});assert.throws(()=>f.manager.readManualAssociation(q));f.plans.pop();
+ f.rows[0][14]='Annullato';assert.throws(()=>f.manager.readManualAssociation(q));f.rows[0][14]='In attesa';
+ f.allow(false);assert.throws(()=>f.manager.readManualAssociation(q),/FORBIDDEN/);
+ assert.equal(f.calls(),1);
 });
