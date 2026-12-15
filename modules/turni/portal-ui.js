@@ -95,7 +95,7 @@ const TurniPortalUI=(()=>{
     if(s.attendance.status==='clockedIn')act('Timbra uscita','clockOut');
     if(['draftRequired','reviewRequired'].includes(s.attendance.status)){const b=button('Visualizza bozza prestazione',()=>draft(s));b.disabled=busy;detail.append(b);}
    }
-   if(s.status==='confirmed'&&s.attendance.status==='reviewRequired'&&context.performanceEnabled===true){const b=button('Verifica registrazione',()=>reconcilePerformance(s));b.disabled=busy||blocked||!!pending;detail.append(b);}
+   if(s.status==='confirmed'&&['registered','reviewRequired'].includes(s.attendance.status)&&context.performanceEnabled===true){const b=button('Verifica registrazione',()=>reconcilePerformance(s));b.disabled=busy||blocked||!!pending;detail.append(b);}
    if(manager&&canWrite&&s.status==='confirmed'&&context.performanceEnabled===true&&!['registered','notPerformed'].includes(s.attendance.status)){
     const box=el('div',undefined,'tu-box'),label=el('label','ID della prestazione già registrata'),input=el('input');
     input.type='text';input.autocomplete='off';input.maxLength=36;label.append(input);
@@ -201,7 +201,7 @@ const TurniPortalUI=(()=>{
    try{
     const r=await rpc('reconcile',{shiftId:s.id});
     if(seq!==epoch||!visible())return;
-    if(r?.test===true&&r.ok===true&&r.role===role&&r.data?.status==='linked')outcome='Prestazione collegata.';
+    if(r?.test===true&&r.ok===true&&r.role===role){if(r.data?.status==='linked')outcome='Prestazione collegata.';else if(r.data?.status==='annulled')outcome='Annullamento della prestazione verificato. Il turno e le timbrature restano nello storico.';}
    }catch(e){/* do not resend */}
    finally{if(seq===epoch&&visible()){busy=false;await load();if(visible()&&data)status.textContent=outcome;}}
   }
