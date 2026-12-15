@@ -42,6 +42,14 @@ mock=r"""
      // Simulate save success with response lost; next action must only reconcile.
      return fail({message:'Synthetic response lost'});
     }
+    if(op==='associationpreview'||op==='associate'){
+     const row=state.shifts.find(s=>s.id===payload.shiftId),id='11111111-1111-4111-8111-111111111111';
+     if(role==='staff'||!row||row.revision!==payload.expectedRevision||payload.performanceId!==id||row.performance)return ok({test:true,ok:false,code:'ACCESS_DENIED'});
+     if(op==='associationpreview')return ok({test:true,ok:true,role,data:{shiftId:row.id,revision:row.revision,personId:row.personId,performanceId:id,date:'2026-12-15',start:'09:00',end:'10:00',activity:'Assistenza',state:'Approvato',fingerprint:'a'.repeat(64)}});
+     if(payload.fingerprint!=='a'.repeat(64))return fail({message:'Invalid confirmation'});
+     try{state=D.recordVerifiedPerformance(state,actor,{id:payload.operationId,type:'linkPerformance',entityId:row.id,expectedRevision:row.revision,performanceId:id},now,roster,{id,shiftId:row.id,personId:row.personId,status:'registered',origin:'explicitManualAssociation'}).state;
+     return ok({test:true,ok:true,role,data:{status:'linked'}});}catch(e){return fail({message:'Invalid association'});}
+    }
     if(op==='reconcile')return ok({test:true,ok:true,role,data:{status:state.shifts.find(s=>s.id===payload.shiftId)?.performance?.status==='registered'?'linked':'reviewRequired'}});
     if(op==='report'){const r=TurniExport.report(D,state,actor,roster,people,payload,now);return ok({test:true,ok:true,role,data:{period:r.period,person:r.person,sheets:r.sheets}});}
     return fail({message:'Invalid turni fixture operation'});
@@ -83,6 +91,7 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             expect(panel).not_to_contain_text("Collaboratrice B")
             expect(panel.get_by_label("Filtra collaboratrice")).to_be_hidden()
             panel.locator("[data-turni-shift=one]").click()
+            expect(panel.get_by_label("ID della prestazione già registrata")).to_have_count(0)
             panel.get_by_role("button",name="Timbra entrata",exact=True).click()
             expect(panel).to_contain_text("Entrata registrata")
             panel.get_by_role("button",name="Timbra uscita",exact=True).click()
@@ -120,6 +129,18 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             panel.get_by_label("Filtra collaboratrice").select_option("sonia")
             expect(panel.locator("[data-turni-shift=one]")).to_have_count(0)
             panel.get_by_label("Filtra collaboratrice").select_option("")
+            panel.locator("[data-turni-shift=one]").click()
+            panel.get_by_label("ID della prestazione già registrata").fill("11111111-1111-4111-8111-111111111111")
+            panel.get_by_role("button",name="Verifica prestazione",exact=True).click()
+            expect(panel.get_by_role("button",name="Conferma associazione",exact=True)).to_be_visible()
+            expect(panel).to_contain_text("09:00–10:00")
+            assert page.evaluate("window.turniCalls.filter(x=>x.op==='associate').length===0")
+            page.screenshot(path=str(screens/(role+"-association-preview.png")),full_page=True)
+            panel.get_by_role("button",name="Conferma associazione",exact=True).click()
+            expect(panel.locator(".tu-status")).to_contain_text("Prestazione esistente associata")
+            expect(panel.locator(".tu-detail").first).to_contain_text("Prestazione registrata")
+            assert page.evaluate("window.turniCalls.filter(x=>x.op==='associate').length===1 && window.turniCalls.filter(x=>x.op==='save').length===0")
+            print("PORTAL_ASSOCIATION_OK",role,flush=True)
         panel.locator("[data-turni-shift=three]").click()
         panel.get_by_role("button",name="Conferma turno",exact=True).click()
         expect(panel.locator(".tu-detail").first).to_contain_text("Confermato")
