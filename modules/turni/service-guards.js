@@ -23,7 +23,7 @@ function patch(registration,staff,archive,admin){
  // Retain original batch path for old schemas. In a new schema the
  // preloaded A:V projection is not authoritative, discard just that cache.
  m=once(m,"const book=sheet.getParent(),cache=new Map(preloaded||[]);","const book=sheet.getParent(),cache=new Map(preloaded||[]);\n  const extendedSchema=sheet.getLastColumn()!==22;");
- m=once(m,"if(!preloaded&&(probe?probe.mode==='batch'","if(!extendedSchema&&!preloaded&&(probe?probe.mode==='batch'");
+ m=once(m,"if(!preloaded&&(probe?probe.mode==='batch':useBatch&&PropertiesService.getScriptProperties().getProperty('COMPENSI_BATCH_TEST')!=='false')){","if(!extendedSchema&&!preloaded&&(probe?probe.mode==='batch':useBatch&&PropertiesService.getScriptProperties().getProperty('COMPENSI_BATCH_TEST')!=='false')){");
  m=once(m,"const key=sh.getName()+'|'+cols;\n    if(!cache.has(key)){","const key=sh.getName()+'|'+cols;\n    if(sh.getName()==='Prestazioni'&&cols===22&&extendedSchema){const k='Prestazioni|extended';if(!cache.has(k))cache.set(k,turniExtendedRows_(sh));return cache.get(k);}\n    if(!cache.has(key)){");
  m=once(m,'const startMin = minutesSaldoTest_(begin), endMin = minutesSaldoTest_(end);\n    if (startMin === null || endMin === null || endMin <= startMin) {','const startMin = minutesSaldoTest_(begin), endMin = minutesSaldoTest_(end),interval=turniServiceInterval_(row,day,turniServiceClock_(row[5]),turniServiceClock_(row[6]));\n    const elapsed=interval?interval.minutes:startMin!==null&&endMin!==null&&endMin>startMin?endMin-startMin:null;\n    if (elapsed===null) {');
  m=once(m,'const minutes = endMin - startMin;','const minutes = elapsed;');
