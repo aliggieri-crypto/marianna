@@ -5,8 +5,8 @@ const TurniIntegration=(()=>{
  const fail=code=>{throw Object.assign(Error(code),{code});};
  const check=(v,code)=>{if(!v)fail(code);};
  const roles=Object.freeze({
-  adminTurniViewTest:'admin',adminTurniCommandTest:'admin',adminTurniRecoveryTest:'admin',adminTurniReportTest:'admin',adminTurniDraftTest:'admin',adminTurniReconcileTest:'admin',
-  turniViewTest:'owner',turniCommandTest:'owner',turniReportTest:'owner',turniDraftTest:'owner',turniReconcileTest:'owner',
+  adminTurniViewTest:'admin',adminTurniCommandTest:'admin',adminTurniRecoveryTest:'admin',adminTurniReportTest:'admin',adminTurniDraftTest:'admin',adminTurniReconcileTest:'admin',adminTurniAssociationPreviewTest:'admin',adminTurniAssociateTest:'admin',
+  turniViewTest:'owner',turniCommandTest:'owner',turniReportTest:'owner',turniDraftTest:'owner',turniReconcileTest:'owner',turniAssociationPreviewTest:'owner',turniAssociateTest:'owner',
   staffTurniViewTest:'staff',staffTurniCommandTest:'staff',staffTurniReportTest:'staff',staffTurniDraftTest:'staff',staffTurniSaveTest:'staff',staffTurniReconcileTest:'staff'
  });
  const own=(obj,key)=>Object.prototype.hasOwnProperty.call(obj,key);
@@ -62,7 +62,7 @@ const TurniIntegration=(()=>{
     const lockedPort={...port,exclusive:fn=>port.exclusive(()=>{recheck();return fn();})};
     const repository=R.create(D,lockedPort,digest);
     const perfEnabled=()=>performance?.enabled(role,identity)===true;
-    if(action.endsWith('SaveTest')||action.endsWith('ReconcileTest')){
+    if(action.endsWith('SaveTest')||action.endsWith('ReconcileTest')||action.endsWith('AssociationPreviewTest')||action.endsWith('AssociateTest')){
      check(perfEnabled()&&JSON.stringify(payload).length<=1800,'INVALID_COMMAND');
      const actor={role,id:role==='staff'?identity:'mgr-'+digest('turni-manager-v1:'+identity.trim().toLowerCase())};
      const handoff=performance.make(identity,role,actor,repository);
@@ -71,6 +71,12 @@ const TurniIntegration=(()=>{
       check(role==='staff'&&Object.keys(payload).sort().join(',')==='expectedRevision,operationId,payload,shiftId','INVALID_COMMAND');
       check(payload.payload&&payload.payload.person===identity,'FORBIDDEN');
       result=handoff.submit(actor,roster,payload);
+     }else if(action.endsWith('AssociationPreviewTest')){
+      check(role!=='staff','FORBIDDEN');
+      result=handoff.previewManual(actor,roster,payload);
+     }else if(action.endsWith('AssociateTest')){
+      check(role!=='staff'&&Object.keys(payload).sort().join(',')==='expectedRevision,fingerprint,operationId,performanceId,shiftId','INVALID_COMMAND');
+      result=handoff.associateManual(actor,roster,payload);
      }else{
       check(Object.keys(payload).join(',')==='shiftId'&&typeof payload.shiftId==='string','INVALID_COMMAND');
       result=handoff.reconcile(actor,roster,payload.shiftId);
