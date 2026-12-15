@@ -118,19 +118,18 @@ const TurniRepository = (() => {
       // that the remote write won't complete. Keep durable intent and stop.
       return {status:'reviewRequired',operationId:p.operationId};
     }
-    function execute(actor,command,now,roster) {
+    // Only server-internal callers supply transitions and operation IDs.
+    function transact(operationId,transition) {
       return port.exclusive(()=>{
         const recovery=recoverLocked();
         check(recovery.status!=='reviewRequired','STORAGE_RECONCILIATION_REQUIRED');
         const {image,state}=read();
-        const result=domain.apply(state,actor,command,now,roster);
+        const result=transition(state);
         if(result.replayed)return {result:clone(result.result),replayed:true,recovered:recovery.status==='committed'};
         const before=encode(state,digest),after=encode(result.state,digest);
-        const intent={operationId:command.id,fromVersion:before.version,fromDigest:before.digest,
+        const intent={operationId,fromVersion:before.version,fromDigest:before.digest,
           toVersion:after.version,toDigest:after.digest};
         const changes=diff(before,after);
-        // begin must be durable and exclusive, and reject existing pending.
-        // Do not invoke commit if durable acknowledgement is missing.
         check(port.begin(clone(intent))===true,'STORAGE_INTENT_UNCONFIRMED');
         check(canonical(port.pending())===canonical(intent),'STORAGE_INTENT_UNCONFIRMED');
         let transportError=false;
@@ -139,7 +138,50 @@ const TurniRepository = (() => {
         } catch(e) {transportError=true;}
         const outcome=recoverLocked();
         check(outcome.status==='committed','STORAGE_RECONCILIATION_REQUIRED');
-        return {result:clone(result.result),replayed:false,recovered:transportError};
+        return {result:clone(result.result),replayed:false,recovered:transportError||recovery.status==='committed'};
+      });
+    }
+    function execute(actor,command,now,roster) {
+      return transact(command.id,state=>domain.apply(state,actor,command,now,roster));
+    }
+    // Internal only. The reader must obtain evidence from the existing
+    // authoritative performance service, never from browser parameters.
+    function recordPerformance(actor,command,now,roster,readEvidence) {
+      check(typeof readEvidence==='function','VERIFIED_PERFORMANCE_REQUIRED');
+      check(command&&['linkPerformance','voidPerformanceLink'].includes(command.type),'INVALID_COMMAND');
+      return transact(command.id,state=>{
+        const own=domain.view(state,actor,roster).shifts.find(x=>x.id===command.entityId);
+        check(own,'FORBIDDEN');
+        const evidence=readEvidence({shiftId:own.id,personId:own.personId,performanceId:command.performanceId,operation:command.type});
+        return domain.recordVerifiedPerformance(state,actor,command,now,roster,evidence);
+      });
+    }
+    // Private planner/ledger methods. They do not send anything.
+    function planNotifications(now,config,adminIds,roster) {
+      return port.exclusive(()=>{
+        check(!port.pending(),'STORAGE_RECONCILIATION_REQUIRED');
+        return domain.notificationPlan(read().state,now,config,adminIds,roster);
+      });
+    }
+    function noticeOperation(key,kind) {
+      check(typeof key==='string'&&key.length>0&&key.length<=1500,'INVALID_STORAGE_KEY');
+      return 'notice:'+kind+':'+hash(digest,key);
+    }
+    function claimNotice(expectedVersion,key,now,config,adminIds,roster) {
+      const r=transact(noticeOperation(key,'claim'),state=>{
+        if((state.notificationLedger||[]).some(x=>x.key===key))
+          return {state,replayed:true,result:null};
+        const claim=domain.claimNotification(state,expectedVersion,key,now,config,adminIds,roster);
+        return {state:claim.state,replayed:false,result:claim.notice};
+      });
+      // Never hand out a second permit for the same claim or recovered attempt.
+      const deliveryAllowed=!r.replayed&&!r.recovered;
+      return {deliveryAllowed,notice:deliveryAllowed?r.result:null,replayed:r.replayed,recovered:r.recovered};
+    }
+    function noticeOutcome(expectedVersion,key,status,now) {
+      return transact(noticeOperation(key,'outcome'),state=>{
+        const out=domain.recordNotificationOutcome(state,expectedVersion,key,status,now);
+        return {state:out.state,replayed:out.replayed,result:{status}};
       });
     }
     function view(actor,roster) {
@@ -149,7 +191,7 @@ const TurniRepository = (() => {
         return {data:domain.view(state,actor,roster),writeBlocked:Boolean(port.pending())};
       });
     }
-    return Object.freeze({execute,view,recover:()=>port.exclusive(recoverLocked)});
+    return Object.freeze({execute,view,recordPerformance,planNotifications,claimNotice,noticeOutcome,recover:()=>port.exclusive(recoverLocked)});
   }
   return Object.freeze({encode,decode,diff,create,schemaVersion,names});
 })();
