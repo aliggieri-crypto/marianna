@@ -12,10 +12,26 @@ function patchedReference(path,a,b,patch){
  return s.replace(old,patch);
 }
 const oldGuard="!fresh||fresh.test!==true||!Array.isArray(fresh.pending)||!sameReviewItem_(fresh.pending.find(x=>x.id===p.id),p)";
-const refAdmin=patchedReference('promotion-candidate/admin/Admin.html','function adminSamePrestazione_(','function setBusy(',adminPatch);
+let refAdmin=patchedReference('promotion-candidate/admin/Admin.html','function adminSamePrestazione_(','function setBusy(',adminPatch);
 const rawPersonal=patchedReference('promotion-candidate/personal/PonteMarianna.html','function sameReviewItem_(','function samePaymentItems_(',personalPatch);
 assert.equal(rawPersonal.split(oldGuard).length,2);
-const refPersonal=rawPersonal.replace(oldGuard,'!mariannaSamePendingReview_(fresh,p)');
+let refPersonal=rawPersonal.replace(oldGuard,'!mariannaSamePendingReview_(fresh,p)');
+function exact(s,a,b,count=1){assert.equal(s.split(a).length-1,count,a);return s.split(a).join(b);}
+function pair(s,dev,a,b,count=1){assert.ok(dev.includes(b),b);return exact(s,a,b,count);}
+refAdmin=exact(refAdmin,"function adminReadForget_(name){adminSessionReads_.delete(name);}",slice(admin,'function adminReadForget_(','function adminInvalidateSession_(').trimEnd());
+refAdmin=pair(refAdmin,admin,"function load(){\n if(scrittureVisteEconomicheAdmin_)return;\n shiftCardFeedback_=null;","function load(){\n if(scrittureVisteEconomicheAdmin_)return;\n adminApprovalRefreshPending_=false;\n shiftCardFeedback_=null;");
+refAdmin=pair(refAdmin,admin,"function clear(){version++;busy=false;lastListAttempt=null;bell.hidden=true;","function clear(){version++;busy=false;lastListAttempt=null;adminApprovalSeen_=null;bell.hidden=true;");
+const notifGuard="if(!r||r.test!==true||!Array.isArray(r.entries)||!Number.isSafeInteger(r.unread))throw Error('Risposta notifiche non valida.');\n  const count=el('notifCount');";
+refAdmin=pair(refAdmin,admin,notifGuard,notifGuard.replace("  const count","  adminObserveApprovals_(r.entries);adminApprovalTryRefresh_();\n  const count"));
+refAdmin=pair(refAdmin,admin,"dialog.close();if(e.correction){adminReadForget_('prestazioni');","dialog.close();if(adminApprovalNotice_(e))adminApprovalInvalidate_();if(e.correction){adminReadForget_('prestazioni');",2);
+refAdmin=pair(refAdmin,admin,"bell.hidden=false;\n  if(notifAutoConsentitaAdmin_","bell.hidden=false;adminApprovalTryRefresh_();\n  if(notifAutoConsentitaAdmin_");
+refPersonal=exact(refPersonal,"const mariannaReadViews=new Map();",slice(personal,'const mariannaReadViews=new Map();','function mariannaInvalidateReads_(').trimEnd());
+refPersonal=pair(refPersonal,personal,"function mariannaRemember_(view,key,epoch){if(!mariannaWrites&&epoch===mariannaReadEpoch&&key===mariannaReadKey_(view))","function mariannaRemember_(view,key,epoch){if(!mariannaWrites&&!(mariannaApprovalRefreshPending_&&['home','review'].includes(view))&&epoch===mariannaReadEpoch&&key===mariannaReadKey_(view))");
+refPersonal=pair(refPersonal,personal,"const current=tab,seq=++simpleSeq;if(!['home','review'].includes(current))return;\n const readEpoch=","const current=tab,seq=++simpleSeq;if(!['home','review'].includes(current))return;\n mariannaApprovalRefreshPending_=false;\n const readEpoch=");
+refPersonal=pair(refPersonal,personal,"function clear(){version++;busy=false;bell.hidden=true;","function clear(){version++;busy=false;mariannaApprovalSeen_=null;bell.hidden=true;");
+refPersonal=pair(refPersonal,personal,notifGuard,notifGuard.replace("  const count","  mariannaObserveApprovals_(r.entries);mariannaApprovalTryRefresh_();\n  const count"));
+refPersonal=pair(refPersonal,personal,"const open=()=>{dialog.close();if(e.correction)mariannaInvalidateReads_();","const open=()=>{dialog.close();if(mariannaApprovalNotice_(e))mariannaApprovalInvalidate_();if(e.correction)mariannaInvalidateReads_();");
+refPersonal=pair(refPersonal,personal,"function tick(){if(!ready()){if(!bell.hidden)clear();return;}bell.hidden=false;if(!document.hidden&&!dialog.open)request();}","function tick(){if(!ready()){if(!bell.hidden)clear();return;}bell.hidden=false;mariannaApprovalTryRefresh_();if(!document.hidden&&!dialog.open)request();}");
 function reordered(value){if(Array.isArray(value))return value.map(reordered);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).reverse().map(k=>[k,reordered(value[k])]));return value;}
 const id='11111111-2222-4333-8444-555555555555',adminWho='admin@example.test',personalWho='owner@example.test';
 function fixture(ref){
@@ -84,3 +100,31 @@ test('both actual HTML candidates parse; personal comparison preserves all value
  for(const q of [{...p,paid:'Saldato'},{...p,status:'Rifiutato'},{...p,compensation:{...p.compensation,totalCents:1001}},{...p,trace:{decision:{name:'Test'}}}])assert.equal(c.mariannaSamePendingReview_({test:true,pending:[q]},p),false);
  assert.equal(c.mariannaSamePendingReview_({test:true,pending:[p,p]},p),false);
 });
+
+for(const [label,ah,ph] of [['DEV',admin,personal],['PROD candidate',refAdmin,refPersonal]]){
+ test(label+': existing notifications refresh only affected views once, including after busy/dialog clears',()=>{
+  let aLoads=0,pLoads=0,aVisible=true,modal=false;
+  const doc={hidden:false,querySelector:()=>modal?{}:null};
+  const ac=vm.createContext({document:doc,$:()=>({hidden:!aVisible}),load:()=>{aLoads++;vm.runInContext('adminApprovalRefreshPending_=false',ac);},busy:false,scrittureVisteEconomicheAdmin_:0});
+  vm.runInContext("const adminSessionReads_=new Map([['prestazioni',{}],['audit',{}],['pressione',{}]]);"+slice(ah,'function adminReadForget_(','function adminInvalidateSession_('),ac);
+  const aNotice=(id,read=false,section='prestazioni',title='Prestazione approvata')=>({id,read,section,title});
+  const aObserve=e=>{ac.adminObserveApprovals_(e);ac.adminApprovalTryRefresh_();};
+  aObserve([aNotice('history',true)]);assert.equal(aLoads,0);
+  aObserve([aNotice('history',true),aNotice('new')]);assert.equal(aLoads,1);
+  assert.equal(vm.runInContext("adminSessionReads_.has('pressione')",ac),true);assert.equal(vm.runInContext("adminSessionReads_.has('prestazioni')",ac),false);
+  aObserve([aNotice('new',true)]);assert.equal(aLoads,1);
+  ac.busy=true;aObserve([aNotice('next')]);assert.equal(aLoads,1);ac.busy=false;modal=true;ac.adminApprovalTryRefresh_();assert.equal(aLoads,1);modal=false;ac.adminApprovalTryRefresh_();assert.equal(aLoads,2);ac.adminApprovalTryRefresh_();assert.equal(aLoads,2);
+  aVisible=false;aObserve([aNotice('third')]);assert.equal(aLoads,2);aVisible=true;ac.adminApprovalTryRefresh_();assert.equal(aLoads,3);
+  aObserve([aNotice('other',false,'spese')]);assert.equal(aLoads,3);
+  const pc=vm.createContext({document:doc,tab:'review',simplePayBusy:false,simpleReviewBusy:false,mariannaWrites:0,simpleLoad:()=>{pLoads++;vm.runInContext('mariannaApprovalRefreshPending_=false',pc);}});
+  vm.runInContext(slice(ph,'const mariannaReadViews=new Map();','function mariannaInvalidateReads_(')+"mariannaReadViews.set('home',{});mariannaReadViews.set('review',{});mariannaReadViews.set('budget',{});",pc);
+  const pNotice=(id,read=false,section='review',title='Prestazione approvata')=>({id,read,section,title});
+  const pObserve=e=>{pc.mariannaObserveApprovals_(e);pc.mariannaApprovalTryRefresh_();};
+  pObserve([pNotice('history',true)]);assert.equal(pLoads,0);
+  pObserve([pNotice('new')]);assert.equal(pLoads,1);assert.equal(vm.runInContext("mariannaReadViews.has('home')||mariannaReadViews.has('review')",pc),false);assert.equal(vm.runInContext("mariannaReadViews.has('budget')",pc),true);
+  pObserve([pNotice('new',true)]);assert.equal(pLoads,1);
+  pc.simpleReviewBusy=true;pObserve([pNotice('next')]);assert.equal(pLoads,1);pc.simpleReviewBusy=false;modal=true;pc.mariannaApprovalTryRefresh_();assert.equal(pLoads,1);modal=false;pc.mariannaApprovalTryRefresh_();assert.equal(pLoads,2);
+  pc.tab='pressione';pObserve([pNotice('third')]);assert.equal(pLoads,2);pc.tab='home';pc.mariannaApprovalTryRefresh_();assert.equal(pLoads,3);
+  pObserve([pNotice('other',false,'home','Pressione registrata')]);assert.equal(pLoads,3);
+ });
+}
