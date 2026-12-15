@@ -2,6 +2,9 @@
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import shutil
+import zipfile
+import xml.etree.ElementTree as ET
+import subprocess
 
 root = Path(__file__).resolve().parent
 screens = Path("turni-screenshots")
@@ -181,6 +184,64 @@ with sync_playwright() as pw:
     page.get_by_role("button",name="Timbra uscita",exact=True).click()
     expect(page.locator("#detail")).to_contain_text("Bozza della prestazione")
     print("BROWSER_MUTATIONS_OK: proposal, confirm, replace, impediment, cancellation, clock-out, draft, review, coverage, recurring exceptions")
+    # Fresh fixture; actual XLSX bytes and PDF generated from the print view.
+    page.reload()
+    page.set_viewport_size({"width":1366,"height":900})
+    expect(page.locator("#exportFrom")).to_have_value("14/12/2026")
+    page.locator("#exportPerson").select_option("staff-b")
+    page.locator("#exportState").select_option("confirmed")
+    with page.expect_download() as downloaded:
+        page.locator("#excelDownload").click()
+    dest = screens / "turni-admin-esempio.xlsx"
+    downloaded.value.save_as(dest)
+    ns = {"s":"http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    with zipfile.ZipFile(dest) as z:
+        assert z.testzip() is None
+        workbook = ET.fromstring(z.read("xl/workbook.xml"))
+        assert len(workbook.findall(".//s:sheet",ns)) == 7
+        turns = ET.fromstring(z.read("xl/worksheets/sheet3.xml"))
+        text = "".join(turns.itertext())
+        assert "Collaboratrice B" in text and "Collaboratrice A" not in text
+        assert len(turns.findall(".//s:row",ns)) == 3
+        assert not turns.findall(".//s:f",ns)
+        for name in z.namelist():
+            if name.endswith((".xml",".rels")): ET.fromstring(z.read(name))
+    page.locator("#pdfPreview").click()
+    expect(page.locator("#printPanel")).to_be_visible()
+    expect(page.locator("#printContent")).not_to_contain_text("Collaboratrice A")
+    expect(page.locator("#printContent tbody tr")).to_have_count(2)
+    pdf = screens / "turni-admin-esempio.pdf"
+    page.pdf(path=str(pdf),prefer_css_page_size=True,print_background=True)
+    if shutil.which("pdftotext"):
+        txt=subprocess.check_output(["pdftotext",str(pdf),"-"],text=True)
+        assert "Collaboratrice B" in txt and "Collaboratrice A" not in txt
+        assert "Anteprima DEV" in txt
+    page.screenshot(path=str(screens / "export-pdf-preview.png"),full_page=True)
+    page.locator("#printClose").click()
+    page.locator("#role").select_option("a")
+    page.locator("#exportState").select_option("")
+    expect(page.locator("#exportPersonWrap")).to_be_hidden()
+    with page.expect_download() as downloaded:
+        page.locator("#excelDownload").click()
+    own = screens / "turni-staff-esempio.xlsx"
+    downloaded.value.save_as(own)
+    with zipfile.ZipFile(own) as z:
+        assert z.testzip() is None
+        workbook=ET.fromstring(z.read("xl/workbook.xml"))
+        assert len(workbook.findall(".//s:sheet",ns)) == 5
+        assert all("Collaboratrice B" not in z.read(n).decode("utf-8") for n in z.namelist() if n.startswith("xl/worksheets/"))
+        assert b'Storico' not in z.read("xl/workbook.xml")
+    page.locator("#pdfPreview").click()
+    expect(page.locator("#printContent tbody tr")).to_have_count(3)
+    expect(page.locator("#printContent")).not_to_contain_text("Collaboratrice B")
+    page.pdf(path=str(screens / "turni-staff-esempio.pdf"),prefer_css_page_size=True,print_background=True)
+    page.locator("#printClose").click()
+    page.get_by_role("button",name="Apri timbratura",exact=True).click()
+    expect(page.locator("#detail")).to_contain_text("Entrata registrata")
+    page.set_viewport_size({"width":390,"height":844})
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.screenshot(path=str(screens / "export-staff-phone.png"),full_page=True)
+    print("BROWSER_EXPORT_OK: filtered genuine XLSX, ZIP/XML integrity, own-only staff export, printable PDF, navigation")
     assert not errors, errors
     print("BROWSER_OK: admin, owner, staff A/B, week/month/list, filter, details, requests, multiple slots, overlap, role isolation, phone; no page errors")
     browser.close()
