@@ -107,3 +107,37 @@ test('notification permit is single-use, cannot be recovered or spent in another
  assert.throws(()=>r.deliverClaimedNotice(key,f.clock(),cfg,admins,roster,transport),e=>e.code==='NOTICE_PERMIT_REQUIRED');
  assert.equal(sent,0);
 });
+
+test('explicit association is a manager-only link, never a new legacy save',()=>{
+ const f=fixture(),req={shiftId:'shift',expectedRevision:3,operationId:op,performanceId:perf};
+ let reads=0;
+ const h=H.create({repository:f.repository,domain:D,integration:I,digest,clock:f.clock,
+  authorize:()=>true,validateLegacy(){assert.fail('validate not required');},assertUnused(){assert.fail('reserve not required');},
+  saveLegacy(){assert.fail('no legacy write');},readAuthoritative(){assert.fail('not a reserved save');},
+  readManualAssociation(q){assert.ok(f.locked());reads++;return {id:q.performanceId,personId:q.personId,shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered'};}});
+ assert.throws(()=>h.associateManual(staff,roster,req),/FORBIDDEN/);
+ assert.equal(reads,0);
+ assert.throws(()=>h.associateManual(admin,roster,{...req,expectedRevision:2}),/STALE_REVISION/);
+ assert.equal(h.associateManual(admin,roster,req).status,'linked');
+ assert.equal(f.state().shifts[0].performance.id,perf);
+ assert.equal(f.state().shifts[0].performanceIntent,undefined);
+ assert.equal(h.associateManual(admin,roster,req).status,'linked');
+ assert.equal(f.state().journal.filter(e=>e.kind==='performanceLinked').length,1);
+ f.repository.execute(admin,{id:'create-second',type:'createShift',entityId:'second',personId:staff.id,start:'2026-12-16T13:00+01:00',end:'2026-12-16T14:00+01:00',mode:'agreed'},f.clock(),roster);
+ assert.throws(()=>h.associateManual(admin,roster,{...req,shiftId:'second',expectedRevision:1,operationId:crypto.randomUUID()}),/PERFORMANCE_ID_ALREADY_USED/);
+});
+test('explicit association cannot bypass a pending reservation or accept unverified evidence',()=>{
+ const f=fixture(),pending=handoff(f,'before');
+ assert.equal(pending.create().submit(staff,roster,pending.request).status,'reviewRequired');
+ let valid=true,allow=true;
+ const h=H.create({repository:f.repository,domain:D,integration:I,digest,clock:f.clock,
+  authorize:()=>allow,validateLegacy(){assert.fail('no validation');},assertUnused(){assert.fail('no reserve');},
+  saveLegacy(){assert.fail('no save');},readAuthoritative(){assert.fail('no reserved read');},
+  readManualAssociation(q){assert.ok(f.locked());return {id:q.performanceId,personId:valid?q.personId:'staff-b',shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered'};}});
+ const req={shiftId:'shift',expectedRevision:4,operationId:crypto.randomUUID(),performanceId:perf};
+ assert.throws(()=>h.associateManual(admin,roster,req),/INVALID_PERFORMANCE_EVIDENCE/);
+ valid=false;assert.throws(()=>h.associateManual(admin,roster,req),/INVALID_PERFORMANCE_EVIDENCE/);
+ allow=false;assert.throws(()=>h.associateManual(admin,roster,req),/FORBIDDEN/);
+ assert.equal(f.state().shifts[0].performanceIntent.id,perf);
+ assert.equal(f.state().shifts[0].performance,undefined);
+});
