@@ -47,7 +47,7 @@ const TurniPortalPatch=(()=>{
   }
   // Preserve old labels for legacy rows; explicit intervals display both
   // civil dates and offsets. All output remains textContent / text nodes.
-  const intervalLabel="function turniHistoryInterval_(r,legacy){const d=r.compensation||r;const a=d.startLocal,b=d.endLocal;if(!a&&!b)return legacy;const iso=/^\\\\d{4}-\\\\d{2}-\\\\d{2}T\\\\d{2}:\\\\d{2}\\\\+(?:01|02):00$/;if(typeof a!=='string'||typeof b!=='string'||!iso.test(a)||!iso.test(b)||Date.parse(b)<=Date.parse(a))return 'Intervallo da verificare';const fmt=x=>x.slice(0,10).split('-').reverse().join('/')+' '+x.slice(11,16)+' (UTC'+x.slice(-6)+')';return fmt(a)+' – '+fmt(b);}";
+  function turniHistoryInterval_(r,legacy){const d=r.compensation||r;const a=d.startLocal,b=d.endLocal;if(!a&&!b)return legacy;const iso=/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d\+(?:01|02):00$/;if(typeof a!=='string'||typeof b!=='string'||!iso.test(a)||!iso.test(b)||!Number.isFinite(Date.parse(a))||!Number.isFinite(Date.parse(b))||Date.parse(b)<=Date.parse(a))return 'Intervallo da verificare';const fmt=x=>x.slice(0,10).split('-').reverse().join('/')+' '+x.slice(11,16)+' (UTC'+x.slice(-6)+')';return fmt(a)+' – '+fmt(b);}
   const labels=role==='personal'?[
    ["displayDate(p.date)+' · '+p.start+'–'+p.end","turniHistoryInterval_(p,displayDate(p.date)+' · '+p.start+'–'+p.end)"],
    ["displayDate(r.date)+' · '+r.start+'–'+r.end","turniHistoryInterval_(r,displayDate(r.date)+' · '+r.start+'–'+r.end)"],
@@ -61,7 +61,7 @@ const TurniPortalPatch=(()=>{
    ["dateIt(i.date)+' · '+i.start+'–'+i.end","turniHistoryInterval_(i,dateIt(i.date)+' · '+i.start+'–'+i.end)"]
   ];
   for(const [a,b] of labels){const count=role==='admin'?3:1;check(s.split(a).length===count+1,'PORTAL_HISTORY_ANCHOR_MISMATCH');s=s.split(a).join(b);}
-  source=intervalLabel+'\\n'+source;
+  source=turniHistoryInterval_.toString()+'\n'+source;
   // The host still marks the notification and navigates; the component
   // selects only an entity actually returned by a fresh authorized view.
   const nav=role==='admin'?'navigateApp(e.section);':role==='personal'?'changeTab(e.section,options);':'showPanel(e.section);';
