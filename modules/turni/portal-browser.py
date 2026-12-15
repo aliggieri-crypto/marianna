@@ -116,6 +116,29 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             commands=page.evaluate("window.turniCalls.filter(x=>x.op==='command'&&x.payload.command.type==='createWeeklySeries').map(x=>x.payload.command)")
             assert len(commands)==2 and commands[0]==commands[1],commands
             assert commands[0]["count"]==2
+            # The newly created recurring shift can be edited without losing the original.
+            created=commands[0]["entityId"]+"-0"
+            panel.locator("[data-turni-shift='"+created+"']").click()
+            f=panel.locator("details").filter(has=page.get_by_text("Modifica o sostituisci",exact=True))
+            f.locator("summary").click()
+            f.locator("[name=startTime]").fill("09:15");f.locator("[name=reason]").fill("Cambio di prova")
+            f.get_by_role("button",name="Conferma",exact=True).click()
+            expect(panel.locator(".tu-status")).to_contain_text("Operazione confermata")
+            assert page.evaluate("window.turniCalls.some(x=>x.op==='command'&&x.payload.command.type==='proposeShiftChange')")
+            # Open and close a request, independently of scheduled shifts.
+            f=panel.locator("details").filter(has=page.get_by_text("Richiedi disponibilità",exact=True))
+            f.locator("summary").click()
+            f.locator("[name=from]").fill("21/12/2026");f.locator("[name=to]").fill("27/12/2026")
+            f.get_by_role("button",name="Conferma",exact=True).click()
+            expect(panel).to_contain_text("2026-12-21 – 2026-12-27")
+            f=panel.locator("details").filter(has=page.get_by_text("Chiudi richiesta",exact=True)).last
+            f.locator("summary").click();f.get_by_role("button",name="Conferma",exact=True).click()
+            expect(panel).to_contain_text("2026-12-21 – 2026-12-27 · Chiusa")
+            f=panel.locator("details").filter(has=page.get_by_text("Verifica copertura programmata",exact=True))
+            f.locator("summary").click();f.locator("[name=minimum]").fill("2")
+            f.get_by_role("button",name="Verifica fascia",exact=True).click()
+            expect(f).to_contain_text("1 su 2")
+
         report=panel.locator("details").filter(has=page.get_by_text("Esporta turni e riepiloghi",exact=True))
         report.locator("summary").click()
         with page.expect_download() as downloaded:
