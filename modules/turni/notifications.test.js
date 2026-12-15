@@ -271,3 +271,20 @@ test('accepting a replacement notifies the original staff member without reveali
  assert.ok(!JSON.stringify(notice).includes('Fixture B'));assert.ok(!JSON.stringify(notice).includes('PRIVATE'));
  assert.ok(!B.project(D,accepted,other,roster,names,at('08:00'),cfg,hash).some(e=>e.title==='Turno sostituito'));
 });
+
+test('staff change mail is recipient-specific, stable, cutover-bound and contains only generic text',()=>{
+ const other={role:'staff',id:'staff-b'},s=shift();
+ const proposed=apply(s,admin,{id:'replace-mail',type:'proposeShiftChange',entityId:'shift-a',expectedRevision:1,replacementId:'replacement',personId:other.id,start:t('09:30'),end:t('10:42'),reason:'PRIVATE'},now+1000);
+ const accepted=apply(proposed,other,{id:'accept-mail',type:'respondShift',entityId:'replacement',expectedRevision:1,accept:true},now+2000);
+ const time=at('08:00'),x=B.staffMail(D,accepted,a.id,roster,time,cfg,hash),y=B.staffMail(D,accepted,other.id,roster,time,cfg,hash);
+ assert.ok(x.some(e=>e.title==='Turno sostituito'));
+ assert.ok(!y.some(e=>e.title==='Turno sostituito'));
+ assert.ok(x.every(e=>!y.some(f=>e.key===f.key)));
+ for(const e of [...x,...y]){
+  assert.deepEqual(Object.keys(e).sort(),['description','key','time','title']);
+  assert.doesNotMatch(JSON.stringify(e),/PRIVATE|staff-a|staff-b|replacement|09:30|10:42/);
+ }
+ assert.deepEqual(B.staffMail(D,accepted,a.id,roster,time+1,cfg,hash),x);
+ assert.deepEqual(B.staffMail(D,accepted,a.id,roster,time,{...cfg,activeFrom:now+2001},hash),[]);
+ assert.throws(()=>B.staffMail(D,accepted,'unknown',roster,time,cfg,hash));
+});
