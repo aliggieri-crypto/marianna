@@ -26,18 +26,18 @@ function fixture(ref){
  const pay=Array(11).fill('');pay[10]='Fonte pagamento';
  const data={'Prestazioni':[head,row],'Audit':[ah],'Dettaglio saldi':[['ID saldo','ID prestazione','','']],'Pagamenti':[pay],'Persone':[ph,['sara','Sara','',10,'Sì','','',''],['sonia','Sonia','',12,'Sì','','','']]};
  const sheets={};let held=false,flushes=0;
- const book={getName:()=> ref?'Marianna – archivio operativo':'archivio test prestazioni',getSheetByName:n=>sheets[n]||null};
+ const book={getId:()=> 'synthetic-archive',getName:()=> ref?'Marianna – archivio operativo':'archivio test prestazioni',getSheetByName:n=>sheets[n]||null};
  for(const [name,rows] of Object.entries(data))sheets[name]={getParent:()=>book,getLastRow:()=>rows.length,appendRow:r=>{assert.equal(held,true);rows.push(Array.from(r));},getRange:(r,c,n=1,m=1)=>{
    const get=()=>Array.from({length:n},(_,i)=>Array.from({length:m},(_,j)=>rows[r-1+i]?.[c-1+j]??''));
    return {getValues:get,getDisplayValues:()=>get().map(a=>a.map(String)),getDisplayValue:()=>String(get()[0][0]),setValue:v=>{assert.equal(held,true);rows[r-1][c-1]=v;},setValues:vv=>{assert.equal(held,true);vv.forEach((a,i)=>a.forEach((v,j)=>rows[r-1+i][c-1+j]=v));}};
  }};
- const props={getProperty:k=>({ADMIN_EMAIL:adminWho,PORTAL_USER_EMAIL:personalWho,PAYMENTS_ENABLED_TEST:'true'}[k]||'')};
+ const props={getProperty:k=>({ENVIRONMENT:ref?'PROD':'TEST',SPREADSHEET_ID:'synthetic-archive',PROD_ARCHIVE_ID:'synthetic-archive',ADMIN_EMAIL:adminWho,PORTAL_USER_EMAIL:personalWho,PAYMENTS_ENABLED_TEST:'true'}[k]||'')};
  class Clock extends Date{constructor(...a){super(...(a.length?a:['2026-01-04T12:00:00Z']));}static now(){return new Clock().getTime();}}
- const ctx=vm.createContext({Date:Clock,PropertiesService:{getScriptProperties:()=>props},LockService:{getScriptLock:()=>({tryLock:()=>{if(held)return false;held=true;return true;},releaseLock:()=>{assert.equal(held,true);held=false;}})},SpreadsheetApp:{flush:()=>{flushes++;}},Utilities:{formatDate:(v,z,f)=>f==='yyyy-MM-dd'?v.toISOString().slice(0,10):v.toISOString()},book});
+ const ctx=vm.createContext({Date:Clock,PropertiesService:{getScriptProperties:()=>props},LockService:{getScriptLock:()=>({tryLock:()=>{if(held)return false;held=true;return true;},releaseLock:()=>{assert.equal(held,true);held=false;}})},SpreadsheetApp:{openById:id=>{assert.equal(id,'synthetic-archive');return book;},flush:()=>{flushes++;}},Utilities:{formatDate:(v,z,f)=>f==='yyyy-MM-dd'?v.toISOString().slice(0,10):v.toISOString()},book});
  vm.runInContext(read(ref?'promotion-candidate/central/PonteArchivioPrivatoTest.gs':'backend/PonteArchivioPrivatoTest.gs',ref),ctx);
  vm.runInContext(read(ref?'promotion-candidate/central/ArchivioAdminMultiTest.gs':'backend/ArchivioAdminMultiTest.gs',ref),ctx);
  vm.runInContext(slice(read(ref?'promotion-candidate/central/RegistrazionePrestazioniPonteTest.gs':'backend/RegistrazionePrestazioniPonteTest.gs',ref),'function calcolaCompensoPrestazionePonteTest_(','\nfunction '),ctx);
- vm.runInContext("archivioPonte_=()=>book; function correzioniRiservateAdminTest_(){return new Set();} function budgetMensilePonteTest_(){return {months:[]};}",ctx);
+ vm.runInContext("function correzioniRiservateAdminTest_(){return new Set();} function budgetMensilePonteTest_(){return {months:[]};}",ctx);
  const adminRead=()=>ctx.eseguiArchivioAdminMultiTest_({operation:'getPrestazioniTest',args:[]},adminWho);
  const home=()=>ctx.homeMariannaPonteTest_({});
  const preview=()=>ctx.anteprimaPagamentoPonteTest_({person:'sara',from:'2026-01-01',to:'2026-01-04'});
