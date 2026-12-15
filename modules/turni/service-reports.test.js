@@ -83,3 +83,35 @@ test('payment history retains paid cents, displays actual end and duration, staf
   if(role==='staff')assert.deepEqual(call(ctx,'storicoPagamentiPonteTest_(input,letturaRiepilogoPersonale_(book),[])',{input}),h);
  }
 });
+
+test('approved start-day attribution: month, week and configuration boundary, both portal copies',()=>{
+ for(const [start,end,day,next] of [
+  ['2026-12-31T22:00+01:00','2027-01-01T06:00+01:00','2026-12-31','2027-01-01'],
+  ['2026-12-20T22:00+01:00','2026-12-21T06:00+01:00','2026-12-20','2026-12-21']
+ ]){
+  const n=I.extend(D,old(id),start,end);
+  for(const role of ['central','staff']){
+   const ctx=context(role,[n],{today:'2027-01-02'});
+   for(const [date,expected] of [[day,480],[next,0]]){
+    const input={person:'sara',from:date,to:date,filter:'all'};
+    const report=call(ctx,'datiReportPrestazioniPonteTest_(input)',{input});
+    assert.equal(report.rows.length,expected?1:0);
+    assert.equal(report.totals.minutes,expected);
+    assert.equal(report.totals.approvedDue,expected?8000:0);
+    const m={person:'sara',from:date,to:date};
+    const monte=call(ctx,'leggiMonteOrePonteTest_(m)',{m}).people[0];
+    assert.equal(monte.total.actual,expected);
+   }
+   const m={person:'sara',from:day,to:next};
+   const monte=call(ctx,'leggiMonteOrePonteTest_(m)',{m}).people[0];
+   assert.equal(monte.total.actual,480);
+   if(day==='2026-12-20')assert.deepEqual(monte.weeks.map(w=>w.actual),[480,0]);
+   // A change in weekly target on the end date does not move worked minutes.
+   const rows=[{id,person:'sara',date:day,activity:'Assistenza',state:'Approvato',minutes:480,endDate:next}];
+   const history=[{from:day,minutes:700},{from:next,minutes:1400}];
+   const result=call(ctx,'monteCalcola_("sara",m.from,m.to,"2027-01-02",history,rows)',{m,history,rows});
+   assert.equal(result.total.expected,300);
+   assert.equal(result.total.actual,480);
+  }
+ }
+});
