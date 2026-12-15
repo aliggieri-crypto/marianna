@@ -16,8 +16,8 @@ const TurniServer=(()=>{
     turniViewTest:['owner','view'],turniCommandTest:['owner','command'],
     staffTurniViewTest:['staff','view'],staffTurniCommandTest:['staff','command']
   });
-  const staffCommands=new Set(['answerAvailability','createShift','respondShift','reportImpediment','clockIn','clockOut']);
-  const managerCommands=new Set(['openAvailability','closeAvailability','createShift','createWeeklySeries','respondShift','proposeShiftChange','cancelShift','replaceAgreedShift','resolveNoService','reopenReview']);
+  const staffCommands=new Set(['answerAvailability','createShift','respondShift','reportImpediment','clockIn','clockOut','requestAttendanceCorrection']);
+  const managerCommands=new Set(['openAvailability','closeAvailability','createShift','createWeeklySeries','respondShift','proposeShiftChange','cancelShift','replaceAgreedShift','resolveNoService','reopenReview','decideAttendanceCorrection']);
   const safeErrors=new Set(['INVALID_DATE','INVALID_TIME','INVALID_LOCAL_TIME','INVALID_INTERVAL','INVALID_PERIOD',
     'INVALID_RESPONSE','INVALID_SLOT','OUTSIDE_PERIOD','AVAILABILITY_OVERLAP','INVALID_REASON','INVALID_MODE',
     'INVALID_COMMAND','INVALID_COMMAND_FIELDS','STALE_REVISION','SHIFT_OVERLAP','REQUEST_CLOSED','ALREADY_CLOCKED',
