@@ -19,6 +19,11 @@ mock=r"""
  apply(admin,{id:'fixture-missing-start',type:'createShift',entityId:'missing-start',personId:'sara',start:'2026-12-14T09:00+01:00',end:'2026-12-14T10:00+01:00',mode:'agreed'});
  apply(staff,{id:'fixture-missing-start-out',type:'clockOut',entityId:'missing-start',expectedRevision:1},Date.parse('2026-12-14T10:00+01:00'));
  if(role!=='staff')apply(staff,{id:'fixture-correction',type:'requestAttendanceCorrection',entityId:'missing-start',expectedRevision:2,start:'2026-12-14T09:00+01:00',end:'2026-12-14T10:00+01:00',reason:'Ingresso dimenticato'});
+ if(role==='staff'){
+  apply(admin,{id:'fixture-night',type:'createShift',entityId:'night',personId:'sara',start:'2026-12-14T22:00+01:00',end:'2026-12-15T06:00+01:00',mode:'agreed'});
+  apply(staff,{id:'fixture-night-in',type:'clockIn',entityId:'night',expectedRevision:1},Date.parse('2026-12-14T22:00+01:00'));
+  apply(staff,{id:'fixture-night-out',type:'clockOut',entityId:'night',expectedRevision:2},Date.parse('2026-12-15T06:00+01:00'));
+ }
  apply(admin,{id:'fixture-request',type:'openAvailability',entityId:'request-one',from:'2026-12-15',to:'2026-12-20',recipients:roster});
  if(role!=='staff'){
   apply(admin,{id:'fixture-recovery',type:'createShift',entityId:'recovery',personId:'sara',start:'2026-12-15T12:15+01:00',end:'2026-12-15T13:15+01:00',mode:'agreed'});
@@ -41,10 +46,13 @@ mock=r"""
     if(op==='command'){const c=payload.command;try{const result=apply(actor,c,c.type==='clockOut'?now+15*60000:now);
       if(window.turniLoseOnce){window.turniLoseOnce=false;return fail({message:'Synthetic response lost'});}
       return ok({test:true,ok:true,result:result.result,replayed:result.replayed});}catch(e){return ok({test:true,ok:false,code:e.code||'SERVICE_UNAVAILABLE'});}}
-    if(op==='draft'){const d=D.performanceDraft(state,actor,payload.shiftId,roster);return ok({test:true,ok:true,role,data:{...d,canSubmit:!d.missingStart,blockReason:d.missingStart?'MISSING_START':null,legacyFields:d.missingStart?null:{person:'sara',date:'2026-12-15',start:'10:00',end:'10:15'}}});}
+    if(op==='draft'){const d=D.performanceDraft(state,actor,payload.shiftId,roster);
+     if(payload.shiftId==='night')return ok({test:true,ok:true,role,data:{...d,canSubmit:true,blockReason:null,legacyFields:null,actualInterval:{start:'2026-12-14T22:00+01:00',end:'2026-12-15T06:00+01:00',minutes:480},extendedFields:{person:'sara',date:'2026-12-14',start:'22:00',end:'06:00',startLocal:'2026-12-14T22:00+01:00',endLocal:'2026-12-15T06:00+01:00'}}});
+     return ok({test:true,ok:true,role,data:{...d,canSubmit:!d.missingStart,blockReason:d.missingStart?'MISSING_START':null,legacyFields:d.missingStart?null:{person:'sara',date:'2026-12-15',start:'10:00',end:'10:15'}}});}
     if(op==='save'){
      const p=payload.payload;
-     if(role!=='staff'||p.person!==actor.id||p.date!=='2026-12-15'||p.start!=='10:00'||p.end!=='10:15'||p.activity!=='Assistenza')return fail({message:'Invalid fixture save'});
+     const explicit=payload.shiftId==='night';
+     if(role!=='staff'||p.person!==actor.id||p.activity!=='Assistenza'||(explicit?(p.date!=='2026-12-14'||p.start!=='22:00'||p.end!=='06:00'||p.startLocal!=='2026-12-14T22:00+01:00'||p.endLocal!=='2026-12-15T06:00+01:00'):(p.date!=='2026-12-15'||p.start!=='10:00'||p.end!=='10:15'||p.startLocal!==undefined)))return fail({message:'Invalid fixture save'});
      const row=state.shifts.find(s=>s.id===payload.shiftId);
      if(!row||row.revision!==payload.expectedRevision)return fail({message:'Stale fixture'});
      const linked=D.recordVerifiedPerformance(state,actor,{id:payload.operationId,type:'linkPerformance',entityId:row.id,expectedRevision:row.revision,performanceId:p.id},now+20*60000,roster,{id:p.id,shiftId:row.id,personId:actor.id,status:'registered'});
@@ -208,6 +216,30 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             panel.locator("[data-turni-shift=one]").click()
             expect(panel.locator(".tu-detail").first).to_contain_text("Prestazione registrata")
             print("PORTAL_LINKED_FORM_OK",flush=True)
+            panel.locator("[data-turni-shift=night]").click()
+            panel.get_by_role("button",name="Visualizza bozza prestazione").click()
+            expect(panel).to_contain_text("480 minuti")
+            panel.get_by_role("button",name="Apri modulo prestazione").click()
+            expect(page.locator("#turniExtendedInterval")).to_be_visible()
+            expect(page.locator("#turniExtendedInterval")).to_contain_text("15/12/2026 06:00 (UTC+01:00)")
+            expect(page.locator("#date")).to_have_attribute("readonly","")
+            expect(page.locator("[name=ingresso]")).to_have_attribute("readonly","")
+            expect(page.locator("[name=uscita]")).to_have_attribute("readonly","")
+            page.locator("#activity").select_option("Assistenza")
+            page.screenshot(path=str(screens/"staff-extended-form.png"),full_page=True)
+            page.locator("#workForm button[type=submit]").click()
+            expect(page.locator("#workStatus")).to_contain_text("Esito non confermato")
+            page.locator("#turniDraftVerify").click()
+            expect(page.locator("#workStatus")).to_contain_text("Prestazione collegata al turno")
+            expect(page.locator("#turniExtendedInterval")).to_be_hidden()
+            expect(page.locator("#date")).not_to_have_attribute("readonly","")
+            assert page.evaluate("window.turniCalls.filter(x=>x.op==='save'&&x.payload.shiftId==='night').length===1 && window.turniCalls.filter(x=>x.op==='reconcile'&&x.payload.shiftId==='night').length===1")
+            if not nav.is_visible():page.locator("#menuToggle").click()
+            nav.click()
+            expect(panel.locator(".tu-status")).to_have_text("Turni aggiornati.")
+            panel.locator("[data-turni-shift=night]").click()
+            expect(panel.locator(".tu-detail").first).to_contain_text("Prestazione registrata")
+            print("PORTAL_EXTENDED_FORM_OK",flush=True)
         else:
             expect(panel).to_contain_text("Collaboratrice B")
             panel.get_by_label("Filtra collaboratrice").select_option("sonia")
