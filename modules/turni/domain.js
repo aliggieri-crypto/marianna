@@ -135,6 +135,8 @@ const TurniDomain = (() => {
     id(c.id); const fingerprint=canonical(c);
     // Verified performance events use a private adapter boundary, not a browser command.
     const reservationCommand=c.type==='reservePerformanceSave';
+    const fenceCommand=['armPerformanceSave','markPerformanceNotWritten','retirePerformanceSave'].includes(c.type);
+    requireThat(!fenceCommand||evidence&&evidence.kind===c.type,'VERIFIED_PERFORMANCE_REQUIRED');
     const verifiedCommand=['linkPerformance','voidPerformanceLink'].includes(c.type);
     requireThat(!reservationCommand||evidence&&evidence.kind==='validatedPerformanceSave','VERIFIED_PERFORMANCE_REQUIRED');
     requireThat(!verifiedCommand||evidence!==null,'VERIFIED_PERFORMANCE_REQUIRED');
@@ -311,10 +313,31 @@ const TurniDomain = (() => {
         requireThat(!row.performanceIntent,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
         requireThat(typeof c.performanceId==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(c.performanceId)&&/^[a-f0-9]{64}$/.test(c.payloadDigest),'INVALID_COMMAND');
         requireThat(evidence.id===c.performanceId&&evidence.shiftId===row.id&&evidence.personId===row.personId&&evidence.payloadDigest===c.payloadDigest,'INVALID_PERFORMANCE_EVIDENCE');
-        requireThat(!s.shifts.some(x=>x.performanceIntent&&x.performanceIntent.id===c.performanceId||x.performance&&x.performance.id===c.performanceId||(x.performanceHistory||[]).some(y=>y.id===c.performanceId)),'PERFORMANCE_ID_ALREADY_USED');
+        requireThat(!s.shifts.some(x=>x.performanceIntent&&x.performanceIntent.id===c.performanceId||x.performance&&x.performance.id===c.performanceId||(x.performanceHistory||[]).some(y=>y.id===c.performanceId)||(x.retiredPerformanceIds||[]).includes(c.performanceId)),'PERFORMANCE_ID_ALREADY_USED');
         prev=copy(row);
-        row.performanceIntent={id:c.performanceId,payloadDigest:c.payloadDigest,actorId:a.id,actorRole:a.role,reservedAt:now};
+        row.performanceIntent={id:c.performanceId,payloadDigest:c.payloadDigest,actorId:a.id,actorRole:a.role,reservedAt:now,phase:'reserved'};
         row.revision++;result=mark(s,a,c,row,now,prev,'performanceSaveReserved');break;
+      }
+      case 'armPerformanceSave':
+      case 'markPerformanceNotWritten':
+      case 'retirePerformanceSave': {
+        fields(c,['entityId','expectedRevision','performanceId',...(c.type==='retirePerformanceSave'?['reason']:[])]);
+        row=lookup(s.shifts,c.entityId);own(a,row.personId);revision(row,c.expectedRevision);
+        const p=row.performanceIntent;
+        requireThat(row.status==='confirmed'&&p&&p.id===c.performanceId&&evidence.id===p.id&&evidence.shiftId===row.id&&evidence.personId===row.personId&&evidence.payloadDigest===p.payloadDigest,'INVALID_PERFORMANCE_EVIDENCE');
+        prev=copy(row);
+        if(c.type==='retirePerformanceSave'){
+          manage(a);requireThat(['reserved','notWritten'].includes(p.phase),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+          requireThat(evidence.unused===true,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+          text(c.reason);row.retiredPerformanceIds=(row.retiredPerformanceIds||[]).concat([p.id]);delete row.performanceIntent;
+        }else{
+          requireThat(p.actorId===a.id&&p.actorRole===a.role,'FORBIDDEN');
+          requireThat(p.phase===(c.type==='armPerformanceSave'?'reserved':'armed'),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+          p.phase=c.type==='armPerformanceSave'?'armed':'notWritten';
+        }
+        row.revision++;result=mark(s,a,c,row,now,prev,c.type);
+        if(c.type==='retirePerformanceSave')s.journal[s.journal.length-1].reason=text(c.reason);
+        break;
       }
       case 'linkPerformance':
       case 'voidPerformanceLink': {
@@ -333,7 +356,7 @@ const TurniDomain = (() => {
           requireThat(!row.noService,'REVIEW_CLOSED');
           // Check current AND historical links, so a voided ID cannot be reused.
           requireThat(!s.shifts.some(x=>x.id!==row.id&&x.performanceIntent&&x.performanceIntent.id===c.performanceId||(x.performanceHistory||[]).some(y=>y.id===c.performanceId)||
-            x.performance&&x.performance.id===c.performanceId),'PERFORMANCE_ID_ALREADY_USED');
+            x.performance&&x.performance.id===c.performanceId||(x.retiredPerformanceIds||[]).includes(c.performanceId)),'PERFORMANCE_ID_ALREADY_USED');
           if(row.performance) {
             row.performanceHistory=(row.performanceHistory||[]).concat([copy(row.performance)]);
           }
@@ -414,6 +437,10 @@ const TurniDomain = (() => {
   }
   function reserveVerifiedPerformanceSave(state,a,c,now,roster,evidence) {
     requireThat(c&&c.type==='reservePerformanceSave','INVALID_COMMAND');
+    return execute(state,a,c,now,roster,evidence||null);
+  }
+  function fenceVerifiedPerformanceSave(state,a,c,now,roster,evidence){
+    requireThat(c&&['armPerformanceSave','markPerformanceNotWritten','retirePerformanceSave'].includes(c.type),'INVALID_COMMAND');
     return execute(state,a,c,now,roster,evidence||null);
   }
   const minute = ms => ms===null?null:Math.floor(ms/60000)*60000;
@@ -579,6 +606,6 @@ const TurniDomain = (() => {
     return {state:s,replayed:false};
   }
   return Object.freeze({empty,instant,interval,overlaps,apply,view,upcoming,
-    recordVerifiedPerformance,reserveVerifiedPerformanceSave,performanceDraft,attendanceView,notificationPlan,claimNotification,recordNotificationOutcome,planningIndicators,coverage,weeklyPreview});
+    recordVerifiedPerformance,reserveVerifiedPerformanceSave,fenceVerifiedPerformanceSave,performanceDraft,attendanceView,notificationPlan,claimNotification,recordNotificationOutcome,planningIndicators,coverage,weeklyPreview});
 })();
 if(typeof module!=='undefined'&&module.exports) module.exports=TurniDomain;
