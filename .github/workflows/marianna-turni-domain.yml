@@ -41,6 +41,7 @@ jobs:
           node --check modules/turni/apps-script-bridge.js
           node --check modules/turni/candidate.js
           node --check modules/turni/candidate.test.js
+          node --check modules/turni/portal-tools.js
           node --check modules/turni/portal-ui.js
           node --check modules/turni/portal-patch.js
       - name: Synthetic functional tests
