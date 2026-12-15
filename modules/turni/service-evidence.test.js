@@ -22,7 +22,7 @@ test('explicit payload hash includes both offsets, ordinary payload hash remains
  const missing={...fall};delete missing.endLocal;assert.throws(()=>hash(missing),/INVALID_COMMAND/);
  assert.throws(()=>hash({...fall,start:'02:11'}),/INVALID_COMMAND/);
 });
-test('readback binds exact complete interval, effective row, identity and audit formula, manual association disabled',()=>{
+test('readback binds exact complete interval, effective row, identity and audit formula, manual association requires exact preview',()=>{
  const ctx=context(),rows=[row()],audits=[['timestamp','REGISTRA_PRESTAZIONE_TEST','sara','assistente',id,'']],plans=[];
  let formula=false,effective=null;
  const sh=(data,w)=>({getLastColumn:()=>w,getLastRow:()=>data.length+1,getRange(r,c,n,cols){assert.equal(cols,w);return {getValues:()=>data.slice(r-2,r-2+n),getFormulas:()=>Array.from({length:n},()=>Array(w).fill(formula?'=1':''))};}});
@@ -33,7 +33,14 @@ test('readback binds exact complete interval, effective row, identity and audit 
  assert.equal(call(ctx,'api.readAuthoritative(x)',q).status,'registered');
  assert.equal(call(ctx,'api.readLinkedStatus(x)',q).status,'registered');
  assert.throws(()=>call(ctx,'manager.readManualAssociation(x)',{...q,operation:'linkPerformance'}),/PERFORMANCE_DRAFT_REVIEW_REQUIRED/);
- assert.deepEqual(call(ctx,'manager.readManualCandidates(x)',{personId:'sara',date:payload.date,excludedIds:[]}),[]);
+ const preview=call(ctx,'manager.readManualAssociation(x)',{...q,operation:'linkPerformance',preview:true}).preview;
+ assert.equal(preview.startLocal,payload.startLocal);assert.equal(preview.endLocal,payload.endLocal);
+ assert.match(preview.fingerprint,/^[a-f0-9]{64}$/);
+ assert.equal(Object.hasOwn(preview,'notes'),false);
+ const list=call(ctx,'manager.readManualCandidates(x)',{personId:'sara',date:payload.date,excludedIds:[]});
+ assert.equal(list.length,1);assert.equal(list[0].endLocal,payload.endLocal);
+ assert.throws(()=>call(ctx,'api.readManualAssociation(x)',{...q,operation:'linkPerformance',preview:true}),/FORBIDDEN/);
+ assert.deepEqual(call(ctx,'manager.readManualCandidates(x)',{personId:'sara',date:payload.date,excludedIds:[id]}),[]);
  formula=true;assert.throws(()=>call(ctx,'api.readAuthoritative(x)',q));formula=false;
  effective=[I.extend(D,row().slice(0,22),payload.startLocal,'2026-12-16T07:00+01:00')];assert.throws(()=>call(ctx,'api.readAuthoritative(x)',q));effective=null;
  rows[0]=I.extend(D,row().slice(0,22),payload.startLocal,'2026-12-16T07:00+01:00');assert.throws(()=>call(ctx,'api.readAuthoritative(x)',q));
