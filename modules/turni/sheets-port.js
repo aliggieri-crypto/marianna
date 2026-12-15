@@ -99,24 +99,7 @@ const TurniSheetsPort=(()=>{
     function baseline(image,p){
       check(image.version===p.fromVersion&&image.digest===p.fromDigest,'STALE_STORAGE_BASELINE');
     }
-    return Object.freeze({
-      exclusive(fn){
-        check(!locked,'NESTED_CENTRAL_LOCK');
-        const lock=LockService.getScriptLock();
-        check(lock.tryLock(15000),'CENTRAL_LOCK_BUSY');
-        locked=true;
-        try{return fn();}finally{locked=false;lock.releaseLock();}
-      },
-      load(){return snapshot(guard()).image;},
-      pending(){return meta(guard().meta).pending;},
-      begin(p){
-        const sheets=guard(),s=snapshot(sheets);
-        check(!s.pending,'STORAGE_RECONCILIATION_REQUIRED');baseline(s.image,p);
-        return write([update(sheets.meta,1,4,[JSON.stringify(p)])]);
-      },
-      commit(p,changes){
-        const sheets=guard(),s=snapshot(sheets);
-        check(sameIntent(s.pending,p),'STORAGE_INTENT_MISMATCH');baseline(s.image,p);
+    function buildBatch(sheets,s,p,changes){
         const requests=[];
         const next=JSON.parse(JSON.stringify(s.image));
         for(const n of tables){
@@ -141,7 +124,34 @@ const TurniSheetsPort=(()=>{
         Object.assign(next,{version:p.toVersion,digest:p.toDigest,lastCommit:p.operationId});
         R.decode(next,digest);
         requests.push(update(sheets.meta,1,1,[p.toVersion,p.toDigest,p.operationId]));
-        return write(requests);
+        check(JSON.stringify(requests).length*3<=maxBytes,'STORAGE_BATCH_TOO_LARGE');
+        return requests;
+    }
+    return Object.freeze({
+      exclusive(fn){
+        check(!locked,'NESTED_CENTRAL_LOCK');
+        const lock=LockService.getScriptLock();
+        check(lock.tryLock(15000),'CENTRAL_LOCK_BUSY');
+        locked=true;
+        try{return fn();}finally{locked=false;lock.releaseLock();}
+      },
+      load(){return snapshot(guard()).image;},
+      pending(){return meta(guard().meta).pending;},
+      begin(p){
+        const sheets=guard(),s=snapshot(sheets);
+        check(!s.pending,'STORAGE_RECONCILIATION_REQUIRED');baseline(s.image,p);
+        return write([update(sheets.meta,1,4,[JSON.stringify(p)])]);
+      },
+      preflight(p,changes){
+        const sheets=guard(),s=snapshot(sheets);
+        check(!s.pending,'STORAGE_RECONCILIATION_REQUIRED');baseline(s.image,p);
+        buildBatch(sheets,s,p,changes);
+        return true;
+      },
+      commit(p,changes){
+        const sheets=guard(),s=snapshot(sheets);
+        check(sameIntent(s.pending,p),'STORAGE_INTENT_MISMATCH');baseline(s.image,p);
+        return write(buildBatch(sheets,s,p,changes));
       },
       finish(p){
         const sheets=guard(),s=snapshot(sheets);
