@@ -177,13 +177,14 @@ function turniSyncLinkedTest_(){
 
 // Bell projection only. Never feed these events into the legacy mail planner.
 // Caller holds the central script lock during mark; list acquires it here.
-function turniBellEventsTest_(book,role,identity,heldLock){
- const props=PropertiesService.getScriptProperties();
- if(props.getProperty('TURNI_BELL_ENABLED_TEST')!=='true')return [];
+function turniBellEventsTest_(book,role,identity,heldLock,journalOnly=false){
+ const props=PropertiesService.getScriptProperties(),flag=journalOnly?'TURNI_JOURNAL_EMAIL_TEST':'TURNI_BELL_ENABLED_TEST';
+ if(props.getProperty(flag)!=='true')return [];
+ if(journalOnly&&(role!=='admin'||!heldLock||!heldLock.hasLock()))throw Error('TURNI_MAIL_GUARD');
  let lock=heldLock,acquired=false;
  try{
   const archiveId=String(props.getProperty('TURNI_ARCHIVE_ID_TEST')||''),sheetBinding=String(props.getProperty('TURNI_SHEET_IDS_TEST')||''),raw=String(props.getProperty('TURNI_NOTICE_CONFIG_TEST')||'');
-  const bound=()=>props.getProperty('TURNI_BELL_ENABLED_TEST')==='true'&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&props.getProperty('ENVIRONMENT')==='DEV'&&archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&props.getProperty('SPREADSHEET_ID')===archiveId&&props.getProperty('TURNI_SHEET_IDS_TEST')===sheetBinding&&props.getProperty('TURNI_NOTICE_CONFIG_TEST')===raw;
+  const bound=()=>props.getProperty(flag)==='true'&&props.getProperty('TURNI_ENABLED_TEST')==='true'&&props.getProperty('ENVIRONMENT')==='DEV'&&archiveId.length>0&&props.getProperty('TURNI_ARCHIVE_ID_TEST')===archiveId&&props.getProperty('SPREADSHEET_ID')===archiveId&&props.getProperty('TURNI_SHEET_IDS_TEST')===sheetBinding&&props.getProperty('TURNI_NOTICE_CONFIG_TEST')===raw;
   const authorized=()=>role==='admin'?notifAdminRecipientsTest_().includes(identity):role==='marianna'?identity===String(props.getProperty('PORTAL_USER_EMAIL')||'').trim().toLowerCase():role==='staff'&&['sara','sonia'].includes(identity)&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')==='true'&&String(props.getProperty('STAFF_CENTRAL_SECRET_TEST')||'').length>=64&&props.getProperty('STAFF_CENTRAL_SECRET_TEST')!==props.getProperty('BRIDGE_SECRET');
   if(!bound()||!authorized())return [];
   if(!lock){lock=LockService.getScriptLock();if(!lock.tryLock(1000))return [];acquired=true;}
@@ -200,9 +201,18 @@ function turniBellEventsTest_(book,role,identity,heldLock){
   const port=P.create(R,{SpreadsheetApp,Sheets,LockService},{environment:'TEST',archiveId,archiveTitle:title,sheetIds:JSON.parse(sheetBinding),assertWriter:()=>bound()&&authorized()},digest);
   const state=port.readForBell(lock);
   if(!bound()||!authorized())return [];
-  return B.project(D,state,actor,roster,names,Date.now(),cfg,digest);
- }catch(e){console.error('Avvisi turni TEST non disponibili.');return [];}
+  return B.project(D,state,actor,roster,names,Date.now(),cfg,digest,journalOnly);
+ }catch(e){if(journalOnly)throw Error('TURNI_MAIL_PROJECTION');console.error('Avvisi turni TEST non disponibili.');return [];}
  finally{if(acquired)lock.releaseLock();}
+}
+// For the existing admin mail engine and its recovery check only. Historical
+// journal events are stable; due reviews continue through their own guard.
+function turniJournalMailEventsTest_(book,who,lock){
+ const props=PropertiesService.getScriptProperties();
+ if(props.getProperty('TURNI_JOURNAL_EMAIL_TEST')!=='true')return [];
+ if(!notifAdminRecipientsTest_().includes(who)||!lock||!lock.hasLock())throw Error('TURNI_MAIL_GUARD');
+ const rows=turniBellEventsTest_(book,'admin',who,lock,true);
+ return rows.filter(e=>NOTIF_TEST.actors.includes(e.mailActor)).map(e=>({key:e.key,time:e.time,actor:'turni-system',actorRole:e.mailActor,category:'gestione',actorName:'Calendario turni',title:e.title,description:'È presente un aggiornamento. Consulta la sezione Turni del portale TEST.'}));
 }
 // Staff bell is routed through the existing dedicated signed transport only
 // when the separate client flag is enabled. No browser identity accepted.
