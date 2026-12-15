@@ -87,13 +87,26 @@ const TurniDomain = (() => {
     s.journal.push(event);
     return {entityId:row.id,revision:row.revision,status:row.status};
   }
-  function apply(state,a,c,now,roster) {
+  function execute(state,a,c,now,roster,evidence) {
     authenticate(a,roster);
     requireThat(Number.isSafeInteger(now)&&Number.isFinite(new Date(now).getTime()),'INVALID_CLOCK');
     requireThat(c&&typeof c==='object'&&!Array.isArray(c),'INVALID_COMMAND');
     id(c.id); const fingerprint=canonical(c);
+    // Verified performance events use a private adapter boundary, not a browser command.
+    const verifiedCommand=['linkPerformance','voidPerformanceLink'].includes(c.type);
+    requireThat(!verifiedCommand||evidence!==null,'VERIFIED_PERFORMANCE_REQUIRED');
+    if(verifiedCommand) {
+      requireThat(evidence&&evidence.id===c.performanceId&&evidence.shiftId===c.entityId&&
+        evidence.status===(c.type==='linkPerformance'?'registered':'annulled'),'INVALID_PERFORMANCE_EVIDENCE');
+      id(evidence.personId);
+    }
     const prior=state.receipts.find(x=>x.id===c.id);
     if(prior) {
+      if(verifiedCommand) {
+        const linked=lookup(state.shifts,c.entityId);
+        own(a,linked.personId);
+        requireThat(evidence.personId===linked.personId,'INVALID_PERFORMANCE_EVIDENCE');
+      }
       requireThat(prior.actorId===a.id&&prior.actorRole===a.role&&prior.fingerprint===fingerprint,'COMMAND_ID_CONFLICT');
       return {state, result:copy(prior.result),replayed:true};
     }
@@ -169,10 +182,58 @@ const TurniDomain = (() => {
         prev=copy(row); row.impediment={reason:text(c.reason),alternative,at:now}; row.revision++;
         result=mark(s,a,c,row,now,prev,'impedimentReported'); break;
       }
+      case 'clockIn':
+      case 'clockOut': {
+        fields(c,['entityId','expectedRevision']);
+        row=lookup(s.shifts,c.entityId); own(a,row.personId);
+        requireThat(a.role==='staff','FORBIDDEN'); revision(row,c.expectedRevision);
+        requireThat(row.status==='confirmed','INVALID_TRANSITION');
+        const attendance=row.attendance||{inAt:null,outAt:null};
+        requireThat(!row.performance||row.performance.status!=='registered','PERFORMANCE_ALREADY_LINKED');
+        prev=copy(row);
+        if(c.type==='clockIn') {
+          requireThat(attendance.inAt===null&&attendance.outAt===null,'ALREADY_CLOCKED');
+          attendance.inAt=now;
+        } else {
+          requireThat(attendance.outAt===null,'ALREADY_CLOCKED');
+          requireThat(attendance.inAt===null||now>attendance.inAt,'INVALID_CLOCK_ORDER');
+          attendance.outAt=now;
+        }
+        row.attendance=attendance; row.revision++;
+        result=mark(s,a,c,row,now,prev,c.type==='clockIn'?'clockedIn':'clockedOut');
+        break;
+      }
+      case 'linkPerformance':
+      case 'voidPerformanceLink': {
+        fields(c,['entityId','expectedRevision','performanceId']);
+        row=lookup(s.shifts,c.entityId); own(a,row.personId); revision(row,c.expectedRevision);
+        id(c.performanceId);
+        requireThat(evidence.personId===row.personId,'INVALID_PERFORMANCE_EVIDENCE');
+        requireThat(row.status==='confirmed','INVALID_TRANSITION');
+        prev=copy(row);
+        if(c.type==='linkPerformance') {
+          requireThat(!row.performance||row.performance.status==='annulled','PERFORMANCE_ALREADY_LINKED');
+          // Check current AND historical links, so a voided ID cannot be reused.
+          requireThat(!s.shifts.some(x=>(x.performanceHistory||[]).some(y=>y.id===c.performanceId)||
+            x.performance&&x.performance.id===c.performanceId),'PERFORMANCE_ID_ALREADY_USED');
+          if(row.performance) {
+            row.performanceHistory=(row.performanceHistory||[]).concat([copy(row.performance)]);
+          }
+          row.performance={id:c.performanceId,status:'registered'};
+        } else {
+          requireThat(row.performance&&row.performance.id===c.performanceId&&
+            row.performance.status==='registered','PERFORMANCE_LINK_MISMATCH');
+          row.performance.status='annulled';
+        }
+        row.revision++;
+        result=mark(s,a,c,row,now,prev,c.type==='linkPerformance'?'performanceLinked':'performanceLinkAnnulled');
+        break;
+      }
       case 'cancelShift': {
         fields(c,['entityId','expectedRevision','reason']);
         manage(a); row=lookup(s.shifts,c.entityId); revision(row,c.expectedRevision);
         requireThat(active(row),'INVALID_TRANSITION');
+        requireThat(!row.attendance&&!row.performance,'ATTENDANCE_REVIEW_REQUIRED');
         prev=copy(row); row.status='cancelled'; row.cancellationReason=text(c.reason); row.revision++;
         result=mark(s,a,c,row,now,prev,'shiftCancelled'); break;
       }
@@ -180,6 +241,7 @@ const TurniDomain = (() => {
         fields(c,['entityId','expectedRevision','replacementId','personId','start','end','reason']);
         manage(a); row=lookup(s.shifts,c.entityId); revision(row,c.expectedRevision);
         requireThat(row.status==='confirmed','INVALID_TRANSITION');
+        requireThat(!row.attendance&&!row.performance,'ATTENDANCE_REVIEW_REQUIRED');
         unique(s.shifts,c.replacementId); const personId=staff(roster,c.personId),span=interval(c.start,c.end);
         conflict(s,personId,span,row.id); prev=copy(row);
         const replacement={id:c.replacementId,personId,...span,revision:1,status:'confirmed',
@@ -196,6 +258,41 @@ const TurniDomain = (() => {
     s.version++; s.receipts.push({id:c.id,actorId:a.id,actorRole:a.role,fingerprint,result:copy(result)});
     return {state:s,result,replayed:false};
   }
+  function apply(state,a,c,now,roster) {
+    return execute(state,a,c,now,roster,null);
+  }
+  // Internal adapter only. Evidence must be obtained by rereading the existing
+  // authorized performance service after a successful save/annulment; never
+  // construct it from browser input. This does not save or annul a performance.
+  function recordVerifiedPerformance(state,a,c,now,roster,evidence) {
+    requireThat(c&&['linkPerformance','voidPerformanceLink'].includes(c.type),'INVALID_COMMAND');
+    return execute(state,a,c,now,roster,evidence||null);
+  }
+  const minute = ms => ms===null?null:Math.floor(ms/60000)*60000;
+  function attendanceView(row) {
+    const punch=row.attendance||{inAt:null,outAt:null};
+    const performance=row.performance||null;
+    let status='notClocked';
+    if(punch.inAt!==null) status='clockedIn';
+    if(punch.outAt!==null) status='draftRequired';
+    if(performance) status=performance.status==='registered'?'registered':'reviewRequired';
+    return {status,clockInAt:punch.inAt,clockOutAt:punch.outAt,
+      performance:copy(performance)};
+  }
+  // Draft data for the existing form, not a new performance nor payable hours.
+  // Raw timestamps are retained separately; the existing form uses minutes.
+  function performanceDraft(state,a,shiftId,roster) {
+    authenticate(a,roster);
+    const row=lookup(state.shifts,shiftId); own(a,row.personId);
+    requireThat(row.status==='confirmed','INVALID_TRANSITION');
+    requireThat(row.attendance&&row.attendance.outAt!==null,'CLOCK_OUT_REQUIRED');
+    requireThat(!row.performance||row.performance.status!=='registered','PERFORMANCE_ALREADY_LINKED');
+    const p=row.attendance;
+    const start=minute(p.inAt),end=minute(p.outAt);
+    return {shiftId:row.id,personId:row.personId,revision:row.revision,
+      clockInAt:p.inAt,clockOutAt:p.outAt,proposedStart:start,proposedEnd:end,
+      missingStart:start===null,requiresTimeCorrection:start===null||start>=end};
+  }
   // Staff receives only its own entities, not raw receipts or other responses.
   // No manager-only cancellation reasons or identities are exposed to staff.
   function view(state,a,roster) {
@@ -208,7 +305,7 @@ const TurniDomain = (() => {
       })),
       shifts:state.shifts.filter(x=>x.personId===a.id).map(x=>({
         id:x.id,personId:x.personId,start:x.start,end:x.end,revision:x.revision,status:x.status,
-        proposerRole:x.proposerRole,impediment:x.impediment
+        proposerRole:x.proposerRole,impediment:x.impediment,attendance:attendanceView(x)
       }))
     });
   }
@@ -219,6 +316,7 @@ const TurniDomain = (() => {
     return {scheduledNow:shifts.filter(x=>x.start<=now&&now<x.end),
       next:shifts.filter(x=>x.start>now).slice(0,2)};
   }
-  return Object.freeze({empty,instant,interval,overlaps,apply,view,upcoming});
+  return Object.freeze({empty,instant,interval,overlaps,apply,view,upcoming,
+    recordVerifiedPerformance,performanceDraft,attendanceView});
 })();
 if(typeof module!=='undefined'&&module.exports) module.exports=TurniDomain;
