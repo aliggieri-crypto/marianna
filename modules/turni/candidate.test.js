@@ -106,6 +106,7 @@ test('notification hook remains in existing maintenance execution and preserves 
   notifMaintenanceRunTest_(props,fn){assert.equal(marker,false);marker=true;try{return fn();}finally{marker=false;}},
   inviaNotificheCorpoTest_(){assert.ok(marker);legacy++;return 'legacy-result';},
   turniSyncLinkedTest_(){assert.ok(marker);},
+  turniStaffJournalTickTest_(){assert.ok(marker);},
   turniNoticeTickTest_(){assert.ok(marker);tick++;if(fail)throw Error('private');},
   console:{error(){logs++;}}});
  vm.runInContext(src.slice(begin,end),ctx);
@@ -297,4 +298,25 @@ test('all three generated portals preserve legacy labels and show exact overnigh
   assert.equal(fmt({startLocal:night.startLocal}),'Intervallo da verificare');
   assert.equal(fmt({startLocal:night.endLocal,endLocal:night.startLocal}),'Intervallo da verificare');
  }
+});
+
+test('staff journal delivery reserves under lock, never retries uncertain claims and rechecks recipient',()=>{
+ const rows=[],sent=[],first={key:'a'.repeat(64),title:'Turno confermato',description:'Consulta il tuo portale TEST.'};
+ let enabled=false,held=false,failSend=false,failFlush=false,reads=0,change=false,attempts=0,quota=10;
+ const lock={tryLock(){assert.equal(held,false);held=true;return true;},releaseLock(){held=false;},hasLock:()=>held};
+ const log={getLastRow:()=>1+rows.length,getMaxRows:()=>1000,getRange(i,c,n,w){return {setValues(v){assert.ok(held);assert.equal(n,1);if(c===1)rows[i-2]=v[0].slice();else{rows[i-2][2]=v[0][0];rows[i-2][3]=v[0][1];}}};}};
+ const book={getSheetByName:()=>log};
+ const ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:()=>enabled?'true':null})},LockService:{getScriptLock:()=>lock},archivioPonte_:()=>book,NOTIF_TEST:{mail:'mail'},notifRowsTest_:()=>rows,
+ SpreadsheetApp:{flush(){assert.ok(held);if(failFlush)throw Error('fixture flush');}},MailApp:{getRemainingDailyQuota:()=>quota,sendEmail(p){assert.ok(held);attempts++;if(failSend)throw Error('fixture send');sent.push(p);}},console:{error(){}}});
+ vm.runInContext(read('modules/turni/apps-script-bridge.js'),ctx);
+ ctx.turniStaffJournalMailTest_=(b,l)=>{assert.equal(b,book);assert.equal(l,lock);reads++;return [{person:'sara',who:change&&reads>=3?'changed@example.invalid':'staff@example.invalid',events:[first]}];};
+ const run=()=>JSON.parse(vm.runInContext('JSON.stringify(turniStaffJournalTickTest_())',ctx));
+ assert.deepEqual(run(),{disabled:true});assert.equal(reads,0);
+ enabled=true;quota=0;assert.deepEqual(run(),{attempted:0,sent:0});assert.equal(rows.length,0);
+ quota=10;reads=0;assert.deepEqual(run(),{attempted:1,sent:1});assert.equal(sent[0].to,'staff@example.invalid');assert.equal(rows[0][0],'staff-turni:sara');assert.equal(rows[0][2],'INVIATA');
+ assert.deepEqual(run(),{attempted:0,sent:0});assert.equal(attempts,1);
+ rows.length=0;failSend=true;assert.deepEqual(run(),{attempted:1,sent:0});assert.equal(rows[0][2],'DA_VERIFICARE');
+ failSend=false;assert.deepEqual(run(),{attempted:0,sent:0});assert.equal(attempts,2);
+ rows.length=0;reads=0;change=true;assert.deepEqual(run(),{attempted:1,sent:0});assert.equal(rows[0][2],'DA_VERIFICARE');assert.equal(attempts,2);
+ rows.length=0;change=false;failFlush=true;assert.throws(run,/fixture flush/);assert.equal(attempts,2);assert.equal(held,false);
 });
