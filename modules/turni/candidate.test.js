@@ -95,3 +95,25 @@ test('legacy registration guard only applies to the private optional callback, u
  assert.throws(()=>vm.runInContext("registraPrestazioneManualePonteTest_({person:'sara'},'sara','assistente')",ctx),/fixture stop/);
  assert.equal(reads,1);assert.equal(locked,false);
 });
+
+test('notification hook remains in existing maintenance execution and preserves legacy return',()=>{
+ const r=prepared(),src=r.web.central['NotifichePonteTest|SERVER_JS'];
+ const begin=src.indexOf('function inviaNotificheProgrammateTest(){'),end=src.indexOf('function inviaNotificheCorpoTest_(){',begin);
+ assert.ok(begin>=0&&end>begin);
+ let marker=false,legacy=0,tick=0,logs=0,fail=false;
+ const ctx=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:k=>k==='ADMIN_EMAIL'?'a@example.invalid':null})},
+  Session:{getEffectiveUser:()=>({getEmail:()=> 'a@example.invalid'})},
+  notifMaintenanceRunTest_(props,fn){assert.equal(marker,false);marker=true;try{return fn();}finally{marker=false;}},
+  inviaNotificheCorpoTest_(){assert.ok(marker);legacy++;return 'legacy-result';},
+  turniNoticeTickTest_(){assert.ok(marker);tick++;if(fail)throw Error('private');},
+  console:{error(){logs++;}}});
+ vm.runInContext(src.slice(begin,end),ctx);
+ assert.equal(vm.runInContext('inviaNotificheProgrammateTest()',ctx),'legacy-result');
+ fail=true;assert.equal(vm.runInContext('inviaNotificheProgrammateTest()',ctx),'legacy-result');
+ assert.equal(legacy,2);assert.equal(tick,2);assert.equal(logs,1);assert.equal(marker,false);
+});
+test('new scheduler helper disabled before any identity, archive or MailApp access',()=>{
+ const r=prepared(),ctx=vm.createContext({Intl:undefined,PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})}});
+ vm.runInContext(r.web.central['TurniBridgeCandidateTest|SERVER_JS'],ctx);
+ assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(turniNoticeTickTest_())',ctx)),{disabled:true});
+});
