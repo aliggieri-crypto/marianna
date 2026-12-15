@@ -12,7 +12,7 @@ const TurniExport=(()=>{
  const instant=ms=>ms==null?'':it(day(ms))+' '+tf.format(ms);
  const statuses={confirmed:'Confermato',proposed:'Da confermare',cancelled:'Annullato',declined:'Rifiutato'};
  const attendance={notClocked:'Non timbrato',clockedIn:'Entrata registrata',draftRequired:'Bozza da salvare',registered:'Prestazione registrata',reviewRequired:'Da verificare',notPerformed:'Non svolto'};
- const reasons={missingPerformance:'Prestazione mancante',missingClockOut:'Uscita non timbrata',draftNotSaved:'Bozza non salvata',performanceAnnulled:'Prestazione annullata'};
+ const reasons={missingPerformance:'Prestazione mancante',missingClockOut:'Uscita non timbrata',draftNotSaved:'Bozza non salvata',performanceAnnulled:'Collegamento o salvataggio da verificare'};
  function report(D,state,actor,roster,people,filters,now){
   const v=D.view(state,actor,roster),manager=actor.role!=='staff';
   check(filters&&date(filters.from)<=date(filters.to)&&date(filters.to)-date(filters.from)<=365*86400000,'INVALID_PERIOD');
@@ -59,7 +59,7 @@ const TurniExport=(()=>{
   // Minimal history only for already-authorized selected shifts. No raw
   // snapshots, reasons, actor identity, receipt, performance ID or roster.
   const history=[];
-  const eventLabels={shiftCreated:'Creazione',shiftResponded:'Risposta alla proposta',shiftChangeProposed:'Proposta modifica',shiftCancelled:'Annullamento',shiftReplaced:'Sostituzione',impedimentReported:'Impedimento',clockedIn:'Entrata',clockedOut:'Uscita',performanceLinked:'Collegamento prestazione',performanceLinkAnnulled:'Annullamento collegamento',resolveNoService:'Turno non svolto',reopenReview:'Riapertura verifica',weeklySeriesCreated:'Creazione ricorrenza'};
+  const eventLabels={shiftCreated:'Creazione',shiftResponded:'Risposta alla proposta',shiftChangeProposed:'Proposta modifica',shiftCancelled:'Annullamento',shiftReplaced:'Sostituzione',impedimentReported:'Impedimento',clockedIn:'Entrata',clockedOut:'Uscita',performanceSaveReserved:'Riserva registrazione prestazione',performanceLinked:'Collegamento prestazione',performanceLinkAnnulled:'Annullamento collegamento',resolveNoService:'Turno non svolto',reopenReview:'Riapertura verifica',weeklySeriesCreated:'Creazione ricorrenza'};
   const byId=new Map(rows.map(r=>[r.id,r]));
   for(const e of manager?state.journal:[]){
    const affected=new Set([e.entityId,e.replacement?.id,e.originalAfter?.id,...(Array.isArray(e.next)?e.next.map(r=>r.id):[])]);
