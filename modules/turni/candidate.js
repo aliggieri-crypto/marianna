@@ -3,12 +3,12 @@
 // Input native sources must be obtained and verified independently. No I/O.
 const TurniCandidate=(()=>{
  const roles=['central','admin','personal','staff'];
- const bridgeFiles=['domain.js','repository.js','sheets-port.js','server.js','export.js','integration.js','runtime-probe.js','apps-script-bridge.js'];
+ const bridgeFiles=['domain.js','repository.js','sheets-port.js','server.js','export.js','integration.js','runtime-probe.js','performance-handoff.js','legacy-evidence.js','legacy-adapter.js','apps-script-bridge.js'];
  const files=[...bridgeFiles,'portal-tools.js','portal-ui.js'];
  const portalPatch=require('./portal-patch');
- const managerAdmin=['adminTurniViewTest','adminTurniCommandTest','adminTurniRecoveryTest','adminTurniReportTest','adminTurniDraftTest'];
- const managerOwner=['turniViewTest','turniCommandTest','turniReportTest','turniDraftTest'];
- const staff=['staffTurniViewTest','staffTurniCommandTest','staffTurniReportTest','staffTurniDraftTest'];
+ const managerAdmin=['adminTurniViewTest','adminTurniCommandTest','adminTurniRecoveryTest','adminTurniReportTest','adminTurniDraftTest','adminTurniReconcileTest'];
+ const managerOwner=['turniViewTest','turniCommandTest','turniReportTest','turniDraftTest','turniReconcileTest'];
+ const staff=['staffTurniViewTest','staffTurniCommandTest','staffTurniReportTest','staffTurniDraftTest','staffTurniSaveTest','staffTurniReconcileTest'];
  const all=[...managerAdmin,...managerOwner,...staff];
  const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
  const once=(source,anchor,replacement)=>{
@@ -22,8 +22,7 @@ const TurniCandidate=(()=>{
  const deltaExpected={central:[key('AttivaCorrezioniTest'),key('VerificaCanaleCorrezioniTest'),manifest],admin:[],personal:[],staff:[key('VerificaCanaleCorrezioniTest')]};
  function diff(a,b){return [...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>a[k]!==b[k]).sort();}
  function wrapper(name,actions,call,staffMode=false){
-  const kinds=['view','command',...(actions.length===5?['recovery']:[]),'report','draft'];
-  const map=Object.fromEntries(kinds.map((k,i)=>[k,actions[i]]));
+  const map=Object.fromEntries(actions.map(a=>[a.match(/(View|Command|Recovery|Report|Draft|Save|Reconcile)Test$/)[1].toLowerCase(),a]));
   return '\n\n// Turni TEST: explicit route map; existing transport authenticates every call.\nfunction '+name+'('+(staffMode?'token,':'')+'operation,payload){\n'+
    ' const map='+JSON.stringify(map)+';\n'+
    ' if(!Object.prototype.hasOwnProperty.call(map,operation)||!payload||typeof payload!==\'object\'||Array.isArray(payload))throw Error(\'Operazione turni non valida.\');\n'+
@@ -34,7 +33,7 @@ const TurniCandidate=(()=>{
   for(const n of files)check(typeof sources[n]==='string'&&sources[n].length>0,'CANDIDATE_MODULE_MISSING');
   // Globals are initialized only after the new route and flag have passed.
   return 'function turniBuildModulesTest_(){\n'+bridgeFiles.slice(0,-1).map(n=>sources[n]).join('\n;\n')+
-   '\nreturn {D:TurniDomain,R:TurniRepository,P:TurniSheetsPort,S:TurniServer,E:TurniExport,I:TurniIntegration,V:TurniRuntimeProbe};\n}\n'+sources[bridgeFiles.at(-1)];
+   '\nreturn {D:TurniDomain,R:TurniRepository,P:TurniSheetsPort,S:TurniServer,E:TurniExport,I:TurniIntegration,V:TurniRuntimeProbe,H:TurniPerformanceHandoff,L:TurniLegacyEvidence,A:TurniLegacyAdapter};\n}\n'+sources[bridgeFiles.at(-1)];
  }
  function patch(input,sources){
   const out=Object.fromEntries(roles.map(r=>[r,{...input[r]}]));
@@ -47,6 +46,13 @@ const TurniCandidate=(()=>{
   const staffGuard="!['staffRegistraPrestazioneTest','staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'].includes(req.action)";
   s=once(s,staffGuard,"!["+["staffRegistraPrestazioneTest","staffAnteprimaSegnalazioneTest","staffSalvaSegnalazioneTest",...staff].map(x=>"'"+x+"'").join(',')+"].includes(req.action)");
   c[centralKey]=s;c[helperKey]=helper(sources);
+  // Preserve all legacy callers. Only the private turni coordinator supplies
+  // a fourth callback, checked while the existing registrar owns its lock.
+  const registrationKey=key('RegistrazionePrestazioniPonteTest');
+  let registration=c[registrationKey];
+  registration=once(registration,'function registraPrestazioneManualePonteTest_(p,email,role){','function registraPrestazioneManualePonteTest_(p,email,role,turniGuard){');
+  registration=once(registration,"    if(staff&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true')throw Error('Registrazione centrale non disponibile.');","    if(turniGuard!==undefined&&(typeof turniGuard!=='function'||turniGuard()!==true))throw Error('Registrazione turno non disponibile.');\n    if(staff&&props.getProperty('STAFF_CENTRAL_WRITES_TEST')!=='true')throw Error('Registrazione centrale non disponibile.');");
+  c[registrationKey]=registration;
   out.admin[adminKey]=appendActions(out.admin[adminKey],"'adminAuditLeggiTest','adminNotificheTest'",managerAdmin)+wrapper('turniAdminCandidateTest',managerAdmin,'chiamaPonteAdminTest_');
   out.personal[ownerKey]=appendActions(out.personal[ownerKey],"'auditLeggiTest','homeMariannaTest'",managerOwner)+wrapper('turniMariannaCandidateTest',managerOwner,'chiamaPressioneMariannaPonteTest_');
   out.staff[staffKey]=appendActions(out.staff[staffKey],"'staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'",staff)+wrapper('turniStaffCandidateTest',staff,'chiamaSegnalazioneCentraleTest_',true);
