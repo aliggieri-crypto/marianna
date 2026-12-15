@@ -46,6 +46,8 @@ function patch(centralReport,staff,centralArchive){
  s=once(s,'result.push({id:id,date:day,start:start,end:end,minutes:minutes,','result.push({id:id,date:day,start:start,end:end,minutes:minutes,...(interval?{endDate:interval.endDate,startLocal:interval.startLocal,endLocal:interval.endLocal}:{}),');
  s=once(s,"entry={head,rows:n>1?sh.getRange(2,1,n-1,headers.length).getValues():[]};cache.set(name,entry);","entry={head,rows:name==='Prestazioni'?turniExtendedRows_(sh):n>1?sh.getRange(2,1,n-1,headers.length).getValues():[]};cache.set(name,entry);");
  s=once(s,"return entry.rows.map(row=>row.slice(0,headers.length));","return entry.rows.map(row=>row.slice(0,name==='Prestazioni'&&headers.length===22?row.length:headers.length));");
+ // Preserve the extended interval through the staff-specific payment DTO.
+ s=once(s,"date:i.date,start:i.start,end:i.end,activity:i.activity,mezzo:i.mezzo,minutes:i.minutes,","date:i.date,start:i.start,end:i.end,...(i.startLocal!==undefined||i.endLocal!==undefined?{startLocal:i.startLocal,endLocal:i.endLocal,endDate:i.endDate}:{}),activity:i.activity,mezzo:i.mezzo,minutes:i.minutes,");
  // Existing authenticated read of the staff member's own service.
  s=once(s,"const rows=n>1?sh.getRange(2,1,n-1,22).getValues():[];\n const hits=rows.filter","const rows=turniExtendedRows_(sh);\n const hits=rows.filter");
  s=once(s,"return {test:true,id,person,date:dataPonte_(r[2]),start:time(r[5]),end:time(r[6]),activity:","const interval=turniServiceInterval_(r,dataPonte_(r[2]),turniServiceClock_(r[5]),turniServiceClock_(r[6]));\n return {test:true,id,person,date:dataPonte_(r[2]),start:time(r[5]),end:time(r[6]),...(interval?{endDate:interval.endDate,startLocal:interval.startLocal,endLocal:interval.endLocal}:{}),activity:");
