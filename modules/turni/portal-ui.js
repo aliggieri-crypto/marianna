@@ -17,7 +17,7 @@ const TurniPortalUI=(()=>{
  function mount(root,role,rpc,ready,openLegacy=null){
   if(!root||!['admin','owner','staff'].includes(role)||typeof rpc!=='function'||typeof ready!=='function')throw Error('Turni UI non configurata');
   const manager=role!=='staff';
-  let active=false,epoch=0,busy=false,data=null,context=null,blocked=true,mode='week',anchor=null,filter='',selected=null,pending=null,pendingPerson=null;
+  let active=false,epoch=0,busy=false,data=null,context=null,blocked=true,mode='week',anchor=null,filter='',selected=null,pending=null,pendingPerson=null,noticeTarget=null;
   const heading=el('h2',manager?'Turni':'I miei turni'),status=el('p','','tu-status'),toolbar=el('div',undefined,'tu-toolbar'),summary=el('div',undefined,'tu-summary'),cal=el('div'),detail=el('div',undefined,'tu-detail');
   status.setAttribute('role','status');status.setAttribute('aria-live','polite');detail.tabIndex=-1;
   const button=(label,fn)=>{const b=el('button',label);b.type='button';b.addEventListener('click',fn);return b;};
@@ -34,8 +34,27 @@ const TurniPortalUI=(()=>{
   function clear(){data=null;context=null;selected=null;filter='';anchor=null;summary.replaceChildren();cal.replaceChildren();cal.className='';detail.replaceChildren();requestBox.replaceChildren();planning.replaceChildren();reports.replaceChildren();select.replaceChildren();period.textContent='';}
   function controls(){for(const b of [...modes,previous,following,today,select])b.disabled=!data||busy;refresh.disabled=busy;retry.hidden=!pending;retry.disabled=busy||!data||blocked;select.hidden=!manager; }
   function enter(){active=true;epoch++;busy=false;clear();load();}
-  function leave(){active=false;epoch++;busy=false;clear();status.textContent='';controls();}
+  function leave(){active=false;epoch++;busy=false;noticeTarget=null;clear();status.textContent='';controls();}
   function revoke(){pending=null;pendingPerson=null;leave();}
+  function openNotice(target){
+   if(!visible()||!target||!['shift','request'].includes(target.kind)||typeof target.id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(target.id))return;
+   noticeTarget={kind:target.kind,id:target.id};
+   if(!busy)load();
+  }
+  function focusNotice(){
+   if(!noticeTarget||!data||!visible())return;
+   const target=noticeTarget;noticeTarget=null;
+   if(target.kind==='shift'){
+    const s=data.shifts.find(x=>x.id===target.id);
+    if(!s){status.textContent='Il turno della notifica non è più disponibile.';return;}
+    anchor=day(s.start);filter='';selected=s.id;render();detail.focus();detail.scrollIntoView({block:'nearest'});
+   }else{
+    const r=data.requests.find(x=>x.id===target.id);
+    if(!r){status.textContent='La richiesta della notifica non è più disponibile.';return;}
+    const box=[...requestBox.children].find(x=>x.dataset.turniRequest===r.id);
+    if(box){box.focus();box.scrollIntoView({block:'nearest'});}
+   }
+  }
   function validResponse(r){
    if(!r||r.test!==true||r.ok!==true||r.role!==role||!r.data||!Array.isArray(r.data.shifts)||!Array.isArray(r.data.requests)||!r.context||!Number.isSafeInteger(r.context.serverNow)||!Array.isArray(r.context.people))return false;
    if(!r.context.people.every(p=>p&&typeof p.id==='string'&&typeof p.name==='string'))return false;
@@ -54,7 +73,7 @@ const TurniPortalUI=(()=>{
     status.textContent=blocked?'Consultazione disponibile. Scritture bloccate.':pending?'Esito precedente da verificare: puoi riprovare la stessa operazione.':'Turni aggiornati.';
     render();
    }catch(e){if(seq===epoch&&visible()){clear();status.textContent='Turni non disponibili. Riprova con Aggiorna turni.';}}
-   finally{if(seq===epoch){busy=false;controls();if(visible()&&data){renderDetail();renderRequests();renderTools();}}}
+   finally{if(seq===epoch){busy=false;controls();if(visible()&&data){renderDetail();renderRequests();renderTools();focusNotice();}else noticeTarget=null;}}
   }
   function move(n){if(anchor){anchor=mode==='month'?nextMonth(anchor,n):add(anchor,n*7);selected=null;render();}}
   const person=id=>context?.people.find(p=>p.id===id)?.name||id;
@@ -79,7 +98,7 @@ const TurniPortalUI=(()=>{
   function renderRequests(){
    requestBox.replaceChildren(el('h3','Disponibilità'));
    if(!data.requests.length)requestBox.append(el('p','Nessuna richiesta.'));
-   for(const r of data.requests){const box=el('div',undefined,'tu-box');box.append(el('strong',r.from+' – '+r.to+' · '+({open:'Aperta',closed:'Chiusa',cancelled:'Annullata'}[r.status]||r.status)));for(const a of manager?r.responses:[r.response]){box.append(el('p',person(a.personId)+' · '+({pending:'In attesa',available:'Disponibile',unavailable:'Non disponibile'}[a.status]||a.status)));for(const s of a.slots||[])box.append(el('p',span(s)));}const form=TurniPortalTools.availability(r,manager,submitCommand);if(form&&!busy&&!blocked&&!pending)box.append(form);requestBox.append(box);}
+   for(const r of data.requests){const box=el('div',undefined,'tu-box');box.dataset.turniRequest=r.id;box.tabIndex=-1;box.append(el('strong',r.from+' – '+r.to+' · '+({open:'Aperta',closed:'Chiusa',cancelled:'Annullata'}[r.status]||r.status)));for(const a of manager?r.responses:[r.response]){box.append(el('p',person(a.personId)+' · '+({pending:'In attesa',available:'Disponibile',unavailable:'Non disponibile'}[a.status]||a.status)));for(const s of a.slots||[])box.append(el('p',span(s)));}const form=TurniPortalTools.availability(r,manager,submitCommand);if(form&&!busy&&!blocked&&!pending)box.append(form);requestBox.append(box);}
   }
   function renderDetail(){
    detail.replaceChildren();const s=data?.shifts.find(x=>x.id===selected);if(!s)return;
@@ -251,7 +270,7 @@ const TurniPortalUI=(()=>{
   // Existing portal can explicitly invalidate on revocation. A late reply
   // cannot repopulate a closed section; no polling and no auto-write.
   controls();
-  return Object.freeze({enter,leave,revoke});
+  return Object.freeze({enter,leave,revoke,openNotice});
  }
  return Object.freeze({mount});
 })();
