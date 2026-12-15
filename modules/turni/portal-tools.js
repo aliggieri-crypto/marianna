@@ -15,11 +15,12 @@ const TurniPortalTools=(()=>{
   if(valid.length!==1)throw Error('Ora inesistente o ambigua: scegli un orario valido e indica il fuso se necessario.');
   return value+valid[0];
  }
- function slot(s){const a=local(s.start),b=local(s.end);return [it(a.slice(0,10)),a.slice(11),it(b.slice(0,10)),b.slice(11)].join(' ');}
+ function offsetAt(ms){const stamp=local(ms);return ['+01:00','+02:00'].find(o=>Date.parse(stamp+o)===Math.floor(ms/60000)*60000)||'';}
+ function slot(s){const a=local(s.start),b=local(s.end);return [it(a.slice(0,10)),a.slice(11),offsetAt(s.start),it(b.slice(0,10)),b.slice(11),offsetAt(s.end)].join(' ');}
  function slots(value){
   return value.trim().split(/\n+/).filter(Boolean).map(line=>{
-   const p=line.trim().split(/\s+/);if(p.length!==4)fail();
-   return {start:instant(p[0],p[1]),end:instant(p[2],p[3])};
+   const p=line.trim().split(/\s+/);if(![4,6].includes(p.length))fail();
+   return p.length===4?{start:instant(p[0],p[1]),end:instant(p[2],p[3])}:{start:instant(p[0],p[1],p[2]),end:instant(p[3],p[4],p[5])};
   });
  }
  function form(title,submit,label='Conferma'){
@@ -53,12 +54,13 @@ const TurniPortalTools=(()=>{
    if(manager&&v.count!=='1'){
     const count=Number(v.count),skip=v.skip.trim()?v.skip.split(',').map(x=>Number(x.trim())-1):[];
     if(!Number.isInteger(count)||count<2||count>52||skip.some(n=>!Number.isInteger(n)||n<0||n>=count)||new Set(skip).size!==skip.length)fail();
-    Object.assign(c,{type:'createWeeklySeries',count,skip,choices:[]});
+    const choices=v.choices.trim()?v.choices.split(',').map(line=>{const [w,a,b,...extra]=line.trim().split(/\s+/);if(extra.length||!/^\d+$/.test(w)||!['-','+01:00','+02:00'].includes(a)||!['-','+01:00','+02:00'].includes(b))fail();const x={index:Number(w)-1};if(a!=='-')x.startOffset=a;if(b!=='-')x.endOffset=b;return x;}):[];
+    Object.assign(c,{type:'createWeeklySeries',count,skip,choices});
    }submit(c);
   });
   if(manager){f.field('person','Collaboratrice',ctx.people[0]?.id||'',people(ctx));f.field('mode','Assegnazione','proposed',[['proposed','Da confermare'],['agreed','Già concordato verbalmente']]);}
   timeFields(f,ctx.serverNow,ctx.serverNow+3600000);
-  if(manager){f.field('count','Numero settimane (1–52)','1');f.field('skip','Settimane da saltare (es. 2, 4)','');}
+  if(manager){f.field('count','Numero settimane (1–52)','1');f.field('skip','Settimane da saltare (es. 2, 4)','');f.field('choices','Fusi eccezionali (settimana, fuso inizio e fine; es. 3 +01:00 -)','');}
   box.append(f.box);
   if(manager){
    const a=form('Richiedi disponibilità',v=>submit({type:'openAvailability',entityId:crypto.randomUUID(),from:date(v.from),to:date(v.to),recipients:v.person==='all'?ctx.people.map(p=>p.id):[v.person],deadline:null}));
@@ -71,7 +73,7 @@ const TurniPortalTools=(()=>{
   if(manager){const f=form('Chiudi richiesta',v=>submit({type:'closeAvailability',entityId:r.id,expectedRevision:r.revision,cancel:v.action==='cancel'}));f.field('action','Esito','close',[['close','Chiudi raccolta'],['cancel','Annulla richiesta']]);return f.box;}
   const a=r.response,f=form('Comunica o aggiorna disponibilità',v=>submit({type:'answerAvailability',entityId:r.id,expectedRevision:a.revision,status:v.status,slots:v.status==='available'?slots(v.slots):[]}));
   f.field('status','Disponibilità',a.status==='unavailable'?'unavailable':'available',[['available','Disponibile nelle fasce indicate'],['unavailable','Non disponibile']]);
-  f.field('slots','Una fascia per riga: gg/mm/aaaa hh:mm gg/mm/aaaa hh:mm',(a.slots||[]).map(slot).join('\n'));
+  f.field('slots','Una fascia per riga: data ora data ora (fusi facoltativi per entrambi gli orari)',(a.slots||[]).map(slot).join('\n'));
   return f.box;
  }
  function changes(s,ctx,manager,submit){
@@ -85,7 +87,7 @@ const TurniPortalTools=(()=>{
   }
   if(!manager&&s.status==='confirmed'&&s.attendance.status==='notClocked'){
    const f=form('Segnala impedimento o cambio orario',v=>{const alt=v.slots.trim()?slots(v.slots):[];if(alt.length>1)fail();submit({...base,type:'reportImpediment',reason:reason(v.reason),alternative:alt[0]||null});});
-   f.field('reason','Motivazione');f.field('slots','Alternativa facoltativa: gg/mm/aaaa hh:mm gg/mm/aaaa hh:mm');out.append(f.box);
+   f.field('reason','Motivazione');f.field('slots','Alternativa facoltativa: data ora data ora (fusi facoltativi)');out.append(f.box);
   }
   if(manager&&s.status==='confirmed'&&ctx.serverNow>=s.end&&s.attendance.status!=='registered'){
    const reopen=s.attendance.status==='notPerformed',f=form(reopen?'Riapri verifica':'Registra turno non svolto',v=>submit({...base,type:reopen?'reopenReview':'resolveNoService',reason:reason(v.reason)}));f.field('reason','Motivazione');out.append(f.box);
