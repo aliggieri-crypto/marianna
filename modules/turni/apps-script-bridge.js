@@ -106,7 +106,8 @@ function turniNoticeTickTest_(){
   const relevant=all.map((r,i)=>[r,i]).filter(([r])=>String(r[3]).trim().toLowerCase()===personId);
   // Only service fields are examined; normal accounting formulas elsewhere
   // must not be interpreted as service evidence.
-  for(const [r,i] of relevant){const f=sh.getRange(i+2,1,1,22).getFormulas()[0];if([0,2,3,5,6,14].some(k=>f[k]))throw Error('TURNI_NOTICE_EVIDENCE');}
+  const formulas=n>1?sh.getRange(2,1,n-1,15).getFormulas():[];
+  for(const [r,i] of relevant){const f=formulas[i];if(!f||[0,2,3,5,6,14].some(k=>f[k]))throw Error('TURNI_NOTICE_EVIDENCE');}
   return righeEffettiveRettificheTest_(all,plans).filter(r=>String(r[3]).trim().toLowerCase()===personId).map(r=>{
    const v=normalizzaRigaCorrezionePrestazioneTest_(r);
    return {id:String(v[0]),personId:String(v[3]).trim().toLowerCase(),date:dataPonte_(v[2]),start:String(v[5]),end:String(v[6]),status:String(v[14])};
