@@ -124,6 +124,7 @@ function turniNoticeTickTest_(){
    guard.assertActive();if(!bound())return false;
    const who=directory().get(notice.recipientId);
    if(!who||!Q.eligiblePreferences(notifPrefsTest_(book(),who),notice.personId)||MailApp.getRemainingDailyQuota()<1)return false;
+   guard.assertActive();if(!bound())return false;
    // No personal links, names, notes, economic or medical data in messages.
    MailApp.sendEmail({to:who,subject:'[Marianna TEST] Turno da verificare',body:'Nel calendario TEST è presente un turno da verificare. Accedi al portale amministratori, sezione Turni, per controllare lo stato. Nessuna prestazione è stata generata automaticamente.',name:'Gestionale Marianna TEST'});
    return true;
