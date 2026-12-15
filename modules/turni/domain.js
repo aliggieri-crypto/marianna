@@ -454,7 +454,26 @@ const TurniDomain = (() => {
     if(row.performanceIntent) status='reviewRequired';
     if(row.noService) status='notPerformed';
     return {status,clockInAt:punch.inAt,clockOutAt:punch.outAt,
-      performance:copy(performance)};
+      performance:copy(performance),reviewReason:reviewReason(row)};
+  }
+  // Explain why a confirmed shift needs review without inventing timestamps
+  // or interpreting a punch as a payable service.
+  function reviewReason(row) {
+    if(row.status!=='confirmed'||row.noService||row.performance?.status==='registered')return null;
+    if(row.performanceIntent)return ['reserved','notWritten'].includes(row.performanceIntent.phase)?'performanceNotWritten':'performanceSaveUncertain';
+    if(row.performance?.status==='annulled')return 'performanceAnnulled';
+    const p=row.attendance||{inAt:null,outAt:null};
+    if(p.inAt==null&&p.outAt==null)return 'missingPerformance';
+    if(p.outAt==null)return 'missingClockOut';
+    if(p.inAt==null)return 'missingClockIn';
+    const start=minute(p.inAt),end=minute(p.outAt);
+    if(start>=end)return 'timeCorrectionRequired';
+    const a=local(start),b=local(end);
+    if(a.slice(0,10)!==b.slice(0,10))return 'overnightReview';
+    const offsets=s=>['+01:00','+02:00'].filter(o=>{try{instant(s+o);return true;}catch(e){return false;}});
+    const x=offsets(a),y=offsets(b);
+    if(x.length!==1||y.length!==1||x[0]!==y[0])return 'dstReview';
+    return 'draftNotSaved';
   }
   // Draft data for the existing form, not a new performance nor payable hours.
   // Raw timestamps are retained separately; the existing form uses minutes.
@@ -569,9 +588,7 @@ const TurniDomain = (() => {
       const att=attendanceView(row);
       const reviewCycle=row.reviewCycle||0;
       if(row.end>=config.activeFrom&&now>=row.end+config.graceMinutes*60000) {
-        const reason=row.performanceIntent?'performanceSaveUncertain':att.status==='reviewRequired'?'performanceAnnulled':
-          att.status==='draftRequired'?'draftNotSaved':
-          att.status==='clockedIn'?'missingClockOut':'missingPerformance';
+        const reason=reviewReason(row);
         reviews.push({shiftId:row.id,personId:row.personId,reason,due:row.end+config.graceMinutes*60000});
         const occurrence=JSON.stringify([reviewCycle,row.performance?row.performance.id:null]);
         add(row,'review',reason,row.end+config.graceMinutes*60000,adminIds,occurrence);
@@ -606,6 +623,6 @@ const TurniDomain = (() => {
     return {state:s,replayed:false};
   }
   return Object.freeze({empty,instant,interval,overlaps,apply,view,upcoming,
-    recordVerifiedPerformance,reserveVerifiedPerformanceSave,fenceVerifiedPerformanceSave,performanceDraft,attendanceView,notificationPlan,claimNotification,recordNotificationOutcome,planningIndicators,coverage,weeklyPreview});
+    recordVerifiedPerformance,reserveVerifiedPerformanceSave,fenceVerifiedPerformanceSave,performanceDraft,attendanceView,reviewReason,notificationPlan,claimNotification,recordNotificationOutcome,planningIndicators,coverage,weeklyPreview});
 })();
 if(typeof module!=='undefined'&&module.exports) module.exports=TurniDomain;
