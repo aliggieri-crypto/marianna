@@ -381,3 +381,22 @@ test('approval hotfix comparisons and cross-portal notification refresh survive 
  assert.equal(vm.runInContext("adminSessionReads_.has('pressione')",ac),true);
  assert.equal(vm.runInContext("mariannaReadViews.has('budget')",pc),true);
 });
+
+test('native trigger restoration blocks staff backlog and uncertain mail without sending or modifying the ledger',()=>{
+ const r=prepared(),src=r.web.central['NotifichePonteTest|SERVER_JS'];
+ let rows=[],pending=1,created=0,held=false,projectionFailure=false;
+ const lock={tryLock(){assert.equal(held,false);held=true;return true;},releaseLock(){held=false;},hasLock(){return held;}};
+ const book={},who='admin@example.invalid';
+ const ctx=vm.createContext({notifOwnerEditorTest_:()=>book,notifAdminRecipientsTest_:()=>[who],LockService:{getScriptLock:()=>lock},NOTIF_TEST:{mail:'mail',prefs:'prefs'},
+ notifRowsTest_:(b,n)=>n==='mail'?rows:[],notifEventsTest_:()=>[],notifPrefsTest_:()=>({mode:'off'}),turniJournalMailEventsTest_:()=>[],
+ turniStaffJournalBacklogTest_:(b,l,handled)=>{assert.equal(b,book);assert.equal(l,lock);assert.ok(held);if(projectionFailure)throw Error('fixture projection');return pending;},
+ ScriptApp:{getProjectTriggers:()=>Array.from({length:created},()=>({getHandlerFunction:()=> 'inviaNotificheProgrammateTest'})),newTrigger(){assert.ok(held);return {timeBased(){return this;},everyMinutes(){return this;},create(){created++;}};}},
+ MailApp:{getRemainingDailyQuota:()=>10,sendEmail(){throw Error('unexpected send');}},console:{log(){}}});
+ vm.runInContext(src,ctx);
+ const run=()=>JSON.parse(vm.runInContext('JSON.stringify(ripristinaNotificheTest())',ctx));
+ let result=run();assert.equal(result.arretratiInviabili,1);assert.equal(result.esito,'BLOCCATO_ARRETRATI_O_STATI_INCERTI');assert.equal(created,0);
+ pending=0;rows=[['staff-turni:sara','fixture','DA_VERIFICARE',new Date()]];result=run();assert.equal(result.statiIncerti,1);assert.equal(created,0);
+ rows=[];projectionFailure=true;assert.throws(run,/fixture projection/);assert.equal(held,false);assert.equal(created,0);
+ projectionFailure=false;result=run();assert.equal(result.esito,'RIATTIVATO');assert.equal(created,1);
+ assert.equal(run().esito,'TRIGGER_GIA_PRESENTE_VERIFICARE');assert.equal(created,1);assert.equal(held,false);
+});
