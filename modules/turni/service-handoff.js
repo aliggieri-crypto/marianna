@@ -34,6 +34,7 @@ function patch(sources){
  "    }"].join('\n'));
  h=once(h,"    check(startOffsets.length===1&&endOffsets.length===1&&startOffsets[0]===endOffsets[0]&&payload.start<payload.end,'PERFORMANCE_DRAFT_REVIEW_REQUIRED');","    if(!explicit)check(startOffsets.length===1&&endOffsets.length===1&&startOffsets[0]===endOffsets[0]&&payload.start<payload.end,'PERFORMANCE_DRAFT_REVIEW_REQUIRED');");
  h=once(h,"    check(authorize(actor)===true,'FORBIDDEN');\n    // No outer repository lock","    check(authorize(actor)===true&&(!explicit||allowExtended(actor)===true),'FORBIDDEN');\n    // No outer repository lock");
+ h=once(h,"row=>authorize(actor)===true&&row.performanceIntent?.payloadDigest===digestValue&&assertUnused(payload.id,actor)===true","row=>authorize(actor)===true&&(!explicit||allowExtended(actor)===true)&&row.performanceIntent?.payloadDigest===digestValue&&assertUnused(payload.id,actor)===true");
  // Keep actual composed archive gate in place. The additional flag and schema
  // preflight are necessary but NOT sufficient for activation.
  b=once(b,'    const performance={enabled:perfEnabled,make(identity,role,actor,repository){',[
