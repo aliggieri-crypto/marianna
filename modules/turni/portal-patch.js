@@ -47,7 +47,7 @@ const TurniPortalPatch=(()=>{
   }
   // Preserve old labels for legacy rows; explicit intervals display both
   // civil dates and offsets. All output remains textContent / text nodes.
-  function turniHistoryInterval_(r,legacy){const d=r.compensation||r;const a=d.startLocal,b=d.endLocal;if(!a&&!b)return legacy;const iso=/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d\+(?:01|02):00$/;if(typeof a!=='string'||typeof b!=='string'||!iso.test(a)||!iso.test(b)||!Number.isFinite(Date.parse(a))||!Number.isFinite(Date.parse(b))||Date.parse(b)<=Date.parse(a))return 'Intervallo da verificare';const fmt=x=>x.slice(0,10).split('-').reverse().join('/')+' '+x.slice(11,16)+' (UTC'+x.slice(-6)+')';return fmt(a)+' – '+fmt(b);}
+  function turniHistoryInterval_(r,legacy){const d=(r.startLocal!==undefined||r.endLocal!==undefined)?r:(r.compensation||r);const a=d.startLocal,b=d.endLocal;if(a===undefined&&b===undefined)return legacy;const iso=/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d\+(?:01|02):00$/;if(typeof a!=='string'||typeof b!=='string'||!iso.test(a)||!iso.test(b)||!Number.isFinite(Date.parse(a))||!Number.isFinite(Date.parse(b))||Date.parse(b)<=Date.parse(a))return 'Intervallo da verificare';const fmt=x=>x.slice(0,10).split('-').reverse().join('/')+' '+x.slice(11,16)+' (UTC'+x.slice(-6)+')';return fmt(a)+' – '+fmt(b);}
   const labels=role==='personal'?[
    ["displayDate(p.date)+' · '+p.start+'–'+p.end","turniHistoryInterval_(p,displayDate(p.date)+' · '+p.start+'–'+p.end)"],
    ["displayDate(r.date)+' · '+r.start+'–'+r.end","turniHistoryInterval_(r,displayDate(r.date)+' · '+r.start+'–'+r.end)"],
@@ -61,6 +61,7 @@ const TurniPortalPatch=(()=>{
    ["dateIt(i.date)+' · '+i.start+'–'+i.end","turniHistoryInterval_(i,dateIt(i.date)+' · '+i.start+'–'+i.end)"]
   ];
   for(const [a,b] of labels){const count=role==='admin'?3:1;check(s.split(a).length===count+1,'PORTAL_HISTORY_ANCHOR_MISMATCH');s=s.split(a).join(b);}
+  if(role==='personal'){const a="displayDate(r.date)+' · '+r.person+' · '+r.start+'–'+r.end";check(s.split(a).length===2,'PORTAL_REVIEW_HISTORY_ANCHOR_MISMATCH');s=s.replace(a,"turniHistoryInterval_(r,displayDate(r.date)+' · '+r.start+'–'+r.end)+' · '+r.person");}
   source=turniHistoryInterval_.toString()+'\n'+source;
   // The host still marks the notification and navigates; the component
   // selects only an entity actually returned by a fresh authorized view.
