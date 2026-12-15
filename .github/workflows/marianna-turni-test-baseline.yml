@@ -37,7 +37,8 @@ jobs:
           try:
               b=runpy.run_path('tools/test-editor-delta-review.py')
               a=b['a']; i=b['i']; require=b['require']
-              boot=runpy.run_path('tools/test-release-materializer.py')['boot']
+              materializer=runpy.run_path('tools/test-release-materializer.py')
+              boot=materializer['boot']
               project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
               deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
               def request(kind,method,url,body):
@@ -69,7 +70,9 @@ jobs:
                   backup=adapter.read_version(role,58 if role=='central' else s.version)
                   print('NATIVE_BACKUP',role,'published_verified',True,'editor_exact',backup==s.editor,flush=True)
                   if role=='central':
-                      require(backup==s.editor,'known_backup_drift')
+                      evidence=materializer['reconciliation'](adapter.read_version(role,55),backup,s.published,s.editor)
+                      require(evidence['ordinary_release_allowed'] is False,'unexpected_reconciliation')
+                      print('CENTRAL_BACKUP_RECONCILED',evidence['status'],'preserved_delta',len(evidence['units']),flush=True)
                       print('EDITOR_DELTA',role,json.dumps(b['classify'](s.published,s.editor),sort_keys=True),flush=True)
                   if role=='staff':
                       print('EDITOR_DELTA',role,json.dumps(b['classify'](s.published,s.editor),sort_keys=True),flush=True)
