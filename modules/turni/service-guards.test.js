@@ -58,3 +58,16 @@ test('staff local fallback refuses any extended schema before reading or writing
  const result=call(f.ctx,"registraPersonaleInterno_('fixture',p,'fixture')",{p});
  assert.equal(result.ok,false);assert.match(result.message,/Registrazione locale non disponibile/);assert.equal(f.mutations.length,0);
 });
+
+test('admin balance reader replaces stale preloaded projection and retains actual duration',()=>{
+ const f=fixture([night()]);
+ const src=g.admin;
+ function section(start,end){const a=src.indexOf(start),b=src.indexOf(end,a+1);assert.ok(a>=0&&b>a);return src.slice(a,b);}
+ vm.runInContext(section('function isoDate_(value)','function calcoloSchedaPrestazione_')+
+ section('function lettureCompensiTest_','function elencoPersoneSaldoTest(')+
+ section('function calcolaSaldoTest_','/**\n * Pensioni ricorrenti'),f.ctx);
+ Object.assign(f.ctx,{checkAdmin_:()=> 'fixture',SALDI_TEST:{persone:'Persone',pagamenti:'Pagamenti',dettagli:'Dettaglio saldi',centsLimit:100000000},getPrestazioniSheet_:()=>f.book.getSheetByName('Prestazioni'),preloaded:[['Prestazioni|22',[night().slice(0,22)]]]});
+ const result=call(f.ctx,"calcolaSaldoTest_('sara','2026-12-15','2026-12-16',null,lettureCompensiTest_(getPrestazioniSheet_(),true,null,preloaded))");
+ assert.equal(result.totalHours,8);assert.equal(result.totalCents,8000);assert.equal(result.items.length,1);assert.equal(result.items[0].endLocal,'2026-12-16T06:00+01:00');
+ assert.deepEqual(result.blocked,[]);
+});
