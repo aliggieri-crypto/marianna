@@ -7,7 +7,7 @@ const digest=s=>crypto.createHash('sha256').update(s,'utf8').digest('hex');
 const copy=x=>JSON.parse(JSON.stringify(x));
 const now=Date.parse('2026-12-15T10:00:00+01:00');
 const admin={id:'fixture-admin',role:'admin'},a={id:'staff-a',role:'staff'},roster=['staff-a','staff-b'];
-function fixture(){
+function fixture(withPerformance=false){
  let state=D.empty();
  const add=(actor,command,clock=now)=>{state=D.apply(state,actor,command,clock,roster).state;};
  for(const [id,personId] of [['one','staff-a'],['two','staff-b']])
@@ -15,7 +15,8 @@ function fixture(){
  add(a,{id:'in',type:'clockIn',entityId:'one',expectedRevision:1},Date.parse('2026-12-15T09:30+01:00'));
  add(a,{id:'out',type:'clockOut',entityId:'one',expectedRevision:2},Date.parse('2026-12-15T10:42+01:00'));
  let image={...R.encode(state,digest),lastCommit:'out'},intent=null,allowed=true,enabled=true,locked=false,people=[{id:'staff-a',name:'A'},{id:'staff-b',name:'B'}];
- const stats={reads:0,commits:0,verifies:0};
+ const stats={reads:0,commits:0,verifies:0,saves:0};
+ let saved=null;
  const port={
   exclusive(fn){assert.equal(locked,false);locked=true;try{return fn();}finally{locked=false;}},
   load(){assert.ok(locked);stats.reads++;return copy(image);},
@@ -28,7 +29,15 @@ function fixture(){
   },
   finish(){intent=null;return true;}
  };
- const app=I.create({D,R,S,E,port,digest,clock:()=>now,enabled:()=>enabled,
+ const performance={enabled:()=>withPerformance&&allowed&&enabled,make(identity,role,actor,repository){
+  const H=require('./performance-handoff');
+  return H.create({repository,domain:D,integration:I,digest,clock:()=>now,authorize:()=>allowed&&enabled&&withPerformance,
+   validateLegacy:p=>p,assertUnused:()=>{assert.ok(locked);return !saved;},
+   saveLegacy(p){assert.equal(locked,false);stats.saves++;saved=copy(p);},
+   readAuthoritative(q){assert.ok(locked);if(!saved)return null;return {id:saved.id,personId:saved.person,shiftId:q.shiftId,payloadDigest:digest(H.canonical(H.normalized(saved))),origin:'reservedSave',status:'registered'};}
+  });
+ }};
+ const app=I.create({D,R,S,E,port,digest,clock:()=>now,enabled:()=>enabled,performance,
   verifyManager(req){stats.verifies++;if(req.signature!=='fixture-manager'||req.action.startsWith('admin')!==(req.email==='admin@example.invalid'))throw Error('private');return req.data;},
   verifyStaff(req){stats.verifies++;if(req.signature!=='fixture-staff')throw Error('private');return {person:req.person,payload:req.data};},
   stillAuthorized:()=>{assert.ok(locked);return allowed;},readPeople:()=>copy(people)});
@@ -84,4 +93,18 @@ test('ordinary commands still write only turni state via existing domain and rep
  assert.equal(f.staff('staffTurniViewTest',{},'staff-b').data.shifts.length,2);
  assert.equal(f.manage('adminTurniCommandTest',{command:{id:'x',type:'linkPerformance'}}).ok,false);
  assert.equal(f.stats.commits,1);
+});
+
+test('linked save route requires separate feature and own signed identity, then reconciles exactly once',()=>{
+ const payload={shiftId:'one',expectedRevision:3,operationId:'22222222-2222-4222-8222-222222222222',payload:{id:'11111111-1111-4111-8111-111111111111',person:'staff-a',date:'2026-12-15',start:'09:30',end:'10:42',activity:'Assistenza',notes:'',mezzo:'',ticketCents:0,withForfait:false}};
+ const off=fixture();assert.equal(off.staff('staffTurniDraftTest',{shiftId:'one'}).data.canSubmit,false);
+ assert.equal(off.staff('staffTurniSaveTest',payload).ok,false);assert.equal(off.stats.commits,0);
+ const f=fixture(true);assert.equal(f.staff('staffTurniDraftTest',{shiftId:'one'}).data.canSubmit,true);
+ assert.equal(f.staff('staffTurniSaveTest',payload,'staff-b').ok,false);
+ assert.equal(f.manage('adminTurniSaveTest',payload).ok,false);
+ assert.equal(f.staff('staffTurniSaveTest',payload).data.status,'linked');assert.equal(f.stats.saves,1);
+ assert.equal(f.staff('staffTurniSaveTest',payload).data.status,'linked');assert.equal(f.stats.saves,1);
+ assert.equal(f.manage('adminTurniReconcileTest',{shiftId:'one'}).data.status,'linked');
+ assert.equal(f.staff('staffTurniViewTest').data.shifts[0].attendance.status,'registered');
+ assert.equal(f.staff('staffTurniReconcileTest',{shiftId:'one'},'staff-b').ok,false);
 });
