@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 43c158d5b77f67306abdb2005d16d44aa6ffac7f
+          ref: 58c418d1d2c32b8b522be591a297b85ab751d7ba
           fetch-depth: 0
           persist-credentials: false
       - name: Materialize candidate in memory from verified TEST native sources
