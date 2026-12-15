@@ -47,6 +47,41 @@ const TurniDomain = (() => {
     requireThat(a<b,'INVALID_INTERVAL');
     return {start:a,end:b};
   }
+  const addDays=(date,n)=>day(new Date(Date.parse(day(date)+'T00:00:00Z')+n*86400000).toISOString().slice(0,10));
+  // Weekly local-clock recurrence, finite and explicit. Ambiguous future
+  // times require an offset selection; nonexistent times require an exception.
+  function weeklyPreview(start,end,count,skip=[],choices=[]) {
+    interval(start,end);
+    requireThat(Number.isSafeInteger(count)&&count>=1&&count<=52,'INVALID_SERIES_COUNT');
+    const first=start.slice(0,10),last=end.slice(0,10);
+    const overnight=(Date.parse(last)-Date.parse(first))/86400000;
+    requireThat(overnight===0||overnight===1,'INVALID_SERIES_SPAN');
+    requireThat(Array.isArray(skip)&&new Set(skip).size===skip.length&&
+      skip.every(i=>Number.isSafeInteger(i)&&i>=0&&i<count),'INVALID_SERIES_EXCEPTION');
+    requireThat(Array.isArray(choices)&&new Set(choices.map(x=>x&&x.index)).size===choices.length&&
+      choices.every(x=>x&&Number.isSafeInteger(x.index)&&x.index>0&&x.index<count&&!skip.includes(x.index)&&
+        Object.keys(x).every(k=>['index','startOffset','endOffset'].includes(k))&&
+        ['startOffset','endOffset'].every(k=>x[k]===undefined||['+01:00','+02:00'].includes(x[k]))),'INVALID_SERIES_EXCEPTION');
+    function resolve(stamp,choice) {
+      const valid=['+01:00','+02:00'].filter(offset=>{
+        try {instant(stamp+offset);return true;}catch(e){if(e.code==='INVALID_LOCAL_TIME')return false;throw e;}
+      });
+      requireThat(valid.length>0,'NONEXISTENT_SERIES_TIME');
+      if(choice!==undefined) requireThat(valid.includes(choice),'INVALID_SERIES_OFFSET');
+      requireThat(valid.length===1||choice!==undefined,'AMBIGUOUS_SERIES_TIME');
+      return stamp+(choice||valid[0]);
+    }
+    const items=[];
+    for(let i=0;i<count;i++){
+      if(skip.includes(i))continue;
+      const date=addDays(first,7*i),choice=choices.find(x=>x.index===i)||{};
+      const a=i===0?start:resolve(date+start.slice(10,16),choice.startOffset);
+      const b=i===0?end:resolve(addDays(date,overnight)+end.slice(10,16),choice.endOffset);
+      items.push({index:i,startLocal:a,endLocal:b,...interval(a,b)});
+    }
+    requireThat(items.length>0,'EMPTY_SERIES');
+    return items;
+  }
   const overlaps = (a,b) => a.start<b.end && b.start<a.end;
   const active = s => s.status==='proposed'||s.status==='confirmed';
   const empty = () => ({version:0,requests:[],shifts:[],journal:[],receipts:[]});
@@ -169,6 +204,28 @@ const TurniDomain = (() => {
           impediment:null, supersedes:null, replacedBy:null};
         s.shifts.push(row); result=mark(s,a,c,row,now,null,'shiftCreated'); break;
       }
+      case 'createWeeklySeries': {
+        fields(c,['entityId','personId','start','end','mode','count','skip','choices']);
+        manage(a); id(c.entityId);
+        requireThat(!s.shifts.some(x=>x.seriesId===c.entityId),'DUPLICATE_SERIES');
+        const personId=staff(roster,c.personId);
+        requireThat(['agreed','proposed'].includes(c.mode),'INVALID_MODE');
+        const items=weeklyPreview(c.start,c.end,c.count,c.skip,c.choices);
+        const rows=[];
+        for(const item of items) {
+          const key=c.entityId+'-'+item.index;
+          unique(s.shifts,key); conflict(s,personId,item);
+          const created={id:key,personId,start:item.start,end:item.end,revision:1,
+            status:c.mode==='agreed'?'confirmed':'proposed',proposerRole:'manager',
+            confirmation:c.mode==='agreed'?{mode:'recordedAgreement',actorId:a.id,at:now}:null,
+            impediment:null,supersedes:null,replacedBy:null,seriesId:c.entityId,seriesIndex:item.index};
+          s.shifts.push(created); rows.push(created);
+        }
+        s.journal.push({id:c.id,kind:'weeklySeriesCreated',entityId:c.entityId,actorId:a.id,actorRole:a.role,
+          at:new Date(now).toISOString(),next:copy(rows),skip:copy(c.skip||[])});
+        result={entityId:c.entityId,shiftIds:rows.map(x=>x.id),status:c.mode==='agreed'?'confirmed':'proposed'};
+        break;
+      }
       case 'respondShift': {
         fields(c,['entityId','expectedRevision','accept']);
         row=lookup(s.shifts,c.entityId); own(a,row.personId); staff(roster,row.personId); revision(row,c.expectedRevision);
@@ -208,6 +265,7 @@ const TurniDomain = (() => {
         const replacement={id:c.replacementId,personId,...span,revision:1,status:'proposed',
           proposerRole:'manager',confirmation:null,impediment:null,supersedes:null,replacedBy:null,
           changeOf:row.id,baseRevision:row.revision,changeReason:text(c.reason)};
+        if(row.seriesId) Object.assign(replacement,{seriesId:row.seriesId,seriesIndex:row.seriesIndex});
         s.shifts.push(replacement);
         result=mark(s,a,c,replacement,now,null,'shiftChangeProposed'); break;
       }
@@ -311,6 +369,7 @@ const TurniDomain = (() => {
           proposerRole:'manager',confirmation:{mode:'recordedAgreement',actorId:a.id,at:now},
           impediment:null,supersedes:row.id,replacedBy:null};
         row.status='cancelled'; row.cancellationReason=text(c.reason); row.replacedBy=replacement.id; row.revision++;
+        if(row.seriesId) Object.assign(replacement,{seriesId:row.seriesId,seriesIndex:row.seriesIndex});
         s.shifts.push(replacement);
         result=mark(s,a,c,row,now,prev,'shiftReplaced');
         s.journal[s.journal.length-1].replacement=copy(replacement);
@@ -491,6 +550,6 @@ const TurniDomain = (() => {
     return {state:s,replayed:false};
   }
   return Object.freeze({empty,instant,interval,overlaps,apply,view,upcoming,
-    recordVerifiedPerformance,performanceDraft,attendanceView,notificationPlan,claimNotification,recordNotificationOutcome,planningIndicators,coverage});
+    recordVerifiedPerformance,performanceDraft,attendanceView,notificationPlan,claimNotification,recordNotificationOutcome,planningIndicators,coverage,weeklyPreview});
 })();
 if(typeof module!=='undefined'&&module.exports) module.exports=TurniDomain;
