@@ -190,6 +190,7 @@ const TurniDomain = (() => {
         requireThat(row.status==='confirmed','INVALID_TRANSITION');
         const attendance=row.attendance||{inAt:null,outAt:null};
         requireThat(!row.performance||row.performance.status!=='registered','PERFORMANCE_ALREADY_LINKED');
+        requireThat(!row.noService,'REVIEW_CLOSED');
         prev=copy(row);
         if(c.type==='clockIn') {
           requireThat(attendance.inAt===null&&attendance.outAt===null,'ALREADY_CLOCKED');
@@ -213,6 +214,7 @@ const TurniDomain = (() => {
         prev=copy(row);
         if(c.type==='linkPerformance') {
           requireThat(!row.performance||row.performance.status==='annulled','PERFORMANCE_ALREADY_LINKED');
+          requireThat(!row.noService,'REVIEW_CLOSED');
           // Check current AND historical links, so a voided ID cannot be reused.
           requireThat(!s.shifts.some(x=>(x.performanceHistory||[]).some(y=>y.id===c.performanceId)||
             x.performance&&x.performance.id===c.performanceId),'PERFORMANCE_ID_ALREADY_USED');
@@ -229,11 +231,32 @@ const TurniDomain = (() => {
         result=mark(s,a,c,row,now,prev,c.type==='linkPerformance'?'performanceLinked':'performanceLinkAnnulled');
         break;
       }
+      case 'resolveNoService':
+      case 'reopenReview': {
+        fields(c,['entityId','expectedRevision','reason']);
+        manage(a); row=lookup(s.shifts,c.entityId); revision(row,c.expectedRevision);
+        requireThat(row.status==='confirmed'&&now>=row.end,'INVALID_TRANSITION');
+        requireThat(!row.performance||row.performance.status!=='registered','PERFORMANCE_ALREADY_LINKED');
+        prev=copy(row);
+        if(c.type==='resolveNoService') {
+          requireThat(!row.noService,'REVIEW_CLOSED');
+          row.noService={reason:text(c.reason),actorId:a.id,at:now};
+        } else {
+          requireThat(row.noService,'REVIEW_NOT_CLOSED');
+          text(c.reason);
+          row.noService=null;
+          row.reviewCycle=(row.reviewCycle||0)+1;
+        }
+        row.revision++;
+        result=mark(s,a,c,row,now,prev,c.type);
+        if(c.type==='reopenReview') s.journal[s.journal.length-1].reason=text(c.reason);
+        break;
+      }
       case 'cancelShift': {
         fields(c,['entityId','expectedRevision','reason']);
         manage(a); row=lookup(s.shifts,c.entityId); revision(row,c.expectedRevision);
         requireThat(active(row),'INVALID_TRANSITION');
-        requireThat(!row.attendance&&!row.performance,'ATTENDANCE_REVIEW_REQUIRED');
+        requireThat(!row.attendance&&!row.performance&&!row.noService,'ATTENDANCE_REVIEW_REQUIRED');
         prev=copy(row); row.status='cancelled'; row.cancellationReason=text(c.reason); row.revision++;
         result=mark(s,a,c,row,now,prev,'shiftCancelled'); break;
       }
@@ -241,7 +264,7 @@ const TurniDomain = (() => {
         fields(c,['entityId','expectedRevision','replacementId','personId','start','end','reason']);
         manage(a); row=lookup(s.shifts,c.entityId); revision(row,c.expectedRevision);
         requireThat(row.status==='confirmed','INVALID_TRANSITION');
-        requireThat(!row.attendance&&!row.performance,'ATTENDANCE_REVIEW_REQUIRED');
+        requireThat(!row.attendance&&!row.performance&&!row.noService,'ATTENDANCE_REVIEW_REQUIRED');
         unique(s.shifts,c.replacementId); const personId=staff(roster,c.personId),span=interval(c.start,c.end);
         conflict(s,personId,span,row.id); prev=copy(row);
         const replacement={id:c.replacementId,personId,...span,revision:1,status:'confirmed',
@@ -276,6 +299,7 @@ const TurniDomain = (() => {
     if(punch.inAt!==null) status='clockedIn';
     if(punch.outAt!==null) status='draftRequired';
     if(performance) status=performance.status==='registered'?'registered':'reviewRequired';
+    if(row.noService) status='notPerformed';
     return {status,clockInAt:punch.inAt,clockOutAt:punch.outAt,
       performance:copy(performance)};
   }
@@ -287,6 +311,7 @@ const TurniDomain = (() => {
     requireThat(row.status==='confirmed','INVALID_TRANSITION');
     requireThat(row.attendance&&row.attendance.outAt!==null,'CLOCK_OUT_REQUIRED');
     requireThat(!row.performance||row.performance.status!=='registered','PERFORMANCE_ALREADY_LINKED');
+    requireThat(!row.noService,'REVIEW_CLOSED');
     const p=row.attendance;
     const start=minute(p.inAt),end=minute(p.outAt);
     return {shiftId:row.id,personId:row.personId,revision:row.revision,
