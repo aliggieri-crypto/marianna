@@ -106,6 +106,18 @@ const TurniPortalUI=(()=>{
    if(s.attendance.clockInAt!=null)detail.append(el('p','Entrata effettiva: '+span({start:s.attendance.clockInAt,end:s.attendance.clockInAt})));
    if(s.attendance.clockOutAt!=null)detail.append(el('p','Uscita effettiva: '+span({start:s.attendance.clockOutAt,end:s.attendance.clockOutAt})));
    if(s.impediment)detail.append(el('p','Impedimento: '+s.impediment.reason));
+   const review=s.attendance.reviewReason,explanations={
+    missingClockIn:'Entrata non timbrata. L’uscita è conservata; l’orario di entrata non viene inventato.',
+    missingClockOut:'Uscita non timbrata. L’entrata è conservata; non viene attribuita automaticamente la fine prevista.',
+    overnightReview:'Timbrature oltre mezzanotte. Gli orari originali sono conservati; la prestazione richiede verifica.',
+    dstReview:'Cambio ora solare/legale o ora ambigua. Le timbrature originali sono conservate; non si calcola un compenso automatico.',
+    timeCorrectionRequired:'Gli orari al minuto richiedono verifica; nessuna durata viene inventata.',
+    performanceAnnulled:'La prestazione collegata è stata annullata. Il turno e le timbrature restano nello storico.',
+    performanceSaveUncertain:'Registrazione dall’esito incerto. Verifica prima di qualsiasi nuovo invio.',
+    performanceNotWritten:'Tentativo non eseguito. Chiedi ai gestori di verificare e sbloccare la registrazione.'
+   };
+   if(explanations[review])detail.append(el('p',explanations[review],'tu-box'));
+   if(review==='missingPerformance'&&context.serverNow>=s.end)detail.append(el('p','Non risultano timbrature o un collegamento. Verificare anche eventuali prestazioni registrate manualmente.','tu-box'));
    const canWrite=!busy&&!blocked&&!pending;
    const act=(label,type,extra={})=>{const b=button(label,()=>prepare(s,type,extra));b.disabled=!canWrite;detail.append(b);};
    if(s.status==='proposed'&&(manager?s.proposerRole==='staff':s.proposerRole==='manager')){act('Conferma turno','respondShift',{accept:true});act('Rifiuta turno','respondShift',{accept:false});}
@@ -278,7 +290,7 @@ const TurniPortalUI=(()=>{
     detail.querySelector('.tu-draft')?.remove();const b=el('div',undefined,'tu-draft');
     b.append(el('strong','Bozza prestazione'));
     if(d?.legacyFields)b.append(el('p',d.legacyFields.date+' · '+d.legacyFields.start+'–'+d.legacyFields.end));
-    else b.append(el('p','Orari da verificare o correggere.'));
+    else b.append(el('p',({MISSING_START:'Entrata mancante: occorre verificare l’orario effettivo.',TIME_CORRECTION_REQUIRED:'Gli orari al minuto richiedono verifica.',OVERNIGHT_REVIEW:'Prestazione oltre mezzanotte: verifica necessaria.',DST_REVIEW:'Cambio ora solare/legale: verifica necessaria.',DATE_REVIEW:'Data da verificare.'})[d?.blockReason]||'Orari da verificare o correggere.'));
     b.append(el('p',s.attendance.status==='reviewRequired'?'Verifica l’esito della registrazione prima di qualsiasi nuovo invio.':'Nessuna prestazione salvata.'));
     if(!manager&&!blocked&&!pending&&context.performanceEnabled===true&&typeof openLegacy==='function'&&d?.canSubmit===true&&d.shiftId===s.id&&d.revision===s.revision&&d.personId===context.personId&&d.legacyFields?.person===context.personId){
      b.append(button('Apri modulo prestazione',()=>{if(visible()&&!busy&&!blocked&&!pending&&selected===s.id&&data.shifts.some(x=>x.id===s.id&&x.revision===s.revision)){try{openLegacy(d);}catch(e){status.textContent='Modulo non disponibile. Riprova dopo aver aggiornato i turni.';}}}));
