@@ -41,7 +41,7 @@ test('session reads expire only on changed day, filters, failure or write epoch'
  }
 });
 test('approval preflight refuses changed, missing and duplicate records',()=>{
- const c=vm.createContext({});const a=html.indexOf('function adminSamePrestazione_('),b=html.indexOf('function setBusy(',a);vm.runInContext(html.slice(a,b),c);
+ const c=vm.createContext({});const a=html.indexOf('function adminEqualPrestazioneData_('),b=html.indexOf('function setBusy(',a);vm.runInContext(html.slice(a,b),c);
  const p={id:'a',status:'In attesa',paid:'Non saldato',compensation:{totalCents:100}};
  const eq=(rows)=>c.adminSamePrestazione_({test:true,rows},p);
  assert.equal(eq([p]),true);assert.equal(eq([]),false);assert.equal(eq([p,p]),false);assert.equal(eq([{...p,status:'Approvato'}]),false);assert.equal(eq([{...p,compensation:{totalCents:200}}]),false);
@@ -53,4 +53,19 @@ test('manual refresh remains unconditional; payment preview and read epochs inva
  assert.match(html,/scrittureVisteEconomicheAdmin_\+\+;\s+adminInvalidateSession_\(\)/);
  assert.match(html,/scrittureVisteEconomicheAdmin_--;\s+adminInvalidateSession_\(\)/);
  assert.match(html,/if\(tab==='pressione'\)\{if\(!pressBusy&&!adminCanReuse_/);
+});
+
+test('approval preflight ignores serialization key order but not actual data changes',()=>{
+ const c=vm.createContext({});const a=html.indexOf('function adminEqualPrestazioneData_('),b=html.indexOf('function setBusy(',a);assert.ok(a>=0&&b>a);vm.runInContext(html.slice(a,b),c);
+ const p={id:'synthetic-1',person:'Collaboratrice test',date:'2026-01-01',start:'09:30',end:'11:30',activity:'Pulizie',status:'In attesa',paid:'Non saldato',note:'',compensation:{durationMinutes:120,rateCents:1000,totalCents:2000,breakdownValid:true},trace:{registration:{name:'Test',at:'2026-01-01'},decision:null,payment:null}};
+ const reordered={trace:{payment:null,decision:null,registration:{at:'2026-01-01',name:'Test'}},compensation:{breakdownValid:true,totalCents:2000,rateCents:1000,durationMinutes:120},note:'',paid:'Non saldato',status:'In attesa',activity:'Pulizie',end:'11:30',start:'09:30',date:'2026-01-01',person:'Collaboratrice test',id:'synthetic-1'};
+ const eq=(rows,test=true)=>c.adminSamePrestazione_({test,rows},p);
+ assert.notEqual(JSON.stringify(p),JSON.stringify(reordered));assert.equal(eq([reordered]),true);
+ for(const field of ['date','start','end','activity','status','paid','note','person'])assert.equal(eq([{...reordered,[field]:'changed'}]),false,field);
+ for(const field of ['durationMinutes','rateCents','totalCents','breakdownValid'])assert.equal(eq([{...reordered,compensation:{...reordered.compensation,[field]:null}}]),false,field);
+ assert.equal(eq([{...reordered,trace:{...reordered.trace,decision:{name:'Admin'}}}]),false);
+ assert.equal(eq([{...reordered,compensation:{...reordered.compensation,totalCents:'2000'}}]),false);
+ const missing={...reordered};delete missing.note;assert.equal(eq([missing]),false);
+ assert.equal(eq([{...reordered,unknown:true}]),false);assert.equal(eq([reordered,reordered]),false);assert.equal(eq([],true),false);assert.equal(eq([reordered],false),false);
+ assert.equal(c.adminEqualPrestazioneData_([1,2],[2,1]),false);assert.equal(c.adminEqualPrestazioneData_([1,2],{0:1,1:2}),false);
 });
