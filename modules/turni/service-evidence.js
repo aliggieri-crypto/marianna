@@ -51,6 +51,32 @@ function patch(sources){
  b=b.split(anchor).join('readPlans:notifRegistroPrestazioniTest_,effectiveRows:righeEffettiveRettificheTest_,readServiceRows:turniExtendedRows_,validateServiceInterval:turniServiceInterval_});');
  b=once(b,"const all=n>1?sh.getRange(2,1,n-1,22).getValues():[],plans=notifRegistroPrestazioniTest_(b);","const all=turniExtendedRows_(sh),plans=notifRegistroPrestazioniTest_(b);");
  b=once(b,"status:String(v[14])};","status:String(v[14]),...(v.length===24?{startLocal:v[22],endLocal:v[23]}:{})};");
+ // Reuse the same annulment proof as the link reconciler, with a single
+ // snapshot of rows/audit/plans. No independent inference from status.
+ a=once(a,"function readLinkedStatus(q){","function readLinkedStatus(q,snapshot=null){");
+ a=once(a,"const {b,sh,audit}=sheets(),all=rows(sh,22),audits=rows(audit,6),plans=readPlans(b);","const {b,sh,audit,all,audits,plans}=snapshot||(()=>{const t=sheets();return {...t,all:rows(t.sh,22),audits:rows(t.audit,6),plans:readPlans(t.b)};})();");
+ a=once(a,"  function unused(id){",[
+ "  function verifiedAnnulments(personId){",
+ "   const t=sheets(),all=rows(t.sh,22),audits=rows(t.audit,6),plans=readPlans(t.b),snapshot={...t,all,audits,plans};",
+ "   const candidates=all.filter(r=>String(r[3])===personId&&String(r[14])==='Annullato');",
+ "   const verified=[];",
+ "   // Bound the per-run proof workload. Unchecked rows remain ambiguous.",
+ "   for(const r of candidates.slice(-20)){try{const id=String(r[0]);if(readLinkedStatus({performanceId:id,shiftId:id,personId},snapshot).status==='annulled')verified.push(id);}catch(e){/* no affirmative proof */}}",
+ "   return verified;",
+ "  }",
+ "  function unused(id){"].join('\n'));
+ a=once(a,"    readLinkedStatus(q){check(verified()","    verifiedAnnulments(personId){check(role==='admin'&&verified(),'FORBIDDEN');return verifiedAnnulments(personId);},\n    readLinkedStatus(q){check(verified()");
+ // A raw annulment cannot suppress a missing-service notice without proof,
+ // for ordinary as well as extended records.
+ q=once(q,"   if(r.status==='Annullato')continue;","   if(r.status==='Annullato'){if(r.annulmentVerified!==true)return 'ambiguous';continue;}");
+ b=once(b,"const {D,R,P,V,N,Q}=turniBuildModulesTest_(),digest=","const {D,R,P,V,N,Q,H,L,A}=turniBuildModulesTest_(),digest=");
+ b=once(b,"  return righeEffettiveRettificheTest_(all,plans).filter(r=>String(r[3]).trim().toLowerCase()===personId).map(r=>{",[
+ "  const actor={role:'admin',id:'mgr-'+digest('turni-manager-v1:'+owner)};",
+ "  const proof=A.create({H,E:L,digest,archive:book,authorized:(role,id)=>{lease.assertActive();return bound()&&role==='admin'&&id===owner&&directory().has(actor.id);},",
+ "   validate(){throw Error('READ_ONLY');},save(){throw Error('READ_ONLY');},normalizeRow:normalizzaRigaCorrezionePrestazioneTest_,date:dataPonte_,cents:denaroPonte_,readPlans:notifRegistroPrestazioniTest_,effectiveRows:righeEffettiveRettificheTest_,readServiceRows:turniExtendedRows_,validateServiceInterval:turniServiceInterval_});",
+ "  const verified=all.some(r=>String(r[3])===personId&&String(r[14])==='Annullato')?new Set(proof.make(owner,'admin',actor).verifiedAnnulments(personId)):new Set();",
+ "  return righeEffettiveRettificheTest_(all,plans).filter(r=>String(r[3]).trim().toLowerCase()===personId).map(r=>{"].join('\n'));
+ b=once(b,"status:String(v[14]),...(v.length===24?","status:String(v[14]),...(verified.has(String(v[0]))?{annulmentVerified:true}:{}),...(v.length===24?");
  out['performance-handoff.js']=h;out['legacy-adapter.js']=a;out['legacy-evidence.js']=e;out['notice-policy.js']=q;out['apps-script-bridge.js']=b;
  return out;
 }
