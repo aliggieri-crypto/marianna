@@ -11,7 +11,7 @@ function fixture(){
  const web={
   central:{'Codice|SERVER_JS':read('backend/PonteArchivioPrivatoTest.gs'),[m]:'{"runtimeVersion":"V8"}','NotifichePonteTest|SERVER_JS':'// retained'},
   admin:{'PonteAdminClientTest|SERVER_JS':read('backend/PonteAdminClientTest.gs'),[m]:'{}'},
-  personal:{'PonteIdentitaMariannaTest|SERVER_JS':read('backend/PonteIdentitaMariannaTest.gs'),[m]:'{}'},
+  personal:{'Codice|SERVER_JS':read('backend/PonteIdentitaMariannaTest.gs'),[m]:'{}'},
   staff:{'Codice|SERVER_JS':read('backend/Prestazioni.gs'),[m]:'{}'}
  };
  const head=JSON.parse(JSON.stringify(web));
@@ -25,7 +25,7 @@ test('offline candidate preserves manifests, maintenance route and all editor-on
  assert.equal(JSON.stringify({web,head}),before);
  assert.equal(r.executable,false);assert.equal(r.releaseAllowed,false);
  assert.ok(r.blockers.includes('PROTECTED_CENTRAL_UNIT'));
- assert.deepEqual(r.changes,{central:['Codice|SERVER_JS','TurniBridgeCandidateTest|SERVER_JS'],admin:['PonteAdminClientTest|SERVER_JS'],personal:['PonteIdentitaMariannaTest|SERVER_JS'],staff:['Codice|SERVER_JS']});
+ assert.deepEqual(r.changes,{central:['Codice|SERVER_JS','TurniBridgeCandidateTest|SERVER_JS'],admin:['PonteAdminClientTest|SERVER_JS'],personal:['Codice|SERVER_JS'],staff:['Codice|SERVER_JS']});
  for(const role of Object.keys(web)){assert.equal(r.web[role][m],web[role][m]);assert.equal(r.head[role][m],head[role][m]);}
  assert.equal(r.web.central['NotifichePonteTest|SERVER_JS'],'// retained');
  assert.equal(r.web.staff['VerificaCanaleCorrezioniTest|SERVER_JS'],undefined);
@@ -55,7 +55,7 @@ test('new portal wrappers expose only role-specific actions and delegate auth to
  const r=prepared();
  for(const [role,k,name,call,args] of [
   ['admin','PonteAdminClientTest|SERVER_JS','turniAdminCandidateTest','chiamaPonteAdminTest_'," 'view',{}"],
-  ['personal','PonteIdentitaMariannaTest|SERVER_JS','turniMariannaCandidateTest','chiamaPressioneMariannaPonteTest_'," 'view',{}"],
+  ['personal','Codice|SERVER_JS','turniMariannaCandidateTest','chiamaPressioneMariannaPonteTest_'," 'view',{}"],
   ['staff','Codice|SERVER_JS','turniStaffCandidateTest','chiamaSegnalazioneCentraleTest_',"'fixture-token','view',{}"]
  ]){
   const src=r.web[role][k],start=src.lastIndexOf('function '+name+'(');
