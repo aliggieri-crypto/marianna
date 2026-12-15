@@ -187,7 +187,7 @@ const TurniRepository = (() => {
       return transact(command.id,state=>{
         const own=domain.view(state,actor,roster).shifts.find(x=>x.id===command.entityId);
         check(own,'FORBIDDEN');
-        const evidence=readEvidence({shiftId:own.id,personId:own.personId,performanceId:command.performanceId,operation:command.type});
+        const evidence=readEvidence({shiftId:own.id,personId:own.personId,performanceId:command.performanceId,operation:command.type},clone(state.shifts.find(s=>s.id===own.id)));
         return domain.recordVerifiedPerformance(state,actor,command,now,roster,evidence);
       });
     }
