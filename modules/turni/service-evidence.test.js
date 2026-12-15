@@ -44,6 +44,20 @@ test('readback binds exact complete interval, effective row, identity and audit 
  formula=true;assert.throws(()=>call(ctx,'api.readAuthoritative(x)',q));formula=false;
  effective=[I.extend(D,row().slice(0,22),payload.startLocal,'2026-12-16T07:00+01:00')];assert.throws(()=>call(ctx,'api.readAuthoritative(x)',q));effective=null;
  rows[0]=I.extend(D,row().slice(0,22),payload.startLocal,'2026-12-16T07:00+01:00');assert.throws(()=>call(ctx,'api.readAuthoritative(x)',q));
+ // Native journal shape and exact native audit delimiter, as emitted by
+ // ArchivioCorrezioniPrestazioniTest.gs and FlussoCorrezioniPrestazioniTest.gs.
+ const before=row(),after=before.slice();after[14]='Annullato';
+ const requestId='22222222-2222-4222-8222-222222222222';
+ rows[0]=after;
+ plans.push({event:{action:'CORREGGI',operation:'ANNULLA',shiftId:id,requestId,role:'amministratore',person:'sara',actor:'fixture@example.invalid',before,after}});
+ assert.deepEqual(call(ctx,"manager.verifiedAnnulments('sara')"),[]);
+ audits.push(['timestamp','FLUSSO_PRESTAZIONI_TEST','fixture@example.invalid','amministratore',id,'CORREGGI · ANNULLA · '+requestId]);
+ assert.deepEqual(call(ctx,"manager.verifiedAnnulments('sara')"),[id]);
+ assert.equal(call(ctx,'api.readLinkedStatus(x)',q).status,'annulled');
+ assert.throws(()=>call(ctx,"api.verifiedAnnulments('sara')"),/FORBIDDEN/);
+ formula=true;assert.deepEqual(call(ctx,"manager.verifiedAnnulments('sara')"),[]);formula=false;
+ audits[1][2]='other@example.invalid';assert.deepEqual(call(ctx,"manager.verifiedAnnulments('sara')"),[]);
+
 });
 test('night evidence finds previous-day overlap and ambiguity without automatic association',()=>{
  const ctx=context(),record={id,personId:'sara',date:payload.date,start:payload.start,end:payload.end,startLocal:payload.startLocal,endLocal:payload.endLocal,status:'Approvato'};
