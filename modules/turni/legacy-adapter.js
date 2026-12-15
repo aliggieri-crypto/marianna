@@ -5,7 +5,7 @@
 const TurniLegacyAdapter=(()=>{
  const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
  const roleMap={admin:'amministratore',owner:'marianna',staff:'assistente'};
- function create({H,E,digest,archive,authorized,validate,save,normalizeRow,date,cents,readPlans,effectiveRows}){
+ function create({H,E,digest,archive,authorized,validate,save,normalizeRow,date,cents,readPlans,effectiveRows,verifyFence=null}){
   check([digest,archive,authorized,validate,save,normalizeRow,date,cents,readPlans,effectiveRows].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
   function rows(sh,width){const n=sh.getLastRow();check(Number.isSafeInteger(n)&&n>=1&&n<=30001,'LEGACY_ARCHIVE_LIMIT');return n===1?[]:sh.getRange(2,1,n-1,width).getValues();}
   function sheets(){
@@ -135,9 +135,9 @@ const TurniLegacyAdapter=(()=>{
     authorize(a){return a.id===actor.id&&a.role===role&&verified();},
     validateLegacy(p,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');if(role==='staff')check(p.person===identity,'FORBIDDEN');return validate(p);},
     assertUnused(id,a){check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');return unused(id);},
-    saveLegacy(p,a){
+    saveLegacy(p,a,fence){
      check(a.id===actor.id&&a.role===role&&verified(),'FORBIDDEN');archive();
-     const result=save(p,identity,roleMap[role],()=>verified()&&unused(p.id));
+     const result=save(p,identity,roleMap[role],lock=>verified()&&unused(p.id)&&(verifyFence===null||typeof verifyFence==='function'&&fence?.performanceId===p.id&&fence.payloadDigest===digest(H.canonical(H.normalized(p)))&&verifyFence(lock,fence,a,p.person)===true));
      // The existing registrar returns this shape only BEFORE any write.
      // Exceptions or lost responses are always ambiguous.
      if(result&&Object.keys(result).sort().join(',')==='conflict,message,test'&&result.test===true&&result.conflict===true&&typeof result.message==='string')return {status:'definitelyNotWritten'};
