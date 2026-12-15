@@ -1,0 +1,68 @@
+'use strict';
+// Private policy for the existing maintenance run; no trigger or I/O.
+// All callbacks must be read-only except the explicitly authorized transport.
+const TurniNoticePolicy=(()=>{
+ const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
+ const clockRx=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
+ const fmt=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ const local=ms=>{const p=Object.fromEntries(fmt.formatToParts(new Date(ms)).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;};
+ function lease(readMarker,id){
+  check(typeof readMarker==='function'&&typeof id==='string'&&/^[a-f0-9]{32}$/.test(id),'NOTICE_GUARD_REQUIRED');
+  return Object.freeze({assertActive(){const s=readMarker();check(s&&s.pause===null&&s.active?.id===id,'NOTICE_GUARD_REQUIRED');}});
+ }
+ function settings(raw){
+  if(!raw||raw.enabled!==true)return {enabled:false};
+  const {activeFrom,reminderMinutes,graceMinutes}=raw;
+  check(Number.isSafeInteger(activeFrom)&&activeFrom>0&&Number.isFinite(new Date(activeFrom).getTime())&&[reminderMinutes,graceMinutes].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=10080),'INVALID_NOTICE_CONFIG');
+  // First isolated delivery path: admin immediate review email only.
+  // Other channels must not consume durable claims before being implemented.
+  return {enabled:true,activeFrom,reminderMinutes,graceMinutes,channelsByKind:{review:['email'],reminder:[]}};
+ }
+ function adminDirectory(emails,digest){
+  check(Array.isArray(emails)&&emails.length===2&&new Set(emails).size===2&&typeof digest==='function','INVALID_RECIPIENTS');
+  const byId=new Map();
+  for(const email of emails){
+   check(typeof email==='string'&&email===email.trim().toLowerCase()&&/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email),'INVALID_RECIPIENTS');
+   const hash=digest('turni-manager-v1:'+email);
+   check(/^[a-f0-9]{64}$/.test(hash),'INVALID_RECIPIENTS');
+   byId.set('mgr-'+hash,email);
+  }
+  check(byId.size===emails.length,'INVALID_RECIPIENTS');
+  return byId;
+ }
+ function eligiblePreferences(p,person){
+  // Use only existing admin preferences. No reuse of report addresses.
+  return !!p&&p.mode==='immediate'&&Array.isArray(p.actors)&&p.actors.includes(person)&&Array.isArray(p.categories)&&p.categories.includes('prestazioni');
+ }
+ function absence(D,row,records,linkedIds=[]){
+  check(row&&typeof row.personId==='string'&&Number.isSafeInteger(row.start)&&Number.isSafeInteger(row.end)&&row.start<row.end&&Array.isArray(records)&&Array.isArray(linkedIds),'INVALID_NOTICE_EVIDENCE');
+  if(row.performanceIntent)return false; // pending registration, no false missing-service email
+  // Compare the programmed interval and known punches. Uncertain local times
+  // or malformed records on relevant dates suppress the alert, never link.
+  const a=Math.min(row.start,row.attendance?.inAt??row.start),b=Math.max(row.end,row.attendance?.outAt??row.end);
+  const first=local(a).slice(0,10),last=local(b).slice(0,10);
+  const seen=new Set(),used=new Set(linkedIds);
+  for(const r of records){
+   if(!r||r.personId!==row.personId)continue;
+   if(typeof r.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r.date))return false;
+   if(r.date<first||r.date>last)continue;
+   if(typeof r.id!=='string'||!r.id||seen.has(r.id))return false;
+   seen.add(r.id);
+   if(r.status==='Annullato')continue;
+   if(!['In attesa','Da verificare','Approvato','Verificato','Rifiutato'].includes(r.status)||!clockRx.test(r.start)||!clockRx.test(r.end)||r.start>=r.end)return false;
+   if(used.has(r.id))continue;
+   const resolve=t=>['+01:00','+02:00'].flatMap(o=>{try{return [D.instant(r.date+'T'+t+o)];}catch(e){return [];}});
+   const starts=resolve(r.start),ends=resolve(r.end);
+   if(starts.length!==1||ends.length!==1||starts[0]>=ends[0])return false;
+   if(starts[0]<b&&ends[0]>a)return false;
+  }
+  return true;
+ }
+ function eligible(D,notice,context,{directory,prefs,records}){
+  if(notice.kind!=='review'||notice.channel!=='email'||!context||context.row.id!==notice.shiftId||context.row.personId!==notice.personId)return false;
+  const who=directory.get(notice.recipientId);
+  return !!who&&eligiblePreferences(prefs(who),notice.personId)&&absence(D,context.row,records(),context.linkedIds);
+ }
+ return Object.freeze({lease,settings,adminDirectory,eligiblePreferences,absence,eligible});
+})();
+if(typeof module!=='undefined'&&module.exports)module.exports=TurniNoticePolicy;
