@@ -176,7 +176,8 @@ const TurniRepository = (() => {
         return domain.recordVerifiedPerformance(state,actor,command,now,roster,evidence);
       });
     }
-    // Private planner/ledger methods. They do not send anything.
+    // Private planner/ledger methods. Only this instance owns a fresh permit.
+    const noticePermits=new Set();
     function planNotifications(now,config,adminIds,roster) {
       return port.exclusive(()=>{
         check(!port.pending(),'STORAGE_RECONCILIATION_REQUIRED');
@@ -197,7 +198,25 @@ const TurniRepository = (() => {
       });
       // Never hand out a second permit for the same claim or recovered attempt.
       const deliveryAllowed=!r.replayed&&!r.recovered;
+      if(deliveryAllowed)noticePermits.add(key);
       return {deliveryAllowed,notice:deliveryAllowed?r.result:null,replayed:r.replayed,recovered:r.recovered};
+    }
+    // Spend the one-use permit before attempting an effect. Recheck the
+    // claimed event against the fresh snapshot while holding the central
+    // writer lock, and keep it through the bounded transport callback.
+    // The callback must not re-enter this lock or call legacy lock-taking APIs.
+    function deliverClaimedNotice(key,now,config,adminIds,roster,transport) {
+      check(typeof transport==='function'&&noticePermits.delete(key),'NOTICE_PERMIT_REQUIRED');
+      return port.exclusive(()=>{
+        check(!port.pending(),'STORAGE_RECONCILIATION_REQUIRED');
+        const {state}=read(),entry=(state.notificationLedger||[]).find(x=>x.key===key);
+        if(!entry||entry.status!=='claimed'||config.enabled!==true)return {eligible:false,sent:false};
+        const fresh={...state,notificationLedger:state.notificationLedger.filter(x=>x.key!==key)};
+        const current=domain.notificationPlan(fresh,now,config,adminIds,roster).candidates.find(x=>x.key===key);
+        if(!current)return {eligible:false,sent:false};
+        const sent=transport(clone(current))===true;
+        return {eligible:true,sent};
+      });
     }
     function noticeOutcome(expectedVersion,key,status,now) {
       return transact(noticeOperation(key,'outcome'),state=>{
@@ -236,7 +255,7 @@ const TurniRepository = (() => {
         return {data:domain.view(state,actor,roster),writeBlocked:Boolean(port.pending())};
       });
     }
-    return Object.freeze({execute,view,readProjection,recordPerformance,reservePerformance,inspectPerformanceReservation,planNotifications,claimNotice,noticeOutcome,inspectRecovery,recover:()=>port.exclusive(recoverLocked)});
+    return Object.freeze({execute,view,readProjection,recordPerformance,reservePerformance,inspectPerformanceReservation,planNotifications,claimNotice,deliverClaimedNotice,noticeOutcome,inspectRecovery,recover:()=>port.exclusive(recoverLocked)});
   }
   return Object.freeze({encode,decode,diff,create,schemaVersion,names});
 })();
