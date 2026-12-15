@@ -17,7 +17,11 @@ const append=(p,...children)=>p.append(...children);
 const labels={confirmed:'Confermato',proposed:'Da confermare',cancelled:'Annullato',declined:'Rifiutato',registered:'Prestazione registrata',clockedIn:'Entrata registrata',draftRequired:'Prestazione da salvare',reviewRequired:'Da verificare',notPerformed:'Non svolto'};
 let state=D.empty(),seq=0,mode='week',anchor=today,selected=null;
 const apply=(actor,command)=>{const r=D.apply(state,actor,{id:'demo-'+(++seq),...command},NOW,roster);state=r.state;return r.result;};
-const stamp=(d,h)=>d+'T'+h+'+01:00';
+const stamp=(d,h)=>{
+ const possible=['+01:00','+02:00'].map(o=>d+'T'+h+o).filter(x=>{try{D.instant(x);return true;}catch(e){return false;}});
+ if(possible.length!==1)throw Object.assign(Error('Orario ambiguo o inesistente'),{code:'INVALID_LOCAL_TIME'});
+ return possible[0];
+};
 for(const [id,personId,d,start,end,mode] of [
  ['s1','staff-a','2026-12-14','09:00','12:00','agreed'],
  ['s2','staff-a',today,'09:00','12:00','agreed'],
@@ -31,7 +35,7 @@ apply(actors.a,{type:'clockIn',entityId:'s2',expectedRevision:1});
 apply(actors.admin,{type:'openAvailability',entityId:'r1',from:'2026-12-21',to:'2026-12-27',recipients:roster});
 apply(actors.b,{type:'answerAvailability',entityId:'r1',expectedRevision:0,status:'available',slots:[{start:stamp('2026-12-22','09:00'),end:stamp('2026-12-22','12:00')}]});
 const actor=()=>actors[$('role').value],manager=()=>actor().role!=='staff',view=()=>D.view(state,actor(),roster);
-const describe=s=>{const a=D.attendanceView(s);return s.status!=='confirmed'?labels[s.status]:labels[a.status]||labels.confirmed;};
+const describe=s=>{const a=manager()?D.attendanceView(s):s.attendance;return s.status!=='confirmed'?labels[s.status]:labels[a.status]||labels.confirmed;};
 const title=s=>people[s.personId]||'Collaboratrice';
 const time=s=>fmt.format(s.start)+' – '+fmt.format(s.end);
 function renderSummary(v){
@@ -114,7 +118,7 @@ function render(){
 }
 function feedback(fn){
  try{fn();$('status').textContent='Salvato nell’anteprima. Nessun dato reale modificato.';render();}
- catch(e){$('status').textContent='Non salvato: '+({AVAILABILITY_OVERLAP:'le fasce si sovrappongono.',OUTSIDE_PERIOD:'fascia fuori dal periodo richiesto.',INVALID_INTERVAL:'controlla gli orari.',INVALID_RESPONSE:'inserisci almeno una fascia.',INVALID_PERIOD:'controlla le date.'}[e.code]||'controlla i dati inseriti.');}
+ catch(e){$('status').textContent='Non salvato: '+({AVAILABILITY_OVERLAP:'le fasce si sovrappongono.',OUTSIDE_PERIOD:'fascia fuori dal periodo richiesto.',INVALID_INTERVAL:'controlla gli orari.',INVALID_RESPONSE:'inserisci almeno una fascia.',INVALID_PERIOD:'controlla le date.',INVALID_LOCAL_TIME:'orario inesistente o ambiguo al cambio dell’ora; scegli un’altra fascia.'}[e.code]||'controlla i dati inseriti.');}
 }
 $('role').addEventListener('change',()=>{selected=null;$('filter').value='';$('status').textContent='';render();});
 $('filter').addEventListener('change',()=>{selected=null;renderCalendar(view());});
