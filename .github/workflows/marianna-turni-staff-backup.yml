@@ -1,0 +1,85 @@
+name: Marianna TEST - backup nativo editor staff pre-turni
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-staff-backup.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: a319e99b776c1fb647b3616b58cf9451247f26bd
+          persist-credentials: false
+      - name: Authorized single TEST staff snapshot, no editor or deployment writes
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, urllib.parse, urllib.error
+          step='preflight'
+          try:
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              t=runpy.run_path('tools/promotion-stage-transport.py')
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              s=adapter.observe('staff')
+              require(s.version==35 and i.digest(s.published)==a.TEST_DIGESTS['staff'],'baseline_drift')
+              require(i.digest(s.editor)=='1adf4a80984a3b22faa8e29ad51647d89c72c10075e9180affa4e36a55bfc7ab','editor_drift')
+              delta={k for k in s.published.keys()|s.editor.keys() if s.published.get(k)!=s.editor.get(k)}
+              require(delta=={('VerificaCanaleCorrezioniTest','SERVER_JS')} and all(k not in s.published for k in delta),'editor_delta_changed')
+              base='https://script.googleapis.com/v1/projects/'+urllib.parse.quote(ids['staff'],safe='')
+              marker='Marianna TEST backup editor staff pre-turni 2026-12-15'
+              step='check_existing_snapshot_marker'
+              page='';seen=set()
+              for _ in range(100):
+                  doc=i.api_get(base+'/versions'+('?' + urllib.parse.urlencode({'pageToken':page}) if page else ''),project)
+                  require(not any(v.get('description')==marker for v in doc.get('versions',[])),'snapshot_marker_exists_stop')
+                  page=doc.get('nextPageToken','')
+                  if not page: break
+                  require(page not in seen,'pagination_cycle')
+                  seen.add(page)
+              else: raise ValueError('pagination_limit')
+              require(adapter.observe('staff')==s,'state_changed')
+              print('STAFF_BACKUP_PREFLIGHT_OK active 35; exactly one reviewed editor addition',flush=True)
+              step='single_native_version_post'
+              # The only application mutation. No retry; no editor PUT or deployment write.
+              result=t['http']('POST',base+'/versions',project,{'description':marker})
+              number=result.get('versionNumber')
+              require(type(number) is int and number>35 and result.get('scriptId')==ids['staff'],'snapshot_response_uncertain')
+              print('STAFF_NATIVE_SNAPSHOT_CREATED',number,flush=True)
+              step='readback'
+              meta=i.api_get(base+'/versions/'+str(number),project)
+              require(meta.get('versionNumber')==number and meta.get('description')==marker,'snapshot_metadata_mismatch')
+              require(adapter.read_version('staff',number)==s.editor,'snapshot_content_mismatch')
+              require(adapter.observe('staff')==s,'state_changed_after_snapshot')
+              print('STAFF_BACKUP_VERIFIED',number,'editor_exact True active 35 unchanged; no deployment or editor writes',flush=True)
+          except urllib.error.HTTPError as e:
+              print('STAFF_BACKUP_STOP',step,'HTTP',e.code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('STAFF_BACKUP_STOP',step,code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          PY
