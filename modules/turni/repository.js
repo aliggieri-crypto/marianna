@@ -130,6 +130,7 @@ const TurniRepository = (() => {
         const intent={operationId,fromVersion:before.version,fromDigest:before.digest,
           toVersion:after.version,toDigest:after.digest};
         const changes=diff(before,after);
+        if(typeof port.preflight==='function')check(port.preflight(clone(intent),clone(changes))===true,'STORAGE_PREFLIGHT_UNCONFIRMED');
         check(port.begin(clone(intent))===true,'STORAGE_INTENT_UNCONFIRMED');
         check(canonical(port.pending())===canonical(intent),'STORAGE_INTENT_UNCONFIRMED');
         let transportError=false;
@@ -160,7 +161,8 @@ const TurniRepository = (() => {
     function planNotifications(now,config,adminIds,roster) {
       return port.exclusive(()=>{
         check(!port.pending(),'STORAGE_RECONCILIATION_REQUIRED');
-        return domain.notificationPlan(read().state,now,config,adminIds,roster);
+        const {state}=read();
+        return {...domain.notificationPlan(state,now,config,adminIds,roster),version:state.version};
       });
     }
     function noticeOperation(key,kind) {
@@ -184,6 +186,20 @@ const TurniRepository = (() => {
         return {state:out.state,replayed:out.replayed,result:{status}};
       });
     }
+    function inspectRecovery(actor,roster) {
+      // Read-only, authenticated manager diagnostic. Never clears intent.
+      return port.exclusive(()=>{
+        const {image,state}=read();
+        domain.view(state,actor,roster);
+        check(actor.role==='admin'||actor.role==='owner','FORBIDDEN');
+        const p=port.pending();
+        if(!p)return {status:'clean',version:image.version};
+        const exact=image.version===p.toVersion&&image.digest===p.toDigest&&image.lastCommit===p.operationId;
+        const baseline=image.version===p.fromVersion&&image.digest===p.fromDigest;
+        return {status:exact?'commitObserved':baseline?'baselineObserved':'divergent',version:image.version,
+          writeBlocked:true,operatorReviewRequired:!exact};
+      });
+    }
     function view(actor,roster) {
       // Readback can be safe while blocked, but expose a flag; never the ledger.
       return port.exclusive(()=>{
@@ -191,7 +207,7 @@ const TurniRepository = (() => {
         return {data:domain.view(state,actor,roster),writeBlocked:Boolean(port.pending())};
       });
     }
-    return Object.freeze({execute,view,recordPerformance,planNotifications,claimNotice,noticeOutcome,recover:()=>port.exclusive(recoverLocked)});
+    return Object.freeze({execute,view,recordPerformance,planNotifications,claimNotice,noticeOutcome,inspectRecovery,recover:()=>port.exclusive(recoverLocked)});
   }
   return Object.freeze({encode,decode,diff,create,schemaVersion,names});
 })();
