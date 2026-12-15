@@ -49,6 +49,9 @@ function renderSummary(v){
  const card=(label,headline,sub)=>{const c=el('div',undefined,'card');append(c,el('div',label,'summary-label'),el('div',headline,'big'),el('p',sub,'muted'));$('summary').append(c);};
  card('Turno programmato in corso',current.length?current.map(title).join(' · '):'Nessuno',current.length?current.map(time).join(' · '):'Nessuna fascia programmata ora');
  card('Prossimo turno',up.length?title(up[0]):'Nessuno',up.length?display(iso(up[0].start))+' · '+time(up[0]):'Nessun turno confermato futuro');
+ function shortcut(s,index,label){if(!s)return;const b=el('button',label);b.type='button';b.addEventListener('click',()=>{selected=s.id;anchor=iso(s.start);$('filter').value='';renderCalendar(view());$('detail').scrollIntoView({block:'nearest'});$('detail').focus();});$('summary').children[index].append(b);}
+ shortcut(current[0],0,manager()?'Apri turno in corso':'Apri timbratura');
+ shortcut(up[0],1,'Apri prossimo turno');
  card(manager()?'Proposte da confermare':'I miei turni da confermare',String(v.shifts.filter(s=>s.status==='proposed').length),'Consulta il calendario per i dettagli');
 }
 function event(s,d){
@@ -58,7 +61,7 @@ function event(s,d){
  b.addEventListener('click',()=>{selected=s.id;$('detailStatus').textContent='';renderDetail(view());$('detail').scrollIntoView({block:'nearest'});});return b;
 }
 function renderDetail(v){
- const s=v.shifts.find(s=>s.id===selected),box=$('detail');box.replaceChildren();box.hidden=!s;
+ const s=v.shifts.find(s=>s.id===selected),box=$('detail');box.replaceChildren();box.hidden=!s;box.tabIndex=-1;
  if(!s)return;
  append(box,el('strong',title(s)),el('p',spanText(s)),el('p',describe(s),'muted'));
  const att=attendance(s);
@@ -110,6 +113,14 @@ function renderDetail(v){
   if(s.status==='confirmed'&&NOW>=s.end&&att.status!=='registered'){
    action(att.status==='notPerformed'?'Riapri verifica':'Indica turno non svolto',()=>formBlock('Motivazione della verifica',[reason],'Salva esito',f=>command(att.status==='notPerformed'?'reopenReview':'resolveNoService',{reason:f.reason})));
   }
+  const requests=v.requests.filter(r=>r.status!=='cancelled'&&r.from<=iso(s.start)&&r.to>=iso(s.end-1));
+  if(requests.length){
+   const label=el('label','Disponibilità rispetto alla richiesta: '),select=el('select'),result=el('p',undefined,'muted');
+   select.setAttribute('aria-label','Richiesta per verifica disponibilità');
+   for(const r of requests){const o=el('option',display(r.from)+' – '+display(r.to));o.value=r.id;select.append(o);}
+   const refresh=()=>{const value=D.planningIndicators(state,actor(),s.id,select.value,roster).availability;result.textContent='Disponibilità: '+({full:'completa',partial:'parziale',outside:'fuori fascia',unknown:'non comunicata'}[value]||'non comunicata');};
+   label.append(select);box.append(label,result);select.addEventListener('change',refresh);refresh();
+  }
   const indicators=D.planningIndicators(state,actor(),s.id,null,roster);
   if(indicators.concurrent.length)box.append(el('p','Compresenza programmata: '+indicators.concurrent.map(x=>people[x.personId]+' '+time(x)).join(' · ')));
   if(s.status==='confirmed'&&att.status!=='registered'&&att.status!=='notPerformed')box.append(el('p','L’inserimento manuale e il collegamento della prestazione avverranno nel modulo prestazioni esistente. Non attivi in questa anteprima.','muted'));
@@ -135,7 +146,7 @@ function renderCalendar(v){
  const start=mode==='month'?weekStart(monthStart(anchor)):weekStart(anchor);
  const end=mode==='month'?shiftDay(weekStart(shiftDay(addMonth(anchor,1),-1)),7):shiftDay(start,7);
  $('period').textContent=mode==='month'?date(anchor).toLocaleDateString('it-IT',{month:'long',year:'numeric',timeZone:'UTC'}):display(start)+' – '+display(shiftDay(end,-1));
- const cal=$('calendar');cal.replaceChildren();cal.className=mode==='list'?'listview':'calendar '+mode;$('calendarHint').hidden=mode!=='month';
+ const cal=$('calendar');cal.replaceChildren();cal.className=mode==='list'?'listview':'calendar '+mode;$('calendarHint').hidden=mode!=='month';$('calendarWeekdays').hidden=mode!=='month';
  const rows=v.shifts.filter(s=>!manager()||!$('filter').value||s.personId===$('filter').value).sort((a,b)=>a.start-b.start);
  if(mode==='list'){
   const subset=rows.filter(s=>iso(s.end-1)>=start&&iso(s.start)<end);
@@ -189,7 +200,7 @@ function render(){
  $('heading').textContent=manager()?'Gestione turni':'I miei turni';$('roleLabel').textContent=manager()?actor().role==='admin'?'Area amministratori':'Portale Marianna':people[actor().id];
  $('todayText').textContent=italian(iso(NOW))+' · '+fmt.format(NOW)+' · orologio di prova';
  $('createToggle').textContent=manager()?'Nuovo turno':'Proponi un turno';$('createPersonWrap').hidden=!manager();$('createModeWrap').hidden=!manager();$('repeatWrap').hidden=!manager();$('skipWrap').hidden=!manager();$('createSubmit').textContent=manager()?'Salva turno':'Invia proposta di prova';$('coverageCard').hidden=!manager();$('reviewCard').hidden=!manager();renderReviews();
- $('filterWrap').hidden=!manager();for(const id of ['createPerson','createMode','repeatCount','skipWeeks'])$(id).disabled=!manager();$('coverageResult').textContent='';renderSummary(v);renderCalendar(v);renderAvailability(v);
+ $('exportPersonWrap').hidden=!manager();$('exportPerson').disabled=!manager();$('filterWrap').hidden=!manager();for(const id of ['createPerson','createMode','repeatCount','skipWeeks'])$(id).disabled=!manager();$('coverageResult').textContent='';renderSummary(v);renderCalendar(v);renderAvailability(v);
 }
 function feedback(fn,target='status'){
  try{fn();$(target).textContent='Salvato nell’anteprima. Nessun dato reale modificato.';render();}
@@ -197,7 +208,7 @@ function feedback(fn,target='status'){
 }
 function toggleCreate(open){$('createForm').hidden=!open;$('createToggle').setAttribute('aria-expanded',String(open));}
 $('createToggle').addEventListener('click',()=>toggleCreate($('createForm').hidden));
-$('role').addEventListener('change',()=>{toggleCreate(false);resetCreate();selected=null;$('filter').value='';for(const id of ['status','createStatus','detailStatus','coverageResult'])$(id).textContent='';render();});
+$('role').addEventListener('change',()=>{toggleCreate(false);resetCreate();selected=null;$('filter').value='';for(const id of ['status','createStatus','detailStatus','coverageResult','exportStatus'])$(id).textContent='';render();});
 $('filter').addEventListener('change',()=>{selected=null;renderCalendar(view());});
 document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.mode;selected=null;document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));renderCalendar(view());}));
 for(const [id,n] of [['prev',-1],['next',1]])$(id).addEventListener('click',()=>{anchor=mode==='month'?addMonth(anchor,n):shiftDay(anchor,n*7);selected=null;renderCalendar(view());});
@@ -238,5 +249,43 @@ $('coverageForm').addEventListener('submit',e=>{e.preventDefault();
  for(const gap of result.gaps)box.append(el('p',spanText(gap)+' · Mancano '+gap.missing+' collaboratrici.'));
  }catch(e){box.append(el('p','Controlla la fascia richiesta.'));}
 });
+function exportPeriod(){
+ const from=mode==='month'?monthStart(anchor):weekStart(anchor);
+ const to=mode==='month'?shiftDay(addMonth(anchor,1),-1):shiftDay(from,6);
+ $('exportFrom').value=italian(from);$('exportTo').value=italian(to);
+ $('exportPerson').value=manager()?$('filter').value:'';
+}
+function exportReport(){
+ return TurniExport.report(D,state,actor(),roster,people,{from:parseDay($('exportFrom').value),to:parseDay($('exportTo').value),personId:manager()?$('exportPerson').value:actor().id,status:$('exportState').value},NOW);
+}
+function downloadExcel(){
+ try{
+  const report=exportReport(),bytes=TurniExport.xlsx(report);
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+  const link=el('a');link.href=url;link.download='turni-anteprima.xlsx';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  $('exportStatus').textContent='Excel generato: '+report.rows.length+' turni. Dati di prova.';
+ }catch(e){$('exportStatus').textContent='Esportazione non riuscita: controlla il periodo e i filtri.';}
+}
+function showPrint(){
+ try{
+  const r=exportReport(),box=$('printContent');box.replaceChildren();
+  append(box,el('h2','Marianna · Turni','print-title'),el('p',r.period+' · '+r.person+' · '+r.status),el('p','Generato il '+r.generated+' · Anteprima DEV, dati fittizi','print-note'));
+  const table=el('table',undefined,'print-table'),head=el('thead'),header=el('tr');
+  for(const name of ['Collaboratrice','Inizio previsto','Fine prevista','Stato','Esito','Entrata effettiva','Uscita effettiva']){const h=el('th',name);h.scope='col';header.append(h);}
+  head.append(header);table.append(head);const body=el('tbody');
+  for(const row of r.rows){const tr=el('tr');for(const v of [row.person,row.startText,row.endText,row.status,row.attendance,row.clockIn||'—',row.clockOut||'—'])tr.append(el('td',v));body.append(tr);}
+  table.append(body);box.append(table);
+  if(!r.rows.length)box.append(el('p','Nessun turno corrispondente ai filtri.'));
+  box.append(el('p','Turni inclusi per intero se intersecano il periodo. Gli orari effettivi non attestano ore approvate o liquidate. Fuso Europe/Rome.','print-note'));
+  $('printPanel').hidden=false;document.body.classList.add('print-active');$('printNow').focus();window.scrollTo(0,0);
+ }catch(e){$('exportStatus').textContent='Esportazione non riuscita: controlla il periodo e i filtri.';}
+}
+$('exportForm').addEventListener('submit',e=>e.preventDefault());
+$('exportPeriod').addEventListener('click',exportPeriod);
+$('excelDownload').addEventListener('click',downloadExcel);
+$('pdfPreview').addEventListener('click',showPrint);
+$('printNow').addEventListener('click',()=>window.print());
+$('printClose').addEventListener('click',()=>{document.body.classList.remove('print-active');$('printPanel').hidden=true;$('printContent').replaceChildren();$('pdfPreview').focus();});
+exportPeriod();
 render();
 })();
