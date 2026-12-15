@@ -105,6 +105,7 @@ test('notification hook remains in existing maintenance execution and preserves 
   Session:{getEffectiveUser:()=>({getEmail:()=> 'a@example.invalid'})},
   notifMaintenanceRunTest_(props,fn){assert.equal(marker,false);marker=true;try{return fn();}finally{marker=false;}},
   inviaNotificheCorpoTest_(){assert.ok(marker);legacy++;return 'legacy-result';},
+  turniSyncLinkedTest_(){assert.ok(marker);},
   turniNoticeTickTest_(){assert.ok(marker);tick++;if(fail)throw Error('private');},
   console:{error(){logs++;}}});
  vm.runInContext(src.slice(begin,end),ctx);
@@ -116,6 +117,7 @@ test('new scheduler helper disabled before any identity, archive or MailApp acce
  const r=prepared(),ctx=vm.createContext({Intl:undefined,PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})}});
  vm.runInContext(r.web.central['TurniBridgeCandidateTest|SERVER_JS'],ctx);
  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(turniNoticeTickTest_())',ctx)),{disabled:true});
+ assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(turniSyncLinkedTest_())',ctx)),{disabled:true});
 });
 
 test('candidate admin email wiring uses the existing marker, fresh preferences and authoritative service rows',()=>{
