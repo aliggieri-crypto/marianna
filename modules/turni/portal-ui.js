@@ -31,7 +31,7 @@ const TurniPortalUI=(()=>{
   toolbar.append(refresh,retry,...modes,previous,today,following,period,select);
   root.replaceChildren(heading,status,toolbar,summary,cal,detail,requestBox);
   function visible(){return active&&ready()===true&&!root.hidden;}
-  function clear(){data=null;context=null;selected=null;filter='';anchor=null;summary.replaceChildren();cal.replaceChildren();detail.replaceChildren();requestBox.replaceChildren();select.replaceChildren();period.textContent='';}
+  function clear(){data=null;context=null;selected=null;filter='';anchor=null;summary.replaceChildren();cal.replaceChildren();cal.className='';detail.replaceChildren();requestBox.replaceChildren();select.replaceChildren();period.textContent='';}
   function controls(){for(const b of [...modes,previous,following,today,select])b.disabled=!data||busy;refresh.disabled=busy;retry.hidden=!pending;retry.disabled=busy||!data||blocked;select.hidden=!manager; }
   function enter(){active=true;epoch++;busy=false;clear();load();}
   function leave(){active=false;epoch++;busy=false;clear();status.textContent='';controls();}
