@@ -109,7 +109,7 @@ const TurniDomain = (() => {
     return s.shifts.some(x=>x.status==='proposed'&&x.changeOf===key);
   }
   function changeable(row) {
-    requireThat(!row.attendance&&!row.performance&&!row.noService&&!row.performanceIntent,'ATTENDANCE_REVIEW_REQUIRED');
+    requireThat(!row.attendance&&!row.performance&&!row.noService&&!row.performanceIntent&&!row.attendanceCorrection,'ATTENDANCE_REVIEW_REQUIRED');
   }
   function canonical(v) {
     if(v===null||typeof v==='string'||typeof v==='boolean') return JSON.stringify(v);
@@ -288,6 +288,7 @@ const TurniDomain = (() => {
         row=lookup(s.shifts,c.entityId); own(a,row.personId);
         requireThat(a.role==='staff','FORBIDDEN'); revision(row,c.expectedRevision);
         requireThat(row.status==='confirmed','INVALID_TRANSITION');
+        requireThat(!row.attendanceCorrection||row.attendanceCorrection.status==='rejected','ATTENDANCE_REVIEW_REQUIRED');
         const attendance=row.attendance||{inAt:null,outAt:null};
         requireThat(!row.performance||row.performance.status!=='registered','PERFORMANCE_ALREADY_LINKED');
         requireThat(!row.noService,'REVIEW_CLOSED');
@@ -304,11 +305,44 @@ const TurniDomain = (() => {
         result=mark(s,a,c,row,now,prev,c.type==='clockIn'?'clockedIn':'clockedOut');
         break;
       }
+      case 'requestAttendanceCorrection':
+      case 'decideAttendanceCorrection': {
+        const request=c.type==='requestAttendanceCorrection';
+        fields(c,request?['entityId','expectedRevision','start','end','reason']:['entityId','expectedRevision','accept','reason']);
+        row=lookup(s.shifts,c.entityId);own(a,row.personId);revision(row,c.expectedRevision);
+        requireThat(row.status==='confirmed'&&now>=row.end&&!row.noService&&!row.performanceIntent&&!row.performance,'ATTENDANCE_REVIEW_REQUIRED');
+        const p=row.attendance||{inAt:null,outAt:null};
+        requireThat(p.inAt===null||p.outAt===null,'ATTENDANCE_REVIEW_REQUIRED');
+        prev=copy(row);
+        if(request){
+          requireThat(a.role==='staff'&&(!row.attendanceCorrection||row.attendanceCorrection.status==='rejected'),'FORBIDDEN');
+          const span=interval(c.start,c.end);
+          requireThat(span.end<=now&&(p.inAt===null||span.start===minute(p.inAt))&&(p.outAt===null||span.end===minute(p.outAt)),'INVALID_CLOCK_ORDER');
+          row.attendanceCorrection={status:'pending',...span,reason:text(c.reason),requestedAt:now};
+        }else{
+          manage(a);const correction=row.attendanceCorrection;
+          requireThat(correction?.status==='pending'&&typeof c.accept==='boolean','ATTENDANCE_REVIEW_REQUIRED');
+          if(c.accept){
+            requireThat(c.reason===undefined,'INVALID_COMMAND_FIELDS');
+            requireThat(correction.end<=now&&(p.inAt===null||correction.start===minute(p.inAt))&&(p.outAt===null||correction.end===minute(p.outAt)),'INVALID_CLOCK_ORDER');
+            // No overlapping approved declarations or complete observations for
+            // this person. Legacy service overlap is checked again on saving.
+            requireThat(!s.shifts.some(x=>{
+              if(x.id===row.id||x.personId!==row.personId||x.status!=='confirmed'||x.noService)return false;
+              const q=x.attendanceCorrection?.status==='approved'?x.attendanceCorrection:x.attendance&&x.attendance.inAt!==null&&x.attendance.outAt!==null?{start:minute(x.attendance.inAt),end:minute(x.attendance.outAt)}:null;
+              return q&&overlaps(q,correction);
+            }),'SHIFT_OVERLAP');
+          }else correction.decisionReason=text(c.reason);
+          correction.status=c.accept?'approved':'rejected';correction.decidedAt=now;
+        }
+        row.revision++;result=mark(s,a,c,row,now,prev,request?'attendanceCorrectionRequested':c.accept?'attendanceCorrectionApproved':'attendanceCorrectionRejected');break;
+      }
       case 'reservePerformanceSave': {
         fields(c,['entityId','expectedRevision','performanceId','payloadDigest']);
         row=lookup(s.shifts,c.entityId); own(a,row.personId); revision(row,c.expectedRevision);
         requireThat(row.status==='confirmed'&&!row.noService,'INVALID_TRANSITION');
-        requireThat(row.attendance&&row.attendance.outAt!==null,'CLOCK_OUT_REQUIRED');
+        requireThat(row.attendance?.outAt!=null||row.attendanceCorrection?.status==='approved','CLOCK_OUT_REQUIRED');
+        requireThat(row.attendanceCorrection?.status!=='pending','ATTENDANCE_REVIEW_REQUIRED');
         requireThat(!row.performance||row.performance.status==='annulled','PERFORMANCE_ALREADY_LINKED');
         requireThat(!row.performanceIntent,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
         requireThat(typeof c.performanceId==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(c.performanceId)&&/^[a-f0-9]{64}$/.test(c.payloadDigest),'INVALID_COMMAND');
@@ -354,6 +388,7 @@ const TurniDomain = (() => {
           }
           requireThat(!row.performance||row.performance.status==='annulled','PERFORMANCE_ALREADY_LINKED');
           requireThat(!row.noService,'REVIEW_CLOSED');
+          requireThat(row.attendanceCorrection?.status!=='pending','ATTENDANCE_REVIEW_REQUIRED');
           // Check current AND historical links, so a voided ID cannot be reused.
           requireThat(!s.shifts.some(x=>x.id!==row.id&&x.performanceIntent&&x.performanceIntent.id===c.performanceId||(x.performanceHistory||[]).some(y=>y.id===c.performanceId)||
             x.performance&&x.performance.id===c.performanceId||(x.retiredPerformanceIds||[]).includes(c.performanceId)),'PERFORMANCE_ID_ALREADY_USED');
@@ -380,6 +415,7 @@ const TurniDomain = (() => {
         prev=copy(row);
         if(c.type==='resolveNoService') {
           requireThat(!row.performanceIntent,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
+          requireThat(!row.attendanceCorrection||row.attendanceCorrection.status==='rejected','ATTENDANCE_REVIEW_REQUIRED');
           requireThat(!row.noService,'REVIEW_CLOSED');
           row.noService={reason:text(c.reason),actorId:a.id,at:now};
         } else {
@@ -449,12 +485,13 @@ const TurniDomain = (() => {
     const performance=row.performance||null;
     let status='notClocked';
     if(punch.inAt!==null) status='clockedIn';
-    if(punch.outAt!==null) status='draftRequired';
+    if(punch.outAt!==null||row.attendanceCorrection?.status==='approved') status='draftRequired';
+    if(row.attendanceCorrection?.status==='pending')status='reviewRequired';
     if(performance) status=performance.status==='registered'?'registered':'reviewRequired';
     if(row.performanceIntent) status='reviewRequired';
     if(row.noService) status='notPerformed';
     return {status,clockInAt:punch.inAt,clockOutAt:punch.outAt,
-      performance:copy(performance),reviewReason:reviewReason(row)};
+      performance:copy(performance),reviewReason:reviewReason(row),correction:row.attendanceCorrection?copy(row.attendanceCorrection):null};
   }
   // Explain why a confirmed shift needs review without inventing timestamps
   // or interpreting a punch as a payable service.
@@ -462,7 +499,9 @@ const TurniDomain = (() => {
     if(row.status!=='confirmed'||row.noService||row.performance?.status==='registered')return null;
     if(row.performanceIntent)return ['reserved','notWritten'].includes(row.performanceIntent.phase)?'performanceNotWritten':'performanceSaveUncertain';
     if(row.performance?.status==='annulled')return 'performanceAnnulled';
-    const p=row.attendance||{inAt:null,outAt:null};
+    if(row.attendanceCorrection?.status==='pending')return 'attendanceCorrectionPending';
+    const corrected=row.attendanceCorrection?.status==='approved'?row.attendanceCorrection:null;
+    const p=corrected?{inAt:corrected.start,outAt:corrected.end}:row.attendance||{inAt:null,outAt:null};
     if(p.inAt==null&&p.outAt==null)return 'missingPerformance';
     if(p.outAt==null)return 'missingClockOut';
     if(p.inAt==null)return 'missingClockIn';
@@ -481,14 +520,16 @@ const TurniDomain = (() => {
     authenticate(a,roster);
     const row=lookup(state.shifts,shiftId); own(a,row.personId);
     requireThat(row.status==='confirmed','INVALID_TRANSITION');
-    requireThat(row.attendance&&row.attendance.outAt!==null,'CLOCK_OUT_REQUIRED');
+    requireThat(row.attendance?.outAt!=null||row.attendanceCorrection?.status==='approved','CLOCK_OUT_REQUIRED');
+    requireThat(row.attendanceCorrection?.status!=='pending','ATTENDANCE_REVIEW_REQUIRED');
     requireThat(!row.performance||row.performance.status!=='registered','PERFORMANCE_ALREADY_LINKED');
     requireThat(!row.noService,'REVIEW_CLOSED');
-    const p=row.attendance;
-    const start=minute(p.inAt),end=minute(p.outAt);
+    const p=row.attendance||{inAt:null,outAt:null};
+    const corrected=row.attendanceCorrection?.status==='approved'?row.attendanceCorrection:null;
+    const start=corrected?corrected.start:minute(p.inAt),end=corrected?corrected.end:minute(p.outAt);
     return {shiftId:row.id,personId:row.personId,revision:row.revision,
       clockInAt:p.inAt,clockOutAt:p.outAt,proposedStart:start,proposedEnd:end,
-      missingStart:start===null,requiresTimeCorrection:start===null||start>=end};
+      missingStart:start===null,requiresTimeCorrection:start===null||start>=end, ...(corrected?{approvedCorrection:true}:{})};
   }
   // Staff receives only its own entities, not raw receipts or other responses.
   // No manager-only cancellation reasons or identities are exposed to staff.
