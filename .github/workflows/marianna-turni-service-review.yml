@@ -98,6 +98,29 @@ jobs:
               console.log('LEGACY_LOCAL_PATHS',role,variant,legacy.length);
             }
             const r=C.prepare(input.web,input.head,sources);
+            // Conservative static inventory: report only identifiers already present
+            // in Git, never native-only identifiers, lines or source text.
+            const known=new Set(fs.readdirSync('backend').filter(n=>n.endsWith('.gs')).flatMap(n=>[...fs.readFileSync('backend/'+n,'utf8').matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)].map(m=>m[1])));
+            for(const role of Object.keys(r.web))for(const variant of ['web','head']){
+              const counts=new Map();
+              for(const [key,src] of Object.entries(r[variant][role])){
+                if(!key.endsWith('|SERVER_JS'))continue;
+                let fn='';
+                for(const line of src.split('\n')){
+                  const decl=/^\s*function\s+([A-Za-z_$][\w$]*)\s*\(/.exec(line);
+                  if(decl)fn=decl[1];
+                  const types=[];
+                  if(/getRange\s*\([^\n]{0,180},\s*22\s*\)/.test(line)||/getRange\s*\([^\n]{0,180}\bA\d*:V\d*\b/.test(line))types.push('fixed22');
+                  if(/getLastColumn\s*\(\s*\)[^\n]{0,40}\b22\b/.test(line))types.push('width22');
+                  if(/getDataRange\s*\(/.test(line))types.push('wholegrid');
+                  for(const type of types){
+                    const label=(known.has(fn)?fn:'UNMAPPED')+' '+type;
+                    counts.set(label,(counts.get(label)||0)+1);
+                  }
+                }
+              }
+              for(const [label,count] of [...counts].sort())console.log('CONSUMER_STATIC',role,variant,label,count);
+            }
             for(const role of Object.keys(r.web)){
               for(const candidate of [r.web[role],r.head[role]]){
                 const units=Object.entries(candidate).filter(([k])=>k.endsWith('|SERVER_JS'));
@@ -113,7 +136,7 @@ jobs:
           """
               p=subprocess.run(['node','-e',js],input=json.dumps({'web':web,'head':head,'before':before}),text=True,capture_output=True,env={'PATH':os.environ['PATH']},timeout=30)
               for line in p.stdout.splitlines():
-                  if re.fullmatch(r'APPROVAL_BASELINE_EXACT (admin|personal)',line) or re.fullmatch(r'LEGACY_LOCAL_PATHS (admin|central|personal|staff) (web|head) [0-9]+',line) or re.fullmatch(r'ANCHOR_CHECK (admin|central|personal|staff) (web|head) [a-z_]+ -?[0-9]+',line) or re.fullmatch(r'CANDIDATE_SCOPE (admin|central|personal|staff) [0-9]+',line) or line=='CANDIDATE_REVIEW_OK protected central unit; editor deltas preserved; release blocked' or re.fullmatch(r'CANDIDATE_REVIEW_STOP [A-Z_]+',line):print(line,flush=True)
+                  if re.fullmatch(r'CONSUMER_STATIC (admin|central|personal|staff) (web|head) [A-Za-z_$][\w$]* (fixed22|width22|wholegrid) [0-9]+',line) or re.fullmatch(r'APPROVAL_BASELINE_EXACT (admin|personal)',line) or re.fullmatch(r'LEGACY_LOCAL_PATHS (admin|central|personal|staff) (web|head) [0-9]+',line) or re.fullmatch(r'ANCHOR_CHECK (admin|central|personal|staff) (web|head) [a-z_]+ -?[0-9]+',line) or re.fullmatch(r'CANDIDATE_SCOPE (admin|central|personal|staff) [0-9]+',line) or line=='CANDIDATE_REVIEW_OK protected central unit; editor deltas preserved; release blocked' or re.fullmatch(r'CANDIDATE_REVIEW_STOP [A-Z_]+',line):print(line,flush=True)
               require(p.returncode==0,'candidate_review_failed')
               print('READ_ONLY_REVIEW_COMPLETE; no publication or mutation',flush=True)
           except Exception as e:
