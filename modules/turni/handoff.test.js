@@ -85,3 +85,14 @@ test('paused, disabled, stale or uncertain notification never blindly retries',(
  }
  const f=fixture(false);f.time(at('09:00'));const n=notice(f);n.disable();n.app().run();assert.equal(n.attempts(),0);
 });
+
+test('legacy evidence requires original exact row and audit, unique ID, current non-annulled record',()=>{
+ const E=require('./legacy-evidence'),payload=handoff(fixture()).request.payload;
+ const row={...payload,source:'Area personale TEST',verificationStatus:'In attesa'};
+ const audit={id:payload.id,operation:'REGISTRA_PRESTAZIONE_TEST',role:'assistente',identity:'staff-a'};
+ const q={performanceId:payload.id,personId:staff.id,shiftId:'shift',originalActorId:staff.id,originalActorRole:'staff',expectedDigest:digest(H.canonical(H.normalized(payload)))};
+ assert.equal(E.verify(H,digest,q,[row],[{...row,start:'09:45'}],[audit]).status,'registered');
+ for(const [raw,effective,events] of [
+  [[row,row],[row],[audit]],[[row],[{...row,verificationStatus:'Annullato'}],[audit]],[[{...row,notes:'changed'}],[row],[audit]],[[row],[row],[]],[[row],[row],[{...audit,identity:'staff-b'}]],[[{...row,id:'different'}],[row],[audit]]
+ ])assert.throws(()=>E.verify(H,digest,q,raw,effective,events));
+});
