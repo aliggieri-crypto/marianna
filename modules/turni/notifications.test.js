@@ -206,3 +206,21 @@ test('staff reminders require a separate channel and explicitly configured uniqu
  assert.equal(d.get(a.id),'a@example.invalid');assert.equal(d.has('staff-b'),false);
  for(const x of [{'other':'a@example.invalid'},{'staff-a':'bad'},{'staff-a':'admin@example.invalid'},{'staff-a':'a@example.invalid','staff-b':'a@example.invalid'},{}])err(()=>Q.staffDirectory(x,roster,['admin@example.invalid']),'INVALID_RECIPIENTS');
 });
+
+test('availability bell is scoped to invited staff and managers; journal mail projection contains no due reminders',()=>{
+ const names={'staff-a':'Fixture A','staff-b':'Fixture B'};
+ const s=apply(shift(),admin,{id:'req-open',type:'openAvailability',entityId:'request-a',from:'2026-12-16',to:'2026-12-20',recipients:[a.id]});
+ const t0=at('08:30'),x=B.project(D,s,a,roster,names,t0,cfg,hash);
+ assert.ok(x.some(e=>e.title==='Richiesta di disponibilità'&&e.target.kind==='request'&&e.target.id==='request-a'));
+ assert.ok(x.some(e=>e.title==='Promemoria del prossimo turno'&&e.target.kind==='shift'&&e.target.id==='shift-a'));
+ assert.ok(x.every(e=>e.mailActor===undefined));
+ assert.deepEqual(B.project(D,s,{role:'staff',id:'staff-b'},roster,names,t0,cfg,hash),[]);
+ const answered=apply(s,a,{id:'req-answer',type:'answerAvailability',entityId:'request-a',expectedRevision:0,status:'unavailable',slots:[]});
+ const mail=B.project(D,answered,admin,roster,names,at('12:00'),cfg,hash,true);
+ assert.equal(mail.length,1);assert.equal(mail[0].title,'Disponibilità aggiornata');assert.equal(mail[0].mailActor,a.id);
+ assert.deepEqual(mail[0].target,{kind:'request',id:'request-a'});
+ const closed=apply(answered,admin,{id:'req-close',type:'closeAvailability',entityId:'request-a',expectedRevision:2,cancel:true});
+ const notice=B.project(D,closed,a,roster,names,t0,cfg,hash);
+ assert.ok(notice.some(e=>e.title==='Richiesta di disponibilità annullata'));
+ assert.ok(!notice.some(e=>e.title==='Disponibilità aggiornata'));
+});
