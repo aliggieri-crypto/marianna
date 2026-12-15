@@ -46,6 +46,7 @@ jobs:
           node --check modules/turni/portal-ui.js
           node --check modules/turni/portal-patch.js
           node --check modules/turni/performance-handoff.js
+          node --check modules/turni/legacy-evidence.js
           node --check modules/turni/notice-dispatch.js
           node --check modules/turni/handoff.test.js
       - name: Synthetic functional tests
