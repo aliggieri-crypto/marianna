@@ -60,6 +60,9 @@ const TurniCandidate=(()=>{
   // Never inject them into the shared notification source or due-review path.
   c[noticeKey]=once(c[noticeKey],'unseen=events.filter(e=>e.actor!==who&&!handled.has(who+\'|\'+e.key));','unseen=events.concat(turniJournalMailEventsTest_(book,who,lock)).sort((a,b)=>a.time-b.time).filter(e=>e.actor!==who&&!handled.has(who+\'|\'+e.key));');
   c[noticeKey]=once(c[noticeKey],'events.filter(e=>e.actor!==who&&!handled.has(who+\'|\'+e.key)).forEach(e=>{','events.concat(turniJournalMailEventsTest_(book,who,lock,true)).filter(e=>e.actor!==who&&!handled.has(who+\'|\'+e.key)).forEach(e=>{');
+  // Count staff journal backlog using its own stable identity and cutover.
+  // Recovery is editor-owner only, under the same lock as the legacy check.
+  c[noticeKey]=once(c[noticeKey],"  const triggers=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='inviaNotificheProgrammateTest');","  pending+=turniStaffJournalBacklogTest_(book,lock,handled);\n  const triggers=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='inviaNotificheProgrammateTest');");
   // Bell-only events never enter notifEventsTest_, which feeds legacy mail.
   const commonKey=key('NotificheComuniTest');let common=c[commonKey];
   common=once(common,'function notifViewTest_(e,role,read){','function notifViewTest_(e,role,read){\n if(e.turni===true)return {id:e.key,at:new Date(e.time).toISOString(),title:e.title,detail:e.detail,read,section:\'turniplan\',...(e.target?{target:e.target}:{})};');
