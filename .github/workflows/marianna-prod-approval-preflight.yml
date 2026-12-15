@@ -1,0 +1,38 @@
+name: Marianna PROD - preflight isolated approval fix
+on:
+  push:
+    branches: [prod]
+    paths: ['.github/workflows/marianna-prod-approval-preflight.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-prod-release
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/prod' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-prod
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: eb5f851640cf736c37dc5f2cbc8ce1018908c680
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -m py_compile tools/approval-prod-preflight.py
+      - name: Verify native PROD and exact tested candidate, signed status and journal
+        env:
+          REVIEWED_PREFLIGHT_SHA: eb5f851640cf736c37dc5f2cbc8ce1018908c680
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          READ_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_READ }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_APPROVAZIONI }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_PROD_ARCHIVIO }}
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_RELEASE_JOURNAL_CREDENTIALS }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_RELEASE_JOURNAL_DOC_ID }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_PROD }}
+        run: python3 tools/approval-prod-preflight.py
