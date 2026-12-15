@@ -55,7 +55,13 @@ const TurniLegacyAdapter=(()=>{
    check(raw.person===q.personId&&current.length===1&&current[0].person===q.personId&&['In attesa','Approvato'].includes(raw.verificationStatus)&&['In attesa','Approvato'].includes(current[0].verificationStatus),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
    // The manager's explicit association is distinct from a reservation.
    // Return only the evidence needed by the domain, never the legacy row.
-   return {id:q.performanceId,personId:q.personId,shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered'};
+   const result={id:q.performanceId,personId:q.personId,shiftId:q.shiftId,origin:'explicitManualAssociation',status:'registered'};
+   if(q.preview===true){
+    const row=current[0],fingerprint=digest(H.canonical({payload:H.normalized(row),source:row.source,state:row.verificationStatus,registrationRole:role,registrationActor:identity}));
+    check(/^[a-f0-9]{64}$/.test(fingerprint),'INVALID_PERFORMANCE_EVIDENCE');
+    return {...result,preview:{performanceId:row.id,date:row.date,start:row.start,end:row.end,activity:row.activity,state:row.verificationStatus,fingerprint}};
+   }
+   return result;
   }
   function unused(id){
    const {sh,audit}=sheets();
