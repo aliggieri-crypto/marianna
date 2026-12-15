@@ -341,7 +341,71 @@ const TurniDomain = (() => {
     return {scheduledNow:shifts.filter(x=>x.start<=now&&now<x.end),
       next:shifts.filter(x=>x.start>now).slice(0,2)};
   }
+  // Internal scheduler API: trusted configuration, clock, recipients and state.
+  // No transport here. Persist claims by CAS before contacting any channel.
+  function notificationPlan(state,now,config,adminIds,roster) {
+    requireThat(Number.isSafeInteger(now)&&Number.isFinite(new Date(now).getTime()),'INVALID_CLOCK');
+    requireThat(config&&Number.isSafeInteger(config.reminderMinutes)&&config.reminderMinutes>=0&&config.reminderMinutes<=10080&&
+      Number.isSafeInteger(config.graceMinutes)&&config.graceMinutes>=0&&config.graceMinutes<=10080,'INVALID_NOTICE_CONFIG');
+    // Operational cutover: don't send reminders/alerts for previously ended
+    // shifts when the scheduler is enabled. Set explicitly at deployment.
+    requireThat(Number.isSafeInteger(config.activeFrom)&&Number.isFinite(new Date(config.activeFrom).getTime()),'INVALID_NOTICE_CONFIG');
+    for(const list of [adminIds,roster]) {
+      requireThat(Array.isArray(list)&&new Set(list).size===list.length,'INVALID_RECIPIENTS');
+      list.forEach(id);
+    }
+    const ledger=state.notificationLedger||[];
+    const reviews=[],candidates=[];
+    if(now<config.activeFrom) return {reviews,candidates};
+    function add(row,kind,reason,due,recipients,occurrence) {
+      for(const recipientId of recipients) for(const channel of ['email','portal']) {
+        const key=JSON.stringify([row.id,row.personId,row.start,row.end,kind,occurrence,recipientId,channel]);
+        if(ledger.some(x=>x.key===key)) continue;
+        candidates.push({key,shiftId:row.id,personId:row.personId,kind,reason,due,recipientId,channel});
+      }
+    }
+    for(const row of state.shifts) {
+      if(row.status!=='confirmed'||row.noService||row.performance&&row.performance.status==='registered') continue;
+      const att=attendanceView(row);
+      const reviewCycle=row.reviewCycle||0;
+      if(row.end>=config.activeFrom&&now>=row.end+config.graceMinutes*60000) {
+        const reason=att.status==='reviewRequired'?'performanceAnnulled':
+          att.status==='draftRequired'?'draftNotSaved':
+          att.status==='clockedIn'?'missingClockOut':'missingPerformance';
+        reviews.push({shiftId:row.id,personId:row.personId,reason,due:row.end+config.graceMinutes*60000});
+        const occurrence=JSON.stringify([reviewCycle,row.performance?row.performance.id:null]);
+        add(row,'review',reason,row.end+config.graceMinutes*60000,adminIds,occurrence);
+      } else if(row.start>=config.activeFrom&&now>=row.start-config.reminderMinutes*60000&&now<row.start&&
+        att.status==='notClocked'&&!row.impediment&&roster.includes(row.personId)&&config.reminderMinutes>0) {
+        add(row,'reminder','upcomingShift',row.start-config.reminderMinutes*60000,[row.personId],'initial');
+      }
+    }
+    return {reviews,candidates};
+  }
+  function claimNotification(state,expectedVersion,key,now,config,adminIds,roster) {
+    requireThat(state.version===expectedVersion,'STALE_STATE');
+    const candidate=notificationPlan(state,now,config,adminIds,roster).candidates.find(x=>x.key===key);
+    requireThat(candidate,'NOTICE_NOT_ELIGIBLE');
+    const s=copy(state);
+    s.notificationLedger=(s.notificationLedger||[]).concat([{...candidate,status:'claimed',claimedAt:now}]);
+    s.version++;
+    return {state:s,notice:copy(candidate)};
+  }
+  function recordNotificationOutcome(state,expectedVersion,key,status,now) {
+    requireThat(Number.isSafeInteger(now)&&Number.isFinite(new Date(now).getTime()),'INVALID_CLOCK');
+    requireThat(['sent','uncertain'].includes(status),'INVALID_NOTICE_OUTCOME');
+    requireThat(state.version===expectedVersion,'STALE_STATE');
+    const matches=(state.notificationLedger||[]).filter(x=>x.key===key);
+    requireThat(matches.length===1,'NOTICE_NOT_CLAIMED');
+    const old=matches[0];
+    requireThat(now>=old.claimedAt,'INVALID_CLOCK_ORDER');
+    if(old.status===status) return {state,replayed:true};
+    requireThat(old.status==='claimed','NOTICE_OUTCOME_FINAL');
+    const s=copy(state),entry=s.notificationLedger.find(x=>x.key===key);
+    entry.status=status; entry.finishedAt=now; s.version++;
+    return {state:s,replayed:false};
+  }
   return Object.freeze({empty,instant,interval,overlaps,apply,view,upcoming,
-    recordVerifiedPerformance,performanceDraft,attendanceView});
+    recordVerifiedPerformance,performanceDraft,attendanceView,notificationPlan,claimNotification,recordNotificationOutcome});
 })();
 if(typeof module!=='undefined'&&module.exports) module.exports=TurniDomain;
