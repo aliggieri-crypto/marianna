@@ -26,6 +26,7 @@ mock=r"""
  }
  apply(admin,{id:'fixture-request',type:'openAvailability',entityId:'request-one',from:'2026-12-15',to:'2026-12-20',recipients:roster});
  if(role!=='staff'){
+  apply(admin,{id:'fixture-night-assoc',type:'createShift',entityId:'night-assoc',personId:'sara',start:'2026-12-14T22:00+01:00',end:'2026-12-15T06:00+01:00',mode:'agreed'});
   apply(admin,{id:'fixture-recovery',type:'createShift',entityId:'recovery',personId:'sara',start:'2026-12-15T12:15+01:00',end:'2026-12-15T13:15+01:00',mode:'agreed'});
   apply(staff,{id:'fixture-recovery-in',type:'clockIn',entityId:'recovery',expectedRevision:1},Date.parse('2026-12-15T12:15+01:00'));
   apply(staff,{id:'fixture-recovery-out',type:'clockOut',entityId:'recovery',expectedRevision:2},Date.parse('2026-12-15T13:15+01:00'));
@@ -70,12 +71,12 @@ mock=r"""
     if(op==='associationoptions'){
      const row=state.shifts.find(s=>s.id===payload.shiftId);
      if(role==='staff'||!row||row.revision!==payload.expectedRevision||row.performance)return ok({test:true,ok:false,code:'ACCESS_DENIED'});
-     return ok({test:true,ok:true,role,data:{shiftId:row.id,revision:row.revision,personId:row.personId,date:payload.date,options:[{performanceId:'11111111-1111-4111-8111-111111111111',date:payload.date,start:'09:00',end:'10:00',activity:'Assistenza',state:'Approvato'}]}});
+     return ok({test:true,ok:true,role,data:{shiftId:row.id,revision:row.revision,personId:row.personId,date:payload.date,options:[row.id==='night-assoc'?{performanceId:'55555555-5555-4555-8555-555555555555',date:'2026-12-14',start:'22:00',end:'06:00',startLocal:'2026-12-14T22:00+01:00',endLocal:'2026-12-15T06:00+01:00',activity:'Assistenza',state:'Approvato'}:{performanceId:'11111111-1111-4111-8111-111111111111',date:payload.date,start:'09:00',end:'10:00',activity:'Assistenza',state:'Approvato'}]}});
     }
     if(op==='associationpreview'||op==='associate'){
-     const row=state.shifts.find(s=>s.id===payload.shiftId),id='11111111-1111-4111-8111-111111111111';
+     const row=state.shifts.find(s=>s.id===payload.shiftId),night=row?.id==='night-assoc',id=night?'55555555-5555-4555-8555-555555555555':'11111111-1111-4111-8111-111111111111';
      if(role==='staff'||!row||row.revision!==payload.expectedRevision||payload.performanceId!==id||row.performance)return ok({test:true,ok:false,code:'ACCESS_DENIED'});
-     if(op==='associationpreview')return ok({test:true,ok:true,role,data:{shiftId:row.id,revision:row.revision,personId:row.personId,performanceId:id,date:'2026-12-15',start:'09:00',end:'10:00',activity:'Assistenza',state:'Approvato',fingerprint:'a'.repeat(64)}});
+     if(op==='associationpreview')return ok({test:true,ok:true,role,data:{shiftId:row.id,revision:row.revision,personId:row.personId,performanceId:id,...(night?{date:'2026-12-14',start:'22:00',end:'06:00',startLocal:'2026-12-14T22:00+01:00',endLocal:'2026-12-15T06:00+01:00'}:{date:'2026-12-15',start:'09:00',end:'10:00'}),activity:'Assistenza',state:'Approvato',fingerprint:'a'.repeat(64)}});
      if(payload.fingerprint!=='a'.repeat(64))return fail({message:'Invalid confirmation'});
      try{state=D.recordVerifiedPerformance(state,actor,{id:payload.operationId,type:'linkPerformance',entityId:row.id,expectedRevision:row.revision,performanceId:id},now,roster,{id,shiftId:row.id,personId:row.personId,status:'registered',origin:'explicitManualAssociation'}).state;
      return ok({test:true,ok:true,role,data:{status:'linked'}});}catch(e){return fail({message:'Invalid association'});}
@@ -266,6 +267,18 @@ with tempfile.TemporaryDirectory() as temp,sync_playwright() as pw:
             expect(panel.locator(".tu-detail").first).to_contain_text("Confermato")
             expect(panel.locator(".tu-detail").first).to_contain_text("Da verificare")
             print("PORTAL_VOID_LINK_OK",role,flush=True)
+            panel.locator("[data-turni-shift=night-assoc]").first.click()
+            expect(panel.get_by_label("Data della prestazione (gg/mm/aaaa)")).to_have_value("14/12/2026")
+            panel.get_by_role("button",name="Cerca prestazioni",exact=True).click()
+            panel.get_by_role("button",name=__import__("re").compile(r"Verifica 14/12/2026 22:00")).click()
+            expect(panel.get_by_role("button",name="Conferma associazione",exact=True)).to_be_visible()
+            expect(panel.locator(".tu-detail").first).to_contain_text("15/12/2026 06:00 (UTC+01:00)")
+            expect(panel.locator(".tu-detail").first).to_contain_text("480 minuti")
+            page.screenshot(path=str(screens/(role+"-extended-association.png")),full_page=True)
+            panel.get_by_role("button",name="Conferma associazione",exact=True).click()
+            expect(panel.locator(".tu-status")).to_contain_text("Prestazione esistente associata")
+            assert page.evaluate("window.turniCalls.filter(x=>x.op==='associate'&&x.payload.shiftId==='night-assoc').length===1 && window.turniCalls.filter(x=>x.op==='save').length===0")
+            print("PORTAL_EXTENDED_ASSOCIATION_OK",role,flush=True)
             panel.locator("[data-turni-shift=recovery]").click()
             expect(panel.get_by_role("button",name="Cerca prestazioni",exact=True)).to_have_count(0)
             form=panel.locator("details").filter(has=page.get_by_text("Sblocca registrazione non eseguita",exact=True))
