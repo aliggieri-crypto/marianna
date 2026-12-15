@@ -55,7 +55,7 @@ const TurniCandidate=(()=>{
   c[registrationKey]=registration;
   const noticeKey=key('NotifichePonteTest');
   const runAnchor='return notifMaintenanceRunTest_(props,inviaNotificheCorpoTest_);';
-  c[noticeKey]=once(c[noticeKey],runAnchor,"return notifMaintenanceRunTest_(props,()=>{const result=inviaNotificheCorpoTest_();try{turniSyncLinkedTest_();turniNoticeTickTest_();}catch(e){console.error('Avvisi turni TEST non confermati.');}return result;});");
+  c[noticeKey]=once(c[noticeKey],runAnchor,"return notifMaintenanceRunTest_(props,()=>{const result=inviaNotificheCorpoTest_();try{turniSyncLinkedTest_();turniNoticeTickTest_();}catch(e){console.error('Avvisi turni TEST non confermati.');}try{turniStaffJournalTickTest_();}catch(e){console.error('Variazioni turni TEST non confermate.');}return result;});");
   // Journal notices join the existing recipient-specific mail selection.
   // Never inject them into the shared notification source or due-review path.
   c[noticeKey]=once(c[noticeKey],'unseen=events.filter(e=>e.actor!==who&&!handled.has(who+\'|\'+e.key));','unseen=events.concat(turniJournalMailEventsTest_(book,who,lock)).sort((a,b)=>a.time-b.time).filter(e=>e.actor!==who&&!handled.has(who+\'|\'+e.key));');
