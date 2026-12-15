@@ -113,6 +113,14 @@ const TurniPerformanceHandoff=(()=>{
   }
   // Private manager operations. The preview is read-only and the confirmed
   // fingerprint is checked again inside the writer lock.
+  function correctionFields(row){
+   check(row.attendanceCorrection?.status!=='pending','ATTENDANCE_REVIEW_REQUIRED');
+   if(row.attendanceCorrection?.status!=='approved')return null;
+   const p=row.attendanceCorrection;
+   const d=integration.draftForLegacy(domain,{personId:row.personId,proposedStart:p.start,proposedEnd:p.end,missingStart:false,requiresTimeCorrection:false});
+   check(d.legacyFields,'PERFORMANCE_DRAFT_REVIEW_REQUIRED');return d.legacyFields;
+  }
+  const matchesCorrection=(f,p)=>!f||p&&p.date===f.date&&p.start===f.start&&p.end===f.end;
   function listManual(actor,roster,request){
    check(actor&&['admin','owner'].includes(actor.role)&&authorize(actor)===true,'FORBIDDEN');
    check(typeof readManualCandidates==='function','SERVER_NOT_CONFIGURED');
@@ -124,9 +132,10 @@ const TurniPerformanceHandoff=(()=>{
     const row=state.shifts.find(s=>s.id===request.shiftId);
     check(row&&row.revision===request.expectedRevision&&row.status==='confirmed'&&!row.noService&&!row.performanceIntent&&(!row.performance||row.performance.status==='annulled'),'PERFORMANCE_SAVE_REVIEW_REQUIRED');
     const excludedIds=state.shifts.flatMap(s=>[s.performanceIntent?.id,s.performance?.id,...(s.performanceHistory||[]).map(p=>p.id),...(s.retiredPerformanceIds||[])]).filter(Boolean);
+    const correction=correctionFields(row);
     const list=readManualCandidates({personId:row.personId,date:request.date,excludedIds});
     check(Array.isArray(list)&&list.length<=20&&list.every(p=>p&&uuid(p.performanceId)&&p.date===request.date&&!excludedIds.includes(p.performanceId)&&['start','end','activity','state'].every(k=>typeof p[k]==='string')),'INVALID_PERFORMANCE_EVIDENCE');
-    return {shiftId:row.id,revision:row.revision,personId:row.personId,date:request.date,options:list.map(({performanceId,date,start,end,activity,state})=>({performanceId,date,start,end,activity,state}))};
+    return {shiftId:row.id,revision:row.revision,personId:row.personId,date:request.date,options:list.filter(p=>matchesCorrection(correction,p)).map(({performanceId,date,start,end,activity,state})=>({performanceId,date,start,end,activity,state}))};
    });
   }
   function previewManual(actor,roster,request){
@@ -140,6 +149,7 @@ const TurniPerformanceHandoff=(()=>{
     check(!state.shifts.some(s=>s.performanceIntent?.id===request.performanceId||s.performance?.id===request.performanceId||(s.performanceHistory||[]).some(p=>p.id===request.performanceId)||(s.retiredPerformanceIds||[]).includes(request.performanceId)),'PERFORMANCE_ID_ALREADY_USED');
     const e=readManualAssociation({shiftId:row.id,personId:row.personId,performanceId:request.performanceId,operation:'linkPerformance',preview:true});
     check(e&&e.id===request.performanceId&&e.personId===row.personId&&e.shiftId===row.id&&e.origin==='explicitManualAssociation'&&e.status==='registered'&&e.preview?.performanceId===e.id&&/^[a-f0-9]{64}$/.test(e.preview.fingerprint),'INVALID_PERFORMANCE_EVIDENCE');
+    check(matchesCorrection(correctionFields(row),e.preview),'ATTENDANCE_REVIEW_REQUIRED');
     const {performanceId,date,start,end,activity,state:verificationState,fingerprint}=e.preview;
     return {shiftId:row.id,revision:row.revision,personId:row.personId,performanceId,date,start,end,activity,state:verificationState,fingerprint};
    });
@@ -148,14 +158,16 @@ const TurniPerformanceHandoff=(()=>{
    check(actor&&['admin','owner'].includes(actor.role)&&authorize(actor)===true,'FORBIDDEN');
    check(typeof readManualAssociation==='function','SERVER_NOT_CONFIGURED');
    check(request&&['expectedRevision,operationId,performanceId,shiftId','expectedRevision,fingerprint,operationId,performanceId,shiftId'].includes(Object.keys(request).sort().join(','))&&uuid(request.operationId)&&uuid(request.performanceId)&&typeof request.shiftId==='string'&&Number.isSafeInteger(request.expectedRevision),'INVALID_COMMAND');
-   repository.recordPerformance(actor,{id:request.operationId,type:'linkPerformance',entityId:request.shiftId,expectedRevision:request.expectedRevision,performanceId:request.performanceId},clock(),roster,q=>{
+   repository.recordPerformance(actor,{id:request.operationId,type:'linkPerformance',entityId:request.shiftId,expectedRevision:request.expectedRevision,performanceId:request.performanceId},clock(),roster,(q,row)=>{
     check(authorize(actor)===true,'FORBIDDEN');
+    const correction=correctionFields(row);
     const confirmed=Object.hasOwn(request,'fingerprint');
     if(confirmed)check(typeof request.fingerprint==='string'&&/^[a-f0-9]{64}$/.test(request.fingerprint),'INVALID_COMMAND');
-    const e=readManualAssociation(confirmed?{...q,preview:true}:q);
+    const e=readManualAssociation(confirmed||correction?{...q,preview:true}:q);
+    check(matchesCorrection(correction,e?.preview),'ATTENDANCE_REVIEW_REQUIRED');
     if(confirmed)check(e?.preview?.fingerprint===request.fingerprint,'PERFORMANCE_SAVE_REVIEW_REQUIRED');
     check(e&&e.id===q.performanceId&&e.personId===q.personId&&e.shiftId===q.shiftId&&e.origin==='explicitManualAssociation'&&e.status==='registered','INVALID_PERFORMANCE_EVIDENCE');
-    return e;
+    return correction?{...e,approvedInterval:{start:row.attendanceCorrection.start,end:row.attendanceCorrection.end}}:e;
    });
    return {status:'linked'};
   }
