@@ -15,7 +15,7 @@ const TurniCandidate=(()=>{
  };
  const appendActions=(source,anchor,actions)=>once(source,anchor,anchor+','+actions.map(x=>"'"+x+"'").join(','));
  const key=(name,type='SERVER_JS')=>name+'|'+type;
- const centralKey=key('Codice'),adminKey=key('PonteAdminClientTest'),ownerKey=key('PonteIdentitaMariannaTest'),staffKey=key('Codice'),helperKey=key('TurniBridgeCandidateTest');
+ const centralKey=key('Codice'),adminKey=key('PonteAdminClientTest'),ownerKey=key('Codice'),staffKey=key('Codice'),helperKey=key('TurniBridgeCandidateTest');
  const manifest=key('appsscript','JSON');
  const deltaExpected={central:[key('AttivaCorrezioniTest'),key('VerificaCanaleCorrezioniTest'),manifest],admin:[],personal:[],staff:[key('VerificaCanaleCorrezioniTest')]};
  function diff(a,b){return [...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>a[k]!==b[k]).sort();}
