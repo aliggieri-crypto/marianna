@@ -16,8 +16,8 @@ const TurniPerformanceHandoff=(()=>{
   check(uuid(out.id)&&keys.slice(1,8).every(k=>typeof out[k]==='string')&&Number.isSafeInteger(out.ticketCents)&&typeof out.withForfait==='boolean','INVALID_COMMAND');
   return out;
  }
- function create({repository,domain,integration,digest,clock,authorize,validateLegacy,saveLegacy,readAuthoritative}){
-  check(repository&&[digest,clock,authorize,validateLegacy,saveLegacy,readAuthoritative].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
+ function create({repository,domain,integration,digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative}){
+  check(repository&&[digest,clock,authorize,validateLegacy,assertUnused,saveLegacy,readAuthoritative].every(f=>typeof f==='function'),'SERVER_NOT_CONFIGURED');
   const hash=v=>{const h=digest(canonical(v));check(/^[a-f0-9]{64}$/.test(h),'INVALID_DIGEST');return h;};
   function reconcile(actor,roster,shiftId){
    check(authorize(actor)===true,'FORBIDDEN');
@@ -56,6 +56,7 @@ const TurniPerformanceHandoff=(()=>{
     check(base.legacyFields,'PERFORMANCE_DRAFT_REVIEW_REQUIRED');
     check(payload.person===draft.personId&&payload.date===base.legacyFields.date,'INVALID_COMMAND');
     check(hash(normalized(validateLegacy({...payload},actor)))===digestValue,'INVALID_COMMAND');
+    check(assertUnused(payload.id,actor)===true,'PERFORMANCE_ID_ALREADY_USED');
     const offsets=t=>['+01:00','+02:00'].filter(o=>{try{domain.instant(payload.date+'T'+t+o);return true;}catch(e){return false;}});
     const startOffsets=offsets(payload.start),endOffsets=offsets(payload.end);
     check(startOffsets.length===1&&endOffsets.length===1&&startOffsets[0]===endOffsets[0]&&payload.start<payload.end,'PERFORMANCE_DRAFT_REVIEW_REQUIRED');
