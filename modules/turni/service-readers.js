@@ -40,6 +40,7 @@ function patch(sources){
  let s=out['PonteArchivioPrivatoTest.gs'];
  s=once(s,'const rows=shifts.getLastRow()>1?\n    shifts.getRange(2,1,shifts.getLastRow()-1,22).getValues():[];', 'const rows=turniExtendedRows_(shifts);');
  s=once(s,'const a=timeMinutes(start),b=timeMinutes(end);\n    if(a===null||b===null||b<=a){','const a=timeMinutes(start),b=timeMinutes(end),interval=turniServiceInterval_(r,date,start,end),elapsed=interval?interval.minutes:a!==null&&b!==null&&b>a?b-a:null;\n    if(elapsed===null){');
+ s=once(s,'    if(elapsed===null){',"    if(interval&&interval.endMs>Date.now()){excluded.push({id:id,date:date,reason:'Prestazione non conclusa'});return;}\n    if(elapsed===null){");
  s=once(s,'calcolaCompensoPrestazionePonteTest_(r,b-a,rate)','calcolaCompensoPrestazionePonteTest_(r,elapsed,rate)');
  s=once(s,'minutes:b-a,cents:amount','minutes:elapsed,cents:amount,...(interval?{endDate:interval.endDate,startLocal:interval.startLocal,endLocal:interval.endLocal}:{})');
  s=once(s,'cents+=amount;minutes+=b-a;','cents+=amount;minutes+=elapsed;');
@@ -48,7 +49,7 @@ function patch(sources){
  out['PonteArchivioPrivatoTest.gs']=s;
  s=out['PagamentiCentraliPonteTest.gs'];
  s=once(s,'const rows=prest.getLastRow()>1?\n      prest.getRange(2,1,prest.getLastRow()-1,22).getValues():[];','const rows=turniExtendedRows_(prest);');
- s=once(s,"if(dataPonte_(row[2])>paymentDate)throw Error('La data del pagamento precede una prestazione selezionata.');","const interval=turniServiceInterval_(row,dataPonte_(row[2]),turniServiceClock_(row[5]),turniServiceClock_(row[6]));\n      if((interval?interval.endDate:dataPonte_(row[2]))>paymentDate)throw Error('La data del pagamento precede una prestazione selezionata.');\n      if(interval&&interval.minutes!==item.minutes)throw Error('Durata prestazione cambiata.');");
+ s=once(s,"if(dataPonte_(row[2])>paymentDate)throw Error('La data del pagamento precede una prestazione selezionata.');","const interval=turniServiceInterval_(row,dataPonte_(row[2]),turniServiceClock_(row[5]),turniServiceClock_(row[6]));\n      if((interval?interval.endDate:dataPonte_(row[2]))>paymentDate)throw Error('La data del pagamento precede una prestazione selezionata.');\n      if(interval&&interval.endMs>Date.now())throw Error('Prestazione non conclusa.');\n      if(interval&&interval.minutes!==item.minutes)throw Error('Durata prestazione cambiata.');");
  s=once(s,"if(startTime===null||endTime===null||endTime<=startTime)","if(turniServiceDuration_(raw,startTime!==null&&endTime!==null&&endTime>startTime?endTime-startTime:null,dataPonte_(raw[2]),turniServiceClock_(raw[5]),turniServiceClock_(raw[6]))===null)");
  out['PagamentiCentraliPonteTest.gs']=s;
  // Report model and monte ore, central copy; staff sharedRead and historical
