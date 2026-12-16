@@ -459,7 +459,7 @@ async function boundDocsFixture(){
   if(method==='GET'){
    assert.equal(parsed.search,'?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS');
    if(mode==='forwardDenied'&&key==='forward')return {status:403,body:{}};
-   return {status:200,body:{documentId:c.documentId,title:c.title,revisionId:String(s.revision),tabs:[{tabProperties:{tabId:c.tabId,title:c.tabTitle},documentTab:{body:{content:[{paragraph:{elements:[{textRun:{content:s.text}}]}}]}}}]}};
+   return {status:200,body:{documentId:c.documentId,title:c.title,revisionId:String(s.revision),tabs:[{tabProperties:{tabId:c.tabId,title:c.tabTitle},documentTab:{body:{content:[{endIndex:1,sectionBreak:{sectionStyle:{sectionType:'CONTINUOUS'}}},{paragraph:{elements:[{textRun:{content:s.text}}]}}]}}}]}};
   }
   assert.equal(method,'POST');assert.equal(match[2],':batchUpdate');assert.notEqual(key,'forward');
   assert.equal(parsed.search,'');assert.equal(body.writeControl.requiredRevisionId,String(s.revision));assert.equal(body.requests.length,1);
@@ -507,6 +507,13 @@ test('bound recovery reconciles neither failed anchor CAS nor uncertain write or
    assert.deepEqual(f.requests,['anchor']);
   }
  }
+});
+
+test('native Docs leading section break is accepted but later breaks or mixed elements are not ignored',()=>{
+ const {plainParagraphs}=require('./staging-doc-body'),p={paragraph:{elements:[{textRun:{content:'fixture'}}]}},b={endIndex:1,sectionBreak:{sectionStyle:{sectionType:'CONTINUOUS'}}};
+ assert.deepEqual(plainParagraphs([b,p]),[p]);assert.deepEqual(plainParagraphs([p,b]),[p,b]);
+ assert.deepEqual(plainParagraphs([{...b,paragraph:p.paragraph},p]),[{...b,paragraph:p.paragraph},p]);
+ assert.deepEqual(plainParagraphs([{...b,endIndex:2},p]),[{...b,endIndex:2},p]);
 });
 
 const Diagnostic=require('./staging-diagnostic-plan');
