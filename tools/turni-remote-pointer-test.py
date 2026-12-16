@@ -1,0 +1,86 @@
+"""Synthetic tests of pointer-only release and recovery."""
+import copy,runpy,unittest
+from pathlib import Path
+here=Path(__file__).parent
+m=runpy.run_path(str(here/"turni-remote-pointer.py"))
+F=runpy.run_path(str(here/"turni-remote-release-test.py"))["Fixture"]
+
+class Fixture(F):
+    def __init__(self):
+        super().__init__()
+        self.listing.append({"version":61,"description":m["MARKER"]})
+        self.native[("central",61)]=copy.deepcopy(self.candidate)
+        prior=m["r"]["prepare"](self.initial,self.backups,self.listing[:-1],self.candidate,self.head_candidate,m["old"]["PLAN_COMMIT"])
+        # Test fixture only. Production pin stays immutable.
+        m["old"]["FINGERPRINT"]=prior["fingerprint"]
+        self.plan=m["prepare"](self.initial,self.backups,self.listing,self.candidate,self.head_candidate,self.native[("central",61)],self.commit)
+        self.approved.update(operation=m["OP"],fingerprint=self.plan["fingerprint"])
+    def point(self,source,dest):
+        assert self.paused
+        s=self.states["central"];assert s.version==source and s.editor==self.backups["central"]
+        self.event("point_"+str(dest),"pointer_intent" if dest==61 else "rollback_intent")
+        s.version=dest;s.published=copy.deepcopy(self.native[("central",dest)])
+    def diagnostic(self,v):
+        self.event("diagnostic","pointer_verified")
+        return {"environment":"TEST","role":"central","off":True,"archive":{"width":22,"headerVerified":True},"maintenance":{"idle":True,"paused":True},"triggerCount":1,"runtime":None}
+    def run(self):
+        return m["execute"](self,self.plan,self.initial,self.backups,self.candidate,self.head_candidate,self.approval,self,self,self.diagnostic,clock=lambda:self.now,sleep=lambda _:None)
+    def recovery(self):
+        self.entries=[]
+        return m["recover"](self,self.plan,self.initial,self.backups,self.candidate,self.request,self.approved["expires"],self,self,permit=lambda:True)
+    def put_editor(self,*a):raise AssertionError("editor mutation forbidden")
+    def create_version(self,*a):raise AssertionError("native version creation forbidden")
+
+class Tests(unittest.TestCase):
+    def test_only_pointer_changes(self):
+        f=Fixture();out=f.run()
+        self.assertEqual(out["version"],61)
+        self.assertFalse(out["turniAllowed"])
+        self.assertEqual(f.events,["pause","point_61","diagnostic","resume"])
+        self.assertEqual([x["phase"] for x in f.entries],list(m["PHASES"]))
+        self.assertEqual(f.states["central"].editor,f.initial["central"].editor)
+        for role in m["ROLES"][1:]:self.assertEqual(f.states[role],f.initial[role])
+    def test_drift_blocks_before_pause(self):
+        for kind in ("head","native","other","inventory"):
+            f=Fixture()
+            if kind=="head":f.states["central"].editor[("Codice","SERVER_JS")]="drift"
+            elif kind=="native":f.native[("central",61)][("Codice","SERVER_JS")]="drift"
+            elif kind=="other":f.states["staff"].editor[("Codice","SERVER_JS")]="drift"
+            else:f.listing.append({"version":62,"description":"unexpected"})
+            with self.assertRaises(ValueError):f.run()
+            self.assertEqual(f.events,[])
+    def test_wrong_approval(self):
+        for x in ({"environment":"PROD"},{"expires":1},{"request":"b"*33},{"operation":"old_release"}):
+            f=Fixture();f.approved.update(x)
+            with self.assertRaises(ValueError):f.run()
+            self.assertEqual(f.events,[])
+    def test_lost_pointer_response_no_replay(self):
+        f=Fixture();orig=f.point
+        def lose(a,b):orig(a,b);raise TimeoutError()
+        f.point=lose
+        with self.assertRaises(TimeoutError):f.run()
+        self.assertEqual(f.events,["pause","point_61"])
+        self.assertEqual(f.entries[-1]["phase"],"pointer_intent")
+        with self.assertRaises(ValueError):f.run()
+        self.assertEqual(f.events,["pause","point_61"])
+        f.point=orig
+        self.assertEqual(f.recovery()["version"],59)
+        self.assertEqual(f.events,["pause","point_61","point_59","resume"])
+    def test_failed_runtime_recover_exact_pointer(self):
+        f=Fixture();orig=f.diagnostic
+        f.diagnostic=lambda v:{**orig(v),"off":False}
+        with self.assertRaisesRegex(ValueError,"diagnostic_not_ready"):f.run()
+        self.assertTrue(f.paused)
+        self.assertEqual(f.entries[-1]["phase"],"pointer_verified")
+        self.assertEqual(f.recovery()["version"],59)
+        self.assertFalse(f.paused)
+        self.assertEqual(f.states["central"],f.initial["central"])
+    def test_recover_baseline_without_pointer_write(self):
+        f=Fixture();f.paused=True
+        self.assertEqual(f.recovery()["version"],59)
+        self.assertEqual(f.events,["resume"])
+    def test_no_recovery_when_unknown_state(self):
+        f=Fixture();f.paused=True;f.states["central"].editor[("Codice","SERVER_JS")]="changed"
+        with self.assertRaises(ValueError):f.recovery()
+        self.assertEqual(f.events,[])
+if __name__=="__main__":unittest.main()
