@@ -27,14 +27,27 @@ function disabled(observation){
 function maintenance(m,request,now){
  check(m&&m.state==='PAUSED'&&m.quiescent===true&&m.active===null&&m.request===request&&m.expired===false&&Number.isSafeInteger(m.expires)&&m.expires>now&&m.expires-now<=1800000,'STAGE_NOT_QUIESCENT');
 }
-function prepare({environment,commit,request,initial,backups,configuration,archive,guard,now},sources,digest){
+function prepare(input,sources,digest){
+ maintenance(input.guard,input.request,input.now);
+ return materialize({...input,expires:input.guard.expires},sources,digest);
+}
+// Read-only planning against real RUNNING status. The result is deliberately
+// identical to prepare() for the same approved expiry and sources; it is NOT
+// evidence of a pause or permission to write.
+function prepareReview(input,sources,digest){
+ const m=input.guard;
+ check(m&&m.request===null&&m.expires===null&&m.expired===false&&m.quiescent===false&&
+  (m.state==='RUNNING_IDLE'&&m.active===null||m.state==='RUNNING_ACTIVE'&&m.active?.stale===false),'STAGE_NOT_RUNNING');
+ return materialize(input,sources,digest);
+}
+function materialize({environment,commit,request,initial,backups,configuration,archive,expires,now},sources,digest){
  check(environment==='TEST'&&hex(commit,40)&&hex(request,32)&&Number.isSafeInteger(now),'STAGE_BINDING');
  check(initial&&equal(sorted(initial),[...roles].sort()),'STAGE_ROLES');
  check(backups&&equal(sorted(backups),[...roles].sort()),'STAGE_BACKUPS');
  disabled(configuration);
  // Distinguish the existing 22-column archive from the separate schema migration.
  check(archive&&archive.environment==='TEST'&&archive.width===22&&archive.headerVerified===true&&archive.backupVerified===true&&hex(archive.fingerprint,64)&&hex(archive.legacyDigest,64),'STAGE_ARCHIVE');
- maintenance(guard,request,now);
+ check(Number.isSafeInteger(expires)&&expires>now&&expires-now<=1800000,'STAGE_PLANNED_EXPIRY');
  const web={},head={},snapshots={};
  for(const role of roles){
   const x=initial[role],b=backups[role];
@@ -62,7 +75,7 @@ function prepare({environment,commit,request,initial,backups,configuration,archi
  // No deployment pointer operation, schema mutation, property change or resume.
  // A separate, authorized procedure must reconcile all observed states first.
  const plan={environment,operation:'TURNI_DISABLED_STAGE',commit,request,archive:archive.fingerprint,legacyDigest:archive.legacyDigest,
-  expires:guard.expires,snapshots,targets,steps,executable:false,releaseAllowed:false,writerAllowed:false,requiresSeparateAuthorization:true};
+  expires,snapshots,targets,steps,executable:false,releaseAllowed:false,writerAllowed:false,requiresSeparateAuthorization:true};
  return {...plan,fingerprint:digest(JSON.stringify(plan))};
 }
 function validatePlan(plan,digest){
@@ -91,4 +104,4 @@ function checkGate(plan,{environment,request,fingerprint,archive,legacyDigest,co
  disabled(configuration);maintenance(guard,request,now);
  return {verified:true,executable:false};
 }
-module.exports={prepare,inspectRole,checkGate,validatePlan,sourceDigest,flags,versions};
+module.exports={prepare,prepareReview,inspectRole,checkGate,validatePlan,sourceDigest,flags,versions};

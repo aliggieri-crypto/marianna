@@ -321,3 +321,6 @@ T05b7w — orchestrazione nativa staging DEV: riuso reader GoogleAdapter TEST e 
 
 
 T05b7x — ottimizzazione nativa: riuso in memoria del readback cross-role appena verificato per il successivo intent, soglia 60 s dall'inizio della lettura, nuova osservazione se superata; rilettura esatta ruolo corrente e gate/clearance/journal prima della scrittura, limite 120 s per osservazione cross-role, stop con intent pendente se scaduto. Readback cross-role completo dopo ogni passo e finale. Non costituisce snapshot atomico multi-progetto; deriva esterna fra letture può essere rilevata solo alla successiva osservazione. Conservare esclusività operativa e blocco su deriva; nessuna mutazione reale o certificazione quota. CI da acquisire.
+
+
+T05b7y — prepareReview read-only da stato RUNNING, piano con fingerprint identico al piano PAUSED per medesimo input e expiry. Binding controllato Python riusa registro tecnico TEST (tab specifica, revisione iniziale pin, CAS append/readback, catena), manutenzione firmata guarded_release, stage journal e Native; nessun deployment o schema. Nuova tab e clearance owner richiedono consenso. Non attribuire indipendenza autorizzativa alla tab o prova live a fixture; nessun replay, fallimento lascia riconciliazione controllata separata. Fonti autentiche di gate e readiness da collegare e verificare prima della finestra. CI da acquisire.

@@ -795,3 +795,12 @@ test('bound forward writer and native-style progress adapter persist all 32 chec
  assert.equal(Journal.review(p,gate,entries,all,hash).state,'STAGED_VERIFIED');
  assert.equal(f.states.recovery.text,f.initialTexts.recovery);
 });
+
+test('pre-pause review binds the same exact plan without asserting a pause',()=>{
+ const x=stageInput(),p=Stage.prepare(x,sources,hash);
+ const running={state:'RUNNING_IDLE',active:null,request:null,expires:null,expired:false,quiescent:false};
+ assert.deepEqual(Stage.prepareReview({...x,expires:p.expires,guard:running},sources,hash),p);
+ assert.throws(()=>Stage.prepare({...x,guard:running},sources,hash),/STAGE_NOT_QUIESCENT/);
+ assert.throws(()=>Stage.prepareReview({...x,expires:p.expires},sources,hash),/STAGE_NOT_RUNNING/);
+ assert.throws(()=>Stage.prepareReview({...x,expires:x.now+1800001,guard:running},sources,hash),/STAGE_PLANNED_EXPIRY/);
+});

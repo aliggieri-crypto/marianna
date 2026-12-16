@@ -55,12 +55,14 @@ const fs=require('node:fs'),crypto=require('node:crypto'),J=require('./modules/t
 const d=s=>crypto.createHash('sha256').update(s).digest('hex');
 try{
  const x=JSON.parse(fs.readFileSync(0,'utf8'));
- if(x.op==='build'){
+ if(x.op==='build'||x.op==='buildReview'){
   const sources=Object.fromEntries(C.files.map(n=>[n,fs.readFileSync('modules/turni/'+n,'utf8')]));
-  const plan=S.prepare(x.input,sources,d);
+  const plan=(x.op==='build'?S.prepare:S.prepareReview)(x.input,sources,d);
   const web={},head={};for(const [role,o] of Object.entries(x.input.initial)){web[role]=o.web;head[role]=o.head;}
   const c=C.prepare(web,head,sources);
   process.stdout.write(JSON.stringify({plan,web:c.web}));
+ }else if(x.op==='chain'){
+  process.stdout.write(JSON.stringify(J.validateChain(x.plan,x.entries,d)));
  }else{
   if(!['review','intent','confirm','recovery'].includes(x.op))throw Error('operation');
   process.stdout.write(JSON.stringify(J[x.op](x.plan,x.gate,x.entries,x.all,d)));
@@ -75,7 +77,7 @@ def evaluate(op,**data):
     require(proc.returncode==0,"stage_validation_failed")
     return json.loads(proc.stdout)
 
-def build(reader,binding):
+def build(reader,binding,*,review=False):
     """Materialize exact candidate from native TEST source. No mutation.
     binding supplies the independently authenticated archive, configuration
     and paused status; this function is not a source of those observations."""
@@ -90,7 +92,7 @@ def build(reader,binding):
         initial[role]=s;backups[role]=backup;inventories[role]=inv
         inp[role]={**row(s),"web":flat(s.published),"head":flat(s.editor),"latestVersion":max(inv)}
     proof={role:{"verified":True,"webVersion":s.version,"webDigest":source_digest(s.published),"headVersion":BACKUPS[role],"headDigest":source_digest(backups[role])} for role,s in initial.items()}
-    material=evaluate("build",input={**binding,"initial":inp,"backups":proof})
+    material=evaluate("buildReview" if review else "build",input={**binding,"initial":inp,"backups":proof})
     candidates={role:{tuple(k.split("|")):v for k,v in files.items()} for role,files in material["web"].items()}
     return material["plan"],initial,backups,inventories,candidates
 

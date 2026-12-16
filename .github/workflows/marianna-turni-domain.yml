@@ -6,6 +6,7 @@ on:
       - 'modules/turni/**'
       - '.github/workflows/marianna-turni-domain.yml'
       - 'tools/turni-staging-native*.py'
+      - 'tools/turni-staging-binding*.py'
 permissions:
   contents: read
 jobs:
@@ -94,3 +95,8 @@ jobs:
         run: |
           python3 -m py_compile tools/turni-staging-native.py tools/turni-staging-native-test.py
           python3 tools/turni-staging-native-test.py
+
+      - name: Controlled staging binding synthetic integration
+        run: |
+          python3 -m py_compile tools/turni-staging-binding.py tools/turni-staging-binding-test.py
+          python3 tools/turni-staging-binding-test.py
