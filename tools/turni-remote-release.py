@@ -158,7 +158,22 @@ def execute(api,initial,backups,candidate,head_candidate,p,approval,journal,cont
     # (not retry) is required before any later recovery operation.
     v=api.create_version(marker)
     require(type(v) is int and v>60,"invalid_version_response");version=v
-    checked_inventory();check_state(59,old.published,candidate);record("version_verified")
+    # A successful creation response may precede visibility in the version list.
+    # Only the exact old inventory may be retried, using reads alone. An
+    # unexpected inventory or source mismatch is drift, not propagation.
+    expected_inventory={**original_inventory,version:marker}
+    for delay in (0,2,5,10,20):
+        guard()
+        if delay:sleep(delay)
+        guard();check_state(59,old.published,candidate)
+        current=inventory(api.versions())
+        if current==expected_inventory:
+            require(api.read_version("central",version)==candidate,"candidate_source_drift")
+            break
+        require(current==original_inventory,"version_inventory_changed")
+    else:
+        raise ValueError("candidate_version_visibility_timeout")
+    check_state(59,old.published,candidate);record("version_verified")
     record("restore_intent");guard();check_state(59,old.published,candidate);check_native()
     api.put_editor(backups["central"])
     check_state(59,old.published,old.editor);record("restore_verified")
