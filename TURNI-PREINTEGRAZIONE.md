@@ -284,3 +284,7 @@ Run 49849242402: primo round 37,656 s, 55 GET (4 in meno), secondo interrotto pe
 
 ### T05b7zg — staging incrementale per ruolo
 Percorso esistente accetta stageRole vincolato dal fingerprint; prima finestra proposta admin, 4 passi/8 checkpoint, 3 sole scritture native, nessuna pubblicazione. Tutti i ruoli continuano a essere verificati e recupero resta limitato al ruolo attivo. Risultato STAGED_VERIFIED riguarda esclusivamente il piano specifico, non il calendario globale; verifica delle versioni precedentemente create prima di nuove finestre. Nessuna nuova infrastruttura. Restano binding live, controllo quota e consenso specifico prima della finestra; collaudo sintetico da acquisire. TEST/PROD invariati.
+
+
+### T05b7zg — collaudo singolo ruolo concluso
+Run 49850377907 SUCCESS, 315/315. Primo blocco proposto admin TEST, web/HEAD82, tre scritture native e restore esatto, nessun cambio puntatore. Il contratto attuale richiede evidenza fresca automatica non disponibile; proporre esplicitamente modalità presidiata, con attestazione manuale limitata alla finestra, uso TEST sospeso, controlli reali archivio/backup e ripristino owner, ritmo prudente. Attestazione non equivale a telemetria continua; non cambiare guardie o eseguire scritture prima di decisione specifica e verifica fattibilità. Nessun altro benchmark invariato o suite già superata. PROD invariato.
