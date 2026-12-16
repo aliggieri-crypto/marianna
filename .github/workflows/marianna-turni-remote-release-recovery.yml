@@ -47,11 +47,11 @@ jobs:
               ids={role:os.environ['ID_'+role.upper()].strip() for role in r['ROLES']}
               def read(kind,method,url,body):
                   require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
-                  return i.api_get(url,project if kind=='project' else deploy)
+                  return b.p.stage.http('GET',url,project if kind=='project' else deploy,None)
               reader=a.GoogleAdapter('TEST',ids,read)
-              current={role:reader.observe(role) for role in r['ROLES']}
+              current={role:reader._once(role)[0] for role in r['ROLES']}
               backups={role:reader.read_version(role,r['BACKUPS'][role]) for role in r['ROLES']}
-              c=current['central'];base=reader.read_version('central',59)
+              c=current['central'];require(c.version==59,'unexpected_active_pointer');base=c.published
               require(i.digest(base)==boot.WEB_DIGEST and i.digest(backups['central'])==boot.NEXT_HEAD_DIGEST,'native_backup_drift')
               initial={**current,'central':SimpleNamespace(project_fingerprint=c.project_fingerprint,deployment_fingerprint=c.deployment_fingerprint,deployment_metadata=c.deployment_metadata,version=59,published=base,editor=backups['central'])}
               meta=reader._identity('central');staff=reader._identity('staff')
@@ -80,7 +80,7 @@ jobs:
               # observed in run 49760477003. No native version or pointer write.
               require(pointer=='BASELINE' and editor=='TEMPORARY_CANDIDATE' and v==61,'unexpected_recovery_state')
               require(state['state']=='PAUSED' and state['quiescent'] and state['active'] is None and state['request']==req,'recovery_pause_mismatch')
-              step='journal'
+              step='journal_credentials'
               import time
               existing=runpy.run_path('tools/approval-test-scoped-release.py')
               doc,token=existing['docs_access']()
@@ -136,11 +136,14 @@ jobs:
                   st=ctl.status()
                   require(st['state']=='PAUSED' and st['quiescent'] and st['active'] is None and st['request']==req and st['expires']==expected_approval['expires'],'recovery_pause_changed')
               def exact_editor(files):
-                  s=reader.observe('central')
+                  s,_=reader._once('central')
                   require(r['same'](s,p['roles']['central'],59,r['digest'](base),r['digest'](files)),'recovery_editor_drift')
+              step='journal_original'
               require(journal_read()[0]==[],'recovery_already_attempted')
-              exact_editor(web);paused()
-              require(reader.read_version('central',60)==backups['central'] and reader.read_version('central',61)==web,'recovery_native_drift')
+              # The initial complete read already verified exact native 60/61,
+              # four roles and the signed pause. Refresh central immediately
+              # before the write, rather than duplicating the entire snapshot.
+              step='restore_checkpoint'
               events=record([],'restore_intent')
               step='restore'
               exact_editor(web);paused()
@@ -152,7 +155,7 @@ jobs:
               events=record(events,'restore_verified')
               print('REMOTE_RECOVERY_HEAD_VERIFIED backup 60; active 59',flush=True)
               step='resume'
-              exact_editor(files);paused()
+              paused()
               events=record(events,'resume_intent')
               paused();require(journal_read()[0]==events,'resume_intent_changed')
               ctl.resume(req)
@@ -163,7 +166,7 @@ jobs:
               print('REMOTE_RECOVERY_COMPLETE',st['state'],'active 59 original HEAD; candidate 61 not published',flush=True)
           except Exception as e:
               code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
-              print('REMOTE_RECOVERY_STOP',step,code,'reconcile before any further mutation',flush=True)
+              print('REMOTE_RECOVERY_STOP',step,code,getattr(e,'code',None) if isinstance(getattr(e,'code',None),int) else '', 'reconcile before any further mutation',flush=True)
               raise SystemExit(1)
           PY
 
