@@ -245,3 +245,7 @@ Per il blocco staging: materializzare esclusivamente candidato disabilitato dal 
 
 ### T05b7x — ottimizzazione verificata
 Run 49837448283, 302/302 test. Percorso nominale simulato 84 osservazioni ruolo anziché 144; readback cross-role dopo ogni passo e finale conservati, limite riuso 60 s e prewrite 120 s. Non è benchmark live. Prossimo gate: binding privato CAS/clearance, gate autentico e recupero controllato, verifica sostenibilità reale prima di ogni pausa. Nessuna nuova mutazione TEST/PROD.
+
+
+### T05b7y — collegamento controllato verificato in simulazione
+Run 49840430747 SUCCESS, 308/308. Il piano può essere preparato in sola lettura da RUNNING, poi verificato contro pausa reale; il binding riusa il registro tecnico privato e il controller di manutenzione. Rimangono da verificare fonti effettive di autorizzazione, evidenza archivio e configurazione, recupero controllato e budget temporale/quota. Nessuna nuova tab o clearance effettiva; nessun consenso a mutazioni dedotto dal collaudo. Proseguire con verifica operativa concreta, non altra infrastruttura. TEST/PROD invariati.
