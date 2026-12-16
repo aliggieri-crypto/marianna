@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 628cdd3af8926880aed9dfffbe1da2a6a65754a2
+          ref: 38c1bf5de49aea4e9321fc9e3c055905c4e2f34c
           fetch-depth: 0
           persist-credentials: false
       - name: Measure native staging observation path, read only
@@ -47,7 +47,7 @@ jobs:
                   counts[kind]+=1
                   return i.api_get(url,project if kind=='project' else deploy)
               ids={role:os.environ['ID_'+role.upper()].strip() for role in n['ROLES']}
-              reader=a.GoogleAdapter('TEST',ids,request)
+              reader=n['staging_reader'](a.GoogleAdapter,ids,request)
               m=runpy.run_path('tools/notification-maintenance.py')
               mt=runpy.run_path('tools/notification-maintenance-transport.py')
               target=reader._target('central')
@@ -101,10 +101,11 @@ jobs:
               p=subprocess.run(['node','-e',js],input=json.dumps({'web':web,'head':head}),text=True,capture_output=True,env={'PATH':os.environ['PATH']},timeout=30)
               require(p.returncode==0 and p.stdout.strip()=='STAGING_BUDGET_CANDIDATE_OK','candidate_review_failed')
               print(p.stdout.strip(),flush=True)
-              step='final_status'
+              step='final_target'
               require(reader._target('central')==target,'central_pointer_drift')
+              step='final_signed_status'
               running()
-              print('STAGING_BUDGET_BASELINE_COMPLETE', 'rounds',len(round_ms),'max_round_ms',max(round_ms),'nominal_21_round_projection_ms',21*max(round_ms),flush=True)
+              print('STAGING_BUDGET_BASELINE_COMPLETE', 'rounds',len(round_ms),'max_round_ms',max(round_ms),'nominal_17_round_projection_ms',17*max(round_ms),flush=True)
               print('Baseline sample only; not a full execution estimate. No mutation.',flush=True)
           except urllib.error.HTTPError as e:
               print('STAGING_BUDGET_STOP',step,'HTTP',e.code,flush=True);sys.exit(1)
