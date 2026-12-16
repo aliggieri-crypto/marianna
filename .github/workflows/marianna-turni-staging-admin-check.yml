@@ -19,7 +19,7 @@ jobs:
         with:
           ref: f6b0384ec42736fd614421ab8cc638dd3e0c6288
           persist-credentials: false
-      - name: Verify admin native baseline, private register and signed running status
+      - name: Capture compact admin snapshot, GET only
         env:
           CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
@@ -32,4 +32,45 @@ jobs:
           MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
           JOURNAL_DOC_ID: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_DOC_ID }}
           JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_CREDENTIALS }}
-        run: python3 tools/turni-staging-admin-live.py --check-admin
+        run: |
+          python3 - <<'PY'
+          import json, os, re, runpy, sys, time
+          try:
+              x=runpy.run_path('tools/turni-staging-admin-live.py')
+              n=x['N']; require=x['require']
+              require(os.environ.get('GITHUB_REF')=='refs/heads/dev-ottimizzazione' and os.environ.get('GITHUB_RUN_ATTEMPT')=='1','wrong_run')
+              delta=runpy.run_path('tools/test-editor-delta-review.py')
+              inv=delta['i']
+              doc,dt=runpy.run_path('tools/approval-test-scoped-release.py')['docs_access']()
+              project=inv.oauth('PROJECT_TOKEN',inv.SCOPES['TEST'])
+              deploy=inv.oauth('DEPLOY_TOKEN',inv.DEPLOY_SCOPE)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in n['ROLES']}
+              pace=x['Paced']()
+              def readonly(method,url,token,body):
+                  require(method=='GET' and body is None,'read_only_transport')
+                  return pace(method,url,token,body)
+              _,_,read=x['register'](doc,dt,readonly)
+              require(not read()[2],'register_not_empty')
+              stage=runpy.run_path('tools/promotion-stage-transport.py')
+              reader=n['staging_reader'](delta['a'].GoogleAdapter,ids,stage['StageTransport'](ids,project,project,deploy,write_gate=lambda *_:False,request=readonly))
+              mt=runpy.run_path('tools/notification-maintenance-transport.py')
+              target=reader._target('central')
+              require(target['deploymentConfig']['versionNumber']==59,'baseline_drift')
+              ctl=x['B']['M']['Controller'](os.environ['MAINT_KEY'],mt['Transport'](target,ids['central'],59))
+              x['running'](ctl)
+              start=time.monotonic(); before=pace.count['script.googleapis.com']
+              a=reader.observe('admin'); inventory=n['inventory'](reader,'admin')
+              backup=reader.read_version('admin',82)
+              require(a.version==82 and max(inventory)==82 and a.editor==a.published==backup and 82 in inventory,'admin_backup_drift')
+              elapsed=round((time.monotonic()-start)*1000)
+              count=pace.count['script.googleapis.com']-before
+              require(not read()[2],'register_not_empty')
+              x['running'](ctl)
+              # Only hashes and numeric evidence; no source, project IDs or private records.
+              print('ADMIN_SNAPSHOT',json.dumps({'role':'admin','web':82,'headBackup':82,'sourceDigest':n['source_digest'](backup),'inventoryDigest':n['r']['hashtext'](n['r']['canonical'](inventory)),'scriptGET':count,'elapsedMs':elapsed,'under60s':elapsed<60000},sort_keys=True),flush=True)
+              print('ADMIN_SNAPSHOT_OK read_only register_empty signed_running; no clearance or staging',flush=True)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('ADMIN_SNAPSHOT_STOP',code,flush=True)
+              sys.exit(1)
+          PY
