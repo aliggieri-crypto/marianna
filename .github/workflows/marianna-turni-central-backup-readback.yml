@@ -1,0 +1,82 @@
+# Independent reconciliation; GET only, no application writes.
+name: Marianna TEST - verifica indipendente backup centrale
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-central-backup-readback.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: eb77da50120a9a2091f0e87b3c44158bea7f6e85
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Independent GET-only verification of native version 60
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, urllib.parse, urllib.error
+          step='preflight'
+          try:
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              s=adapter.observe('central')
+              m=runpy.run_path('tools/test-release-materializer.py')
+              require(s.version==59 and i.digest(s.published)==m['boot'].WEB_DIGEST,'baseline_drift')
+              require(i.digest(s.editor)==m['boot'].NEXT_HEAD_DIGEST,'editor_drift')
+              m['reconciliation'](adapter.read_version('central',55),adapter.read_version('central',58),s.published,s.editor)
+              base='https://script.googleapis.com/v1/projects/'+urllib.parse.quote(ids['central'],safe='')
+              marker='Marianna TEST backup editor centrale pre-turni 2026-12-16'
+              step='inventory_readback'
+              page='';seen=set();versions=[];matches=[]
+              for _ in range(100):
+                  doc=i.api_get(base+'/versions'+('?' + urllib.parse.urlencode({'pageToken':page}) if page else ''),project)
+                  for v in doc.get('versions',[]):
+                      require(type(v.get('versionNumber')) is int and v.get('scriptId')==ids['central'],'version_metadata_invalid')
+                      versions.append(v['versionNumber'])
+                      if v.get('description')==marker: matches.append(v['versionNumber'])
+                  page=doc.get('nextPageToken','')
+                  if not page: break
+                  require(page not in seen,'pagination_cycle')
+                  seen.add(page)
+              else: raise ValueError('pagination_limit')
+              require(len(set(versions))==len(versions) and 59 in versions,'native_inventory_invalid')
+              print('CENTRAL_READBACK_INVENTORY latest',max(versions),'marker_count',len(matches),flush=True)
+              require(matches==[60] and max(versions)==60,'snapshot_inventory_unconfirmed')
+              step='content_readback'
+              require(adapter.read_version('central',60)==s.editor,'snapshot_content_mismatch')
+              require(adapter.observe('central')==s,'state_changed_after_snapshot')
+              print('CENTRAL_INDEPENDENT_BACKUP_VERIFIED 60 editor_exact True active 59 unchanged; GET only',flush=True)
+          except urllib.error.HTTPError as e:
+              print('CENTRAL_BACKUP_STOP',step,'HTTP',e.code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('CENTRAL_BACKUP_STOP',step,code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          PY
