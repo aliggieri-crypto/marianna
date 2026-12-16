@@ -77,3 +77,52 @@ test('combined candidate fences extended archive before turni or correction writ
  assert.ok(r.web.central[k('RegistrazionePrestazioniPonteTest')].includes('function registraPrestazioneEstesaTurniTest_('));
  assert.ok(bridge.includes("props.getProperty('TURNI_EXTENDED_WRITE_TEST')==='true'"));
 });
+
+const Stage=require('./staging-plan'),hash=s=>require('node:crypto').createHash('sha256').update(s).digest('hex');
+function stageInput(){
+ const {web,head}=fixture(),roles=Object.keys(web),now=1000,request='a'.repeat(32);
+ const initial=Object.fromEntries(roles.map(role=>[role,{version:Stage.versions[role],project:hash(role+'project'),deployment:hash(role+'deployment'),metadata:hash(role+'meta'),web:web[role],head:head[role]}]));
+ const backups=Object.fromEntries(roles.map(role=>[role,{verified:true,webVersion:Stage.versions[role],webDigest:Stage.sourceDigest(web[role],hash),headVersion:Stage.versions[role]+5,headDigest:Stage.sourceDigest(head[role],hash)}]));
+ return {environment:'TEST',commit:'b'.repeat(40),request,initial,backups,configuration:Object.fromEntries(roles.map(r=>[r,Object.fromEntries(Stage.flags.map(f=>[f,null]))])),archive:{environment:'TEST',width:22,headerVerified:true,backupVerified:true,fingerprint:hash('archive'),legacyDigest:hash('legacy')},guard:{state:'PAUSED',quiescent:true,active:null,request,expired:false,expires:now+1000},now};
+}
+test('disabled staging binds native web and HEAD separately, never publishes or activates',()=>{
+ const input=stageInput(),before=JSON.stringify(input),p=Stage.prepare(input,sources,hash);
+ assert.equal(JSON.stringify(input),before);
+ assert.equal(p.executable,false);assert.equal(p.releaseAllowed,false);assert.equal(p.writerAllowed,false);
+ assert.equal(p.requiresSeparateAuthorization,true);assert.match(p.fingerprint,/^[a-f0-9]{64}$/);
+ assert.deepEqual(Stage.prepare(input,sources,hash),p);
+ assert.deepEqual(Object.keys(p.targets),['central','admin','personal','staff']);
+ assert.deepEqual(p.steps.filter(s=>s.operation==='RESTORE_CANDIDATE_HEAD_DELTA').map(s=>s.role),['central','staff']);
+ assert.equal(p.steps.length,14);
+ assert.doesNotMatch(JSON.stringify(p),/POINT_DEPLOYMENT|EXTEND_PRESTAZIONI|ENABLE_FLAG|RESUME_TRIGGER/);
+ for(const role of Object.keys(p.targets)){
+  const a=p.snapshots[role],b=p.targets[role],stage={version:a.version+10,digest:b.web};
+  const state={project:a.project,deployment:a.deployment,metadata:a.metadata,version:a.version,web:a.web,head:a.head};
+  assert.equal(Stage.inspectRole(p,role,state,null),'BASELINE_OBSERVED');
+  assert.equal(Stage.inspectRole(p,role,{...state,head:b.web},null),'EDITOR_STAGED_VERSION_UNCERTAIN');
+  assert.equal(Stage.inspectRole(p,role,{...state,head:b.head},stage),'STAGED_VERIFIED');
+  assert.equal(Stage.inspectRole(p,role,{...state,head:b.web},stage),b.restoreHead?'HEAD_DELTA_RESTORE_REQUIRED':'STAGED_VERIFIED');
+  assert.equal(Stage.inspectRole(p,role,state,stage),'BASELINE_HEAD_WITH_STAGED_VERSION');
+  assert.equal(Stage.inspectRole(p,role,{...state,version:stage.version},stage),'UNEXPECTED_TARGET_OR_POINTER');
+  assert.equal(Stage.inspectRole(p,role,state,{...stage,digest:hash('unknown')}),'VERSION_RECONCILIATION_REQUIRED');
+  assert.equal(Stage.inspectRole(p,role,{...state,head:hash('unknown')},stage),'UNKNOWN_EDITOR_STATE');
+ }
+});
+test('disabled staging refuses missing or live flags, drift, wrong environment and uncertain maintenance',()=>{
+ const bad=(edit,code)=>{const x=stageInput();edit(x);assert.throws(()=>Stage.prepare(x,sources,hash),e=>e.code===code);};
+ bad(x=>x.environment='PROD','STAGE_BINDING');
+ bad(x=>x.initial.admin.version=81,'STAGE_BASELINE');
+ bad(x=>x.backups.central.headDigest=x.backups.central.webDigest,'STAGE_BACKUP_MISMATCH');
+ bad(x=>x.backups.staff.verified=false,'STAGE_BACKUP_MISMATCH');
+ bad(x=>x.archive.width=24,'STAGE_ARCHIVE');
+ bad(x=>x.configuration.staff.TURNI_BELL_CLIENT_TEST='true','STAGE_FLAG_NOT_OFF');
+ bad(x=>delete x.configuration.central.TURNI_EXTENDED_WRITE_TEST,'STAGE_FLAGS_MISSING');
+ bad(x=>x.guard.active={id:'fixture'},'STAGE_NOT_QUIESCENT');
+ bad(x=>x.guard.request='c'.repeat(32),'STAGE_NOT_QUIESCENT');
+ const x=stageInput(),p=Stage.prepare(x,sources,hash);
+ const gate={environment:'TEST',request:x.request,fingerprint:p.fingerprint,archive:x.archive.fingerprint,legacyDigest:x.archive.legacyDigest,configuration:x.configuration,guard:x.guard,now:x.now};
+ assert.deepEqual(Stage.checkGate(p,gate),{verified:true,executable:false});
+ assert.throws(()=>Stage.checkGate(p,{...gate,now:x.guard.expires}),/STAGE_NOT_QUIESCENT/);
+ assert.throws(()=>Stage.checkGate(p,{...gate,legacyDigest:hash('changed')}),/STAGE_GATE_BINDING/);
+ assert.throws(()=>Stage.checkGate(p,{...gate,guard:{...x.guard,quiescent:false}}),/STAGE_NOT_QUIESCENT/);
+});
