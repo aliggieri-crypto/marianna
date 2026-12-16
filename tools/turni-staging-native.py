@@ -36,6 +36,29 @@ def row(s):
             "metadata":r["hashtext"](r["canonical"](s.deployment_metadata)),
             "version":s.version,"web":source_digest(s.published),"head":source_digest(s.editor)}
 
+def staging_reader(adapter_class,ids,request,*,sleep=time.sleep):
+    """TEST-only adapter: within one stable observation, read an immutable
+    native version once. Both HEAD and deployment/identity observations remain
+    independent. The cache is discarded on exit (also on errors); backup and
+    candidate readbacks outside observe() always call Google independently.
+    No cache is shared across roles, observations, runs or mutable resources.
+    """
+    class Reader(adapter_class):
+        def observe(self,role):
+            require(getattr(self,"_stage_versions",None) is None,"nested_observation")
+            self._stage_versions={}
+            try:
+                return super().observe(role)
+            finally:
+                self._stage_versions=None
+        def read_version(self,role,version):
+            cache=getattr(self,"_stage_versions",None)
+            if cache is None:return super().read_version(role,version)
+            key=(role,version)
+            if key not in cache:cache[key]=clone(super().read_version(role,version))
+            return clone(cache[key])
+    return Reader("TEST",ids,request,sleep=sleep)
+
 def inventory(reader,role):
     items=[];seen=set();page=None
     for _ in range(100):
@@ -200,7 +223,16 @@ def execute(native,journal,gate,authorize,recovery_ready,*,clock=time.monotonic)
         entry=entries[-1]
         if entry["operation"]!="VERIFY_STAGED_ROLE":
             native.mutate(entry,before,permit)
-        after,after_started=observe()
+            # Every actual write still gets an independent full readback.
+            after,after_started=observe()
+        elif 0<=clock()-before_started<reuse_limit:
+            # VERIFY is a journal-only step immediately following an exact
+            # post-restore readback. The evaluator checks the same immutable
+            # candidate, original HEAD and all four roles. No Google Script
+            # mutation occurs; refresh if the evidence has aged.
+            after,after_started=before,before_started
+        else:
+            after,after_started=observe()
         g=verified_gate(after)
         append(evaluate("confirm",plan=p,gate=g,entries=entries,all=after))
         before,before_started=after,after_started

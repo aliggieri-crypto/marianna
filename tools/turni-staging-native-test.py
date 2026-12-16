@@ -62,11 +62,65 @@ class Tests(unittest.TestCase):
         result=N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)
         self.assertEqual(result["state"],"STAGED_VERIFIED")
         self.assertEqual(len(j.entries),32);self.assertEqual(len(r.calls),12)
-        self.assertEqual(r.observations-4,84) # 4 fixture observations excluded
+        self.assertEqual(r.observations-4,68) # 4 fixture observations excluded
         for role in roles:
             self.assertEqual(r.snapshots[role].editor,r.sources[role])
             self.assertEqual(r.snapshots[role].version,base[role])
         self.assertEqual([x[1:] for x in r.calls],[("PUT","content"),("POST","versions"),("PUT","content")]*4)
+    def test_readonly_verify_refreshes_when_postrestore_readback_ages(self):
+        r,n,g=fixture();j=Journal();now=[0];original=j.append
+        def append(expected,entry):
+            result=original(expected,entry)
+            if entry["operation"]=="VERIFY_STAGED_ROLE" and entry["kind"]=="INTENT":
+                now[0]+=61
+            return result
+        j.append=append
+        result=N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True,clock=lambda:now[0])
+        self.assertEqual(result["state"],"STAGED_VERIFIED")
+        self.assertEqual(len(r.calls),12)
+        self.assertEqual(r.observations-4,84)
+    def test_readonly_verify_detects_drift_when_refresh_required(self):
+        r,n,g=fixture();j=Journal();now=[0];original=j.append
+        def append(expected,entry):
+            result=original(expected,entry)
+            if entry["operation"]=="VERIFY_STAGED_ROLE" and entry["kind"]=="INTENT":
+                now[0]+=61
+                r.snapshots["staff"].editor[("Codice","SERVER_JS")]="drift"
+            return result
+        j.append=append
+        with self.assertRaises(ValueError):
+            N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True,clock=lambda:now[0])
+        self.assertEqual(len(r.calls),3)
+        self.assertEqual(len(j.entries),7)
+    def test_immutable_version_cache_only_within_single_observation(self):
+        class Base:
+            def __init__(self,env,ids,request,sleep):
+                self.environment=env;self.calls=[];self.fail=False
+            def read_version(self,role,version):
+                self.calls.append((role,version))
+                if self.fail:raise OSError("read failed")
+                return {"immutable":[role,version]}
+            def observe(self,role):
+                a=self.read_version(role,1);a["immutable"].append("local")
+                b=self.read_version(role,1)
+                self.assertion=(b=={"immutable":[role,1]})
+                self.read_version(role,2)
+                return b
+        reader=N["staging_reader"](Base,{},None)
+        self.assertEqual(reader.environment,"TEST")
+        reader.observe("central")
+        self.assertTrue(reader.assertion)
+        self.assertEqual(reader.calls,[("central",1),("central",2)])
+        reader.observe("central")
+        reader.read_version("central",1)
+        reader.observe("staff")
+        self.assertEqual(reader.calls,[("central",1),("central",2),("central",1),("central",2),("central",1),("staff",1),("staff",2)])
+        reader.fail=True
+        with self.assertRaises(OSError):reader.observe("admin")
+        self.assertIsNone(reader._stage_versions)
+        reader.fail=False
+        reader.observe("admin")
+        self.assertEqual(reader.calls[-2:],[("admin",1),("admin",2)])
     def test_recovery_readiness_and_permission(self):
         r,n,g=fixture();j=Journal()
         with self.assertRaises(ValueError):N["execute"](n,j,lambda:g,lambda *_:True,lambda _:False)

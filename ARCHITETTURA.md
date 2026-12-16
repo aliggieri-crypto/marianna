@@ -324,3 +324,6 @@ T05b7x — ottimizzazione nativa: riuso in memoria del readback cross-role appen
 
 
 T05b7y — prepareReview read-only da stato RUNNING, piano con fingerprint identico al piano PAUSED per medesimo input e expiry. Binding controllato Python riusa registro tecnico TEST (tab specifica, revisione iniziale pin, CAS append/readback, catena), manutenzione firmata guarded_release, stage journal e Native; nessun deployment o schema. Nuova tab e clearance owner richiedono consenso. Non attribuire indipendenza autorizzativa alla tab o prova live a fixture; nessun replay, fallimento lascia riconciliazione controllata separata. Fonti autentiche di gate e readiness da collegare e verificare prima della finestra. CI da acquisire.
+
+
+T05b7ze — staging TEST: deduplicazione limitata a contenuto immutabile di versione all'interno di una singola osservazione stabile con staging_reader; nessuna cache di HEAD, puntatori, metadati o inventario; readback backup/candidato indipendente fuori osservazione. Il passo di sola verifica del ruolo può riusare l'ultimo readback completo se <60 s, senza ridurre letture pre/post scrittura o finale. Gate e CAS invariati; risultato nominale 68 osservazioni rispetto a 84, da misurare. Nessuna modifica PROD o percorso ordinario.

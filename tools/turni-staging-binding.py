@@ -133,7 +133,10 @@ def execute_bound(native,journal,controller,evidence,recovery_ready,*,clock=lamb
         require(set(e["configuration"])==set(N["ROLES"]) and all(set(x)==flags and all(v is None or v=="false" for v in x.values()) for x in e["configuration"].values()),"configuration_evidence_drift")
         return e
     def authorize(plan,entries):
-        return plan==p and journal.authorized() and journal.read()==entries
+        # execute() independently reads and verifies the journal immediately
+        # before this callback, including on the pending-intent write path.
+        # Avoid a duplicate GET in the same synchronous check.
+        return plan==p and journal.authorized()
     def gate():
         e=current_evidence()
         return {"environment":"TEST","request":p["request"],"fingerprint":p["fingerprint"],"archive":e["archive"]["fingerprint"],"legacyDigest":e["archive"]["legacyDigest"],"configuration":e["configuration"],"guard":controller.status(),"now":clock()}
