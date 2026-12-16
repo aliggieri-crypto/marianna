@@ -290,3 +290,57 @@ test('manual owner diagnostic logs only a sanitized bound proof after identity v
  assert.equal(Diagnostic.evidence(p,result,2000,hash).consistent,true);
  q.wrongOwner();assert.throws(run,/PROBE_OWNER_OR_PROJECT/);assert.equal(logs.length,1);
 });
+
+const RemoteDiagnostic=require('./staging-remote-diagnostic');
+function remoteDiagnosticFixture(){
+ const q=probeFixture(),crypto=require('node:crypto'),k=RemoteDiagnostic.key,old={[k]:backend('ControlloManutenzioneTest'),'appsscript|JSON':'{}'},head={...old,'appsscript|JSON':'{"executionApi":{"access":"MYSELF"}}','PrivateFixture|SERVER_JS':'// retained'};
+ const patch=RemoteDiagnostic.prepare(old,head,q.binding,hash),now=100000,key='a'.repeat(64),protocol='MARIANNA_NOTIF_MAINT_V1';
+ let writes=0,opens=0;const actual=q.ctx.archivioPonte_;
+ q.props.NOTIF_MAINTENANCE_KEY_TEST=key;
+ q.ctx.archivioPonte_=()=>{opens++;return actual();};
+ q.ctx.PropertiesService={getScriptProperties:()=>({getProperty:k=>q.props[k]??null,setProperty:(k,v)=>{writes++;q.props[k]=v;}})};
+ q.ctx.Utilities.computeHmacSha256Signature=(s,k)=>Array.from(crypto.createHmac('sha256',k).update(s).digest());
+ q.ctx.Date={now:()=>now};
+ // The real maintenance source provides strict field/ID/time checks,
+ // the same lock, state parser and legacy status transitions.
+ vm.runInContext(backend('ManutenzioneNotificheTest'),q.ctx);
+ vm.runInContext(patch.web[k]+'\n'+patch.web[RemoteDiagnostic.unit],q.ctx);
+ const mac=(parts,secret=key)=>crypto.createHmac('sha256',secret).update(parts.join('\n')).digest('hex');
+ const request=(command={action:'diagnostic'},timestamp=now,secret=key)=>{
+  const nonce='b'.repeat(32);
+  return {action:'maintenanceNotificationsV1',protocol,environment:'TEST',timestamp,nonce,command,signature:mac([protocol,'TEST',timestamp,nonce,command.action,command.id||'',command.expires||''],secret)};
+ };
+ const run=(r=request())=>{q.ctx.req=r;return JSON.parse(vm.runInContext('JSON.stringify(notifRemoteCommandTest_(req))',q.ctx));};
+ return {q,old,head,patch,request,run,mac,now,writes:()=>writes,opens:()=>opens};
+}
+test('signed TEST central diagnostic returns only classified proof, preserves both manifests and leaves legacy status intact',()=>{
+ const f=remoteDiagnosticFixture(),{q,patch,old,head}=f;
+ assert.equal(patch.executable,false);assert.equal(patch.releaseAllowed,false);
+ assert.equal(patch.web['appsscript|JSON'],old['appsscript|JSON']);
+ assert.equal(patch.head['appsscript|JSON'],head['appsscript|JSON']);
+ assert.equal(patch.head['PrivateFixture|SERVER_JS'],head['PrivateFixture|SERVER_JS']);
+ assert.deepEqual(patch.scope,[RemoteDiagnostic.key,RemoteDiagnostic.unit]);
+ q.ctx.Session.getActiveUser=()=>({getEmail:()=>''});
+ const req=f.request(),response=f.run(req),proof=JSON.parse(response.payload);
+ assert.equal(response.signature,f.mac([req.protocol,req.environment,req.nonce,req.timestamp,response.payload]));
+ assert.equal(proof.off,true);assert.equal(proof.archive.width,22);assert.equal(proof.triggerCount,1);
+ assert.equal(q.gridReads(),2);assert.equal(f.writes(),0);assert.equal(q.held(),false);
+ assert.doesNotMatch(response.payload,/fixture-only|owner@example.invalid|test-project|test-archive/);
+ q.props.TURNI_ENABLED_TEST='private-value';const notOff=JSON.parse(f.run().payload);
+ assert.equal(notOff.flags.TURNI_ENABLED_TEST,'NOT_OFF');assert.doesNotMatch(JSON.stringify(notOff),/private-value/);
+ const status=JSON.parse(f.run(f.request({action:'status'})).payload);
+ assert.equal(status.state,'RUNNING_IDLE');assert.equal(f.writes(),0);
+ const id='c'.repeat(32),pause=JSON.parse(f.run(f.request({action:'pause',id,expires:f.now+1000})).payload);
+ assert.equal(pause.state,'PAUSED');assert.equal(f.writes(),1);
+});
+test('remote diagnostic fails closed before reading the archive for invalid HMAC, stale timestamp, wrong environment or extra command fields',()=>{
+ const f=remoteDiagnosticFixture();
+ for(const req of [f.request({action:'diagnostic'},f.now,'d'.repeat(64)),f.request({action:'diagnostic'},1),{...f.request(),environment:'PROD'},f.request({action:'diagnostic',extra:true})]){
+  assert.throws(()=>f.run(req),/Controllo manutenzione non autorizzato/);
+ }
+ assert.equal(f.opens(),0);assert.equal(f.q.gridReads(),0);assert.equal(f.writes(),0);
+ f.q.ctx.Session.getEffectiveUser=()=>({getEmail:()=>'other@example.invalid'});
+ assert.throws(()=>f.run(),/PROBE_OWNER_OR_PROJECT/);assert.equal(f.opens(),0);
+ assert.throws(()=>RemoteDiagnostic.prepare(f.old,f.head,{...f.q.binding,environment:'PROD'},hash),/REMOTE_DIAG_BINDING/);
+ assert.throws(()=>RemoteDiagnostic.prepare(f.old,{...f.head,[RemoteDiagnostic.key]:'drift'},f.q.binding,hash),/REMOTE_DIAG_BASELINE/);
+});
