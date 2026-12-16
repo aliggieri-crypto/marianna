@@ -16,5 +16,6 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          python3 -m py_compile tools/turni-remote-release.py tools/turni-remote-release-test.py
+          python3 -m py_compile tools/turni-remote-release*.py
           python3 tools/turni-remote-release-test.py
+          python3 tools/turni-remote-release-runner-test.py
