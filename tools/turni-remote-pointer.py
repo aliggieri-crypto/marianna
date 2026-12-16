@@ -164,3 +164,49 @@ def recover(api,p,initial,backups,web,request,expires,journal,controller,*,permi
     require(s["state"] in ("RUNNING_IDLE","RUNNING_ACTIVE") and s["request"] is None and not(s["active"] and s["active"]["stale"]),"recovery_resume_unconfirmed")
     verify_state(api,p,initial,backups,web,BASE);record("resume_verified")
     return {"version":59,"status":"RECOVERED","turniAllowed":False}
+
+
+def classify_recovery_observation(p,initial,backups,web,observed,status,request,expires,entries):
+    """Pure DEV classification of independently obtained observations.
+    No transport, authorization, checkpoint append or mutation. In particular
+    an intent without verification is never permission to replay a write.
+    Full native inventory and other-role verification remain external gates.
+    """
+    def result(state):
+        return {"observation":state,"executionAllowed":False,"replayAllowed":False}
+    if not r["hexstr"](request,32) or type(expires) is not int or type(entries) is not list:
+        return result("INVALID_EVIDENCE")
+    expected=p["roles"]["central"]
+    head=r["digest"](backups["central"])
+    base=r["same"](observed,expected,BASE,r["digest"](initial["central"].published),head)
+    target=r["same"](observed,expected,CANDIDATE,r["digest"](web),head)
+    if not (base or target):return result("SOURCE_OR_POINTER_DRIFT")
+    phases=[]
+    for i,e in enumerate(entries,1):
+        if type(e) is not dict or set(e)!={"sequence","phase","request","fingerprint"} or type(e["sequence"]) is not int or e["sequence"]!=i or e["request"]!=request or e["fingerprint"]!=p["fingerprint"]:
+            return result("INVALID_JOURNAL")
+        phases.append(e["phase"])
+    paths=(["rollback_intent","rollback_verified","resume_intent","resume_verified"],
+           ["baseline_verified","resume_intent","resume_verified"])
+    if not any(phases==path[:len(phases)] for path in paths):
+        return result("INVALID_JOURNAL")
+    if type(status) is not dict or not {"state","request","expires","expired","active","quiescent"}<=set(status):
+        return result("INVALID_STATUS")
+    active=status["active"]
+    running=(status["state"]=="RUNNING_IDLE" and active is None or
+             status["state"]=="RUNNING_ACTIVE" and type(active) is dict and active.get("stale") is False)
+    running=running and status["request"] is None and status["expires"] is None and status["expired"] is False and status["quiescent"] is False
+    paused=(status["state"]=="PAUSED" and status["request"]==request and status["expires"]==expires and status["quiescent"] is True and active is None)
+    if running and base:
+        if phases and phases[-1]=="resume_verified":return result("BASELINE_RUNNING_RECORDED")
+        if phases and phases[-1]=="resume_intent":return result("BASELINE_RUNNING_RESUME_UNCONFIRMED")
+        return result("BASELINE_RUNNING_UNRECORDED")
+    if paused:
+        if "resume_verified" in phases:return result("STATUS_JOURNAL_CONFLICT")
+        if target and any(x in phases for x in ("rollback_verified","baseline_verified","resume_intent")):
+            return result("STATUS_JOURNAL_CONFLICT")
+        if phases and phases[-1]=="resume_intent":return result("RESUME_INTENT_PENDING")
+        if phases and phases[-1]=="rollback_intent":
+            return result("ROLLBACK_OBSERVED_UNCONFIRMED" if base else "ROLLBACK_INTENT_PENDING")
+        return result("BASELINE_PAUSED" if base else "CANDIDATE_PAUSED")
+    return result("STATUS_UNCERTAIN")
