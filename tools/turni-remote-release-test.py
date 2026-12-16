@@ -65,9 +65,31 @@ class Fixture:
     def diagnostic(self,v):
         self.event("diagnostic","pointer_verified");assert self.paused and v==61
         return {"environment":"TEST","role":"central","off":True,"archive":{"width":22,"headerVerified":True},"maintenance":{"idle":True,"paused":True},"triggerCount":1,"runtime":None}
-    def run(self):
-        return m["execute"](self,self.initial,self.backups,self.candidate,self.head_candidate,self.plan,self.approval,self,self,self.diagnostic,clock=lambda:self.now,sleep=lambda _:None)
+    def run(self,recovery_check=lambda p,a:True):
+        return m["execute"](self,self.initial,self.backups,self.candidate,self.head_candidate,self.plan,self.approval,self,self,self.diagnostic,recovery_check=recovery_check,clock=lambda:self.now,sleep=lambda _:None)
 class Tests(unittest.TestCase):
+    def test_recovery_readiness_blocks_before_maintenance(self):
+        for check in (None,lambda p,a:False,lambda p,a:{"verified":True}):
+            f=Fixture()
+            with self.assertRaisesRegex(ValueError,"recovery_preflight_"):f.run(check)
+            self.assertEqual(f.events,[])
+            self.assertEqual(f.entries,[])
+    def test_recovery_readiness_expired_after_check(self):
+        f=Fixture()
+        def verify(p,a):
+            self.assertEqual(p,f.plan);self.assertEqual(a,f.approved)
+            self.assertEqual(f.events,[]);self.assertEqual(f.entries,[])
+            f.now=a["expires"]
+            return True
+        with self.assertRaisesRegex(ValueError,"clearance_expired"):f.run(verify)
+        self.assertEqual(f.events,[])
+        self.assertEqual(f.entries,[])
+    def test_recovery_check_unavailable(self):
+        f=Fixture()
+        def unavailable(p,a):raise TimeoutError()
+        with self.assertRaises(TimeoutError):f.run(unavailable)
+        self.assertEqual(f.events,[])
+        self.assertEqual(f.entries,[])
     def test_release_preserves_head_and_other_roles(self):
         f=Fixture();r=f.run()
         self.assertEqual(r,{"version":61,"status":"CENTRAL_DIAGNOSTIC_VERIFIED","turniAllowed":False,"otherRolesRuntimeVerified":False})
