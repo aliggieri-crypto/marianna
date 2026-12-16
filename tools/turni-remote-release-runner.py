@@ -134,6 +134,37 @@ class Journal:
         except Exception:
             self.failed=True;raise
 
+def execute_bound(reader,ids,project,deploy,initial,backups,web,head,plan,journal,key,http,*,request_http=None,clock=lambda:int(time.time()*1000),sleep=time.sleep):
+    """Inactive callable, not a workflow entrypoint. The caller must load
+    the exact approved plan and a fresh independent private clearance.
+    Keep every mutation gated by the persisted intent and signed status."""
+    maintenance=runpy.run_path(str(ROOT/"tools/notification-maintenance.py"))
+    transport=runpy.run_path(str(ROOT/"tools/notification-maintenance-transport.py"))
+    diag=runpy.run_path(str(ROOT/"tools/turni-remote-diagnostic.py"))
+    approved=journal.approval()
+    r["clearance"](plan,approved,clock())
+    request=approved["request"]
+    require(journal.read()==[] and reader.environment=="TEST","existing_attempt_or_wrong_environment")
+    target=reader._target("central")
+    require(target["deploymentConfig"]["versionNumber"]==59,"baseline_pointer_drift")
+    opts={} if request_http is None else {"request":request_http}
+    ctl=maintenance["Controller"](key,transport["Transport"](target,ids["central"],59,**opts),clock=clock)
+    def permit(phase):
+        r["clearance"](plan,approved,clock())
+        entries=journal.read()
+        if journal.approval()!=approved or not entries or entries[-1]["phase"]!=phase:return False
+        state=ctl.status()
+        return state["state"]=="PAUSED" and state["quiescent"] is True and state["active"] is None and state["request"]==request and state["expires"]==approved["expires"] and not state["expired"]
+    api=Native(reader,ids,project,deploy,initial,backups,web,permit,request,http)
+    def diagnostic(version):
+        current=reader._target("central")
+        require(current["deploymentConfig"]["versionNumber"]==version and reader.read_version("central",version)==web,"diagnostic_pointer_drift")
+        client=diag["Diagnostic"](key,transport["Transport"](current,ids["central"],version,**opts),clock=clock)
+        proof=client.read()
+        require(diag["readiness"](proof)["centralReady"] is True,"diagnostic_not_ready")
+        return proof
+    return r["execute"](api,initial,backups,web,head,plan,journal.approval,journal,ctl,diagnostic,clock=clock,sleep=sleep)
+
 def preflight():
     require(os.environ.get("GITHUB_REF")=="refs/heads/dev-ottimizzazione","wrong_branch")
     import subprocess
