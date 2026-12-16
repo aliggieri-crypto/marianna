@@ -464,7 +464,7 @@ async function boundDocsFixture(){
    if(mode==='forwardDenied'&&key==='forward')return {status:403,body:{}};
    return {status:200,body:{documentId:c.documentId,title:c.title,revisionId:String(s.revision),tabs:[{tabProperties:{tabId:c.tabId,title:c.tabTitle},documentTab:{body:{content:[{endIndex:1,sectionBreak:{sectionStyle:{sectionType:'CONTINUOUS'}}},{paragraph:{elements:[{textRun:{content:s.text}}]}}]}}}]}};
   }
-  assert.equal(method,'POST');assert.equal(match[2],':batchUpdate');assert.notEqual(key,'forward');assert.notEqual(key,'progress');
+  assert.equal(method,'POST');assert.equal(match[2],':batchUpdate');if(mode!=='forwardWriter'){assert.notEqual(key,'forward');assert.notEqual(key,'progress');}
   assert.equal(parsed.search,'');assert.equal(body.writeControl.requiredRevisionId,String(s.revision));assert.equal(body.requests.length,1);
   const t=body.requests[0].insertText;assert.deepEqual(t.endOfSegmentLocation,{tabId:c.tabId});
   requests.push(key);
@@ -774,4 +774,24 @@ test('anchored recovery blocks stale forward progress, wrong plan and shared des
  const port=BoundDocs.createAnchored(f.config);
  await assert.rejects(()=>Recovery.execute(f.x.p,f.x.g,f.x.q,{...f.x.port,...port},hash,()=>f.config.approval.issued),/FORWARD_ANCHOR_MISMATCH/);
  assert.deepEqual(f.requests,[]);assert.deepEqual(f.x.calls,[]);
+});
+
+test('bound forward writer and native-style progress adapter persist all 32 checkpoints in two distinct documents',async()=>{
+ const f=await boundDocsFixture(),{p,gate,all}=journalFixture();
+ assert.equal(p.fingerprint,f.x.p.fingerprint);
+ f.states.forward.text=f.initialTexts.forward.split('\n').slice(0,3).join('\n')+'\n';
+ f.states.progress.text=f.initialTexts.progress.split('\n').slice(0,2).join('\n')+'\n';
+ f.setMode('forwardWriter');
+ const create=()=>ForwardDocs.createBound({forward:f.config.forward,progress:f.config.forwardProgress,recoveryDocumentId:f.config.recovery.documentId,plan:p,digest:hash,request:f.config.request,authorize:async()=>true});
+ let entries=[];const writer=create();
+ for(const step of p.steps){
+  entries=await writer.appendIntent(entries,gate,all);
+  simulatedStep(p,all,step);
+  entries=await writer.appendVerified(entries,gate,all);
+ }
+ assert.equal(entries.length,32);
+ assert.deepEqual(await create().read(),entries);
+ assert.deepEqual(f.requests,Array.from({length:32},()=>['progress','forward']).flat());
+ assert.equal(Journal.review(p,gate,entries,all,hash).state,'STAGED_VERIFIED');
+ assert.equal(f.states.recovery.text,f.initialTexts.recovery);
 });

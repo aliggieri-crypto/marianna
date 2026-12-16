@@ -45,7 +45,7 @@ function create({documentId,title,tabId,tabTitle,plan,digest,request,anchor,auth
  }
  async function checked(){
   const state=await observe();
-  check(equal(await anchor.read(binding),tail(state.entries)),'FORWARD_ANCHOR_MISMATCH');
+  check(canonical(await anchor.read(binding))===canonical(tail(state.entries)),'FORWARD_ANCHOR_MISMATCH');
   return state;
  }
  async function append(kind,expected,gate,observations){
@@ -57,7 +57,7 @@ function create({documentId,title,tabId,tabTitle,plan,digest,request,anchor,auth
    const entry=next.at(-1);
    check(await authorize({plan:clone(p),kind,entry:clone(entry),expected:clone(expected)})===true,'FORWARD_NOT_AUTHORIZED');
    check(await anchor.compareAndSet(binding,tail(before.entries),tail(next))===true,'FORWARD_ANCHOR_CAS');
-   check(equal(await anchor.read(binding),tail(next)),'FORWARD_ANCHOR_MISMATCH');
+   check(canonical(await anchor.read(binding))===canonical(tail(next)),'FORWARD_ANCHOR_MISMATCH');
    // Recheck authority after reservation; loss of clearance stops for review.
    check(await authorize({plan:clone(p),kind,entry:clone(entry),expected:clone(expected)})===true,'FORWARD_NOT_AUTHORIZED');
    await call('POST',':batchUpdate',{writeControl:{requiredRevisionId:before.revision},requests:[{insertText:{endOfSegmentLocation:{tabId},text:'\nCHECKPOINT '+JSON.stringify(entry)+'\n'}}]});
