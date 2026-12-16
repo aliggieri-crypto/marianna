@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 157cfb5884b4426b34aecf004ff3f65d16cc9902
+          ref: b4a936e2da3875d8e7a1ed2f07fb089e59bcce78
           fetch-depth: 0
           persist-credentials: false
       - name: Verify TEST identity, exact guard sources and signed status only
@@ -27,30 +27,56 @@ jobs:
           PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
           DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
           ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
           MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
         run: |
           python3 - <<'PY'
-          import runpy, os, re, sys
+          import runpy, os, re, sys, urllib.error
+          step='setup'
           try:
-              b=runpy.run_path('tools/notification-maintenance-bootstrap.py')
-              i=b['i']; require=b['require']; p=b['p']
-              c=runpy.run_path('tools/notification-maintenance.py')
-              key=os.environ['MAINT_KEY']
-              require(bool(re.fullmatch(r'[a-f0-9]{64}',key)),'missing_or_invalid_test_secret')
-              api=b['Api'](os.environ['ID_CENTRAL'].strip(),i.oauth('PROJECT_TOKEN',i.SCOPES['TEST']),i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE))
-              original,web,head=b['plan'](api)
-              target=api.target()
-              require(target['deploymentConfig']['versionNumber']==59,'unexpected_active_version')
-              require(api.version(59)==web and api.editor()==head,'unexpected_source_state')
-              transport=b['mt'].Transport(target,api.sid,59)
-              controller=c['Controller'](key,transport)
-              state=controller.status()
-              require(api.target()==target and api.editor()==head,'state_changed')
-              print('SIGNED_TEST_STATUS',state['state'],'expired',state['expired'],'stale',bool(state['active'] and state['active']['stale']),'active_age_seconds',max(0,(int(__import__('time').time()*1000)-state['active']['since'])//1000) if state['active'] else 0,flush=True)
-              require(state['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and not (state['active'] and state['active']['stale']),'unexpected_maintenance_state')
-              print('SIGNED_STATUS_PASS: authenticated response, no pause/resume or data writes requested',flush=True)
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              m=runpy.run_path('tools/test-release-materializer.py')
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              step='signed_status'
+              maint=runpy.run_path('tools/notification-maintenance.py')
+              mt=runpy.run_path('tools/notification-maintenance-transport.py')
+              target=adapter._target('central')
+              require(target['deploymentConfig']['versionNumber']==59,'baseline_drift')
+              ctl=maint['Controller'](os.environ['MAINT_KEY'],mt['Transport'](target,ids['central'],59))
+              state=ctl.status()
+              require(state['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and state['request'] is None and not state['expired'] and not(state['active'] and state['active']['stale']),'maintenance_not_running')
+              print('STAGING_SIGNED_STATUS',state['state'],flush=True)
+              for role,(version,backup) in {'central':(59,60),'admin':(82,82),'personal':(75,75),'staff':(35,37)}.items():
+                  step='final_'+role
+                  snapshot=adapter.observe(role)
+                  require(snapshot.version==version,'baseline_drift')
+                  require(adapter.read_version(role,backup)==snapshot.editor,'backup_drift')
+                  if role=='central':
+                      require(i.digest(snapshot.published)==m['boot'].WEB_DIGEST and i.digest(snapshot.editor)==m['boot'].NEXT_HEAD_DIGEST,'central_source_drift')
+                  elif role=='staff':
+                      require(i.digest(snapshot.published)==a.TEST_DIGESTS[role],'staff_source_drift')
+                  else:
+                      require(snapshot.editor==snapshot.published,'unexpected_editor_delta')
+                  print('FINAL_NATIVE_CHECK',role,'web',version,'head_backup',backup,flush=True)
+              step='final_status'
+              require(adapter._target('central')==target,'central_pointer_drift')
+              state=ctl.status()
+              require(state['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and state['request'] is None and not state['expired'] and not(state['active'] and state['active']['stale']),'maintenance_not_running')
+              print('STAGING_FINAL_READ_OK; no mutation; previous candidate review not repeated',flush=True)
+          except urllib.error.HTTPError as e:
+              print('STAGING_FINAL_READ_STOP',step,'HTTP',e.code,flush=True)
+              sys.exit(1)
           except Exception as e:
               code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else ''
-              print('SIGNED_STATUS_BLOCKED',type(e).__name__,code,flush=True)
+              print('STAGING_FINAL_READ_STOP',step,type(e).__name__,code,flush=True)
               sys.exit(1)
           PY
