@@ -257,3 +257,7 @@ Tab privata dedicata creata con consenso specifico e rilettura owner; accesso te
 
 ### T05b7za — archivio e copia esistente controllati
 Google Sheets owner, 25 schede e struttura coincidenti, Prestazioni 1000x22 e intestazione esatta; confronto contenuto/nota/validazione A1:V1000 evidenzia 17 celle diverse in una riga rispetto alla copia del 15/12. Conservare copia precedente, ottenere consenso per nuovo backup privato aggiornato, verificarlo senza scrivere l'originale. Non inferire prova restore o corrispondenza contenuti delle altre schede. Restano gate operativi e consenso separato alla finestra staging. Nessuna mutazione TEST/PROD.
+
+
+### T05b7zb — copia aggiornata verificata
+Backup privato del 16/12 autorizzato e creato, 25 schede, confronto 22000 celle Prestazioni (valore/formula, nota, validazione) zero differenze; fonte invariata, copia del 15/12 conservata. Nessuna prova restore o confronto completo contenuti altre schede. Resta verifica operativa gate e recupero prima di consenso staging disabilitato. Nessuna modifica archivio originale o PROD.
