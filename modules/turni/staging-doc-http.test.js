@@ -26,7 +26,7 @@ function fixture(mode='ok'){
    });
   };return req;
  };
- const request=Http.create({documents:[{documentId:'forward-fixture',access:'read',token:'fixture-read'},{documentId:'recovery-fixture',access:'append',token:'fixture-write'}],send,timeoutMs:mode==='timeout'?10:1000,maxBytes:mode==='large'?32:1024});
+ const request=Http.create({documents:[{documentId:'forward-fixture',tabId:'t.0',access:'read',token:'fixture-read'},{documentId:'recovery-fixture',tabId:'t.0',access:'append',token:'fixture-write'}],send,timeoutMs:mode==='timeout'?10:1000,maxBytes:mode==='large'?32:1024});
  return {request,calls};
 }
 test('Docs HTTPS binds host, exact route and token per document and sends one guarded append',async()=>{
@@ -49,6 +49,7 @@ test('Docs HTTPS denies unknown hosts, wrong query, read-only writes and unguard
  {method:'GET',url:url.replace('?includeTabsContent=true','?includeTabsContent=false')},
  {method:'POST',url:writeUrl.replace('recovery-fixture','forward-fixture'),body},
  {method:'POST',url:writeUrl,body:{requests:body.requests}},
+ {method:'POST',url:writeUrl,body:{...body,requests:[{insertText:{...body.requests[0].insertText,endOfSegmentLocation:{tabId:'t.other'}}}]}},
  {method:'POST',url:writeUrl,body:{...body,requests:[{deleteContentRange:{range:{startIndex:1,endIndex:2}}}]}},
  {method:'GET',url:url+'#fragment'}
  ];

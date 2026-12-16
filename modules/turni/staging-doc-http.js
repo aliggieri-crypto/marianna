@@ -5,13 +5,14 @@
 const https=require('node:https');
 const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]+$/.test(x);
+const tab=x=>typeof x==='string'&&/^[A-Za-z0-9_.-]+$/.test(x);
 const QUERY='?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS';
 function create({documents,send=https.request,timeoutMs=15000,maxBytes=2097152}){
  check(Array.isArray(documents)&&documents.length>0&&typeof send==='function'&&Number.isSafeInteger(timeoutMs)&&timeoutMs>0&&timeoutMs<=30000&&Number.isSafeInteger(maxBytes)&&maxBytes>0&&maxBytes<=4194304,'DOC_HTTP_CONFIG');
  const routes=new Map();
  for(const x of documents){
-  check(id(x?.documentId)&&!routes.has(x.documentId)&&['read','append'].includes(x.access)&&typeof x.token==='string'&&/^[\x21-\x7e]+$/.test(x.token),'DOC_HTTP_BINDING');
-  routes.set(x.documentId,{access:x.access,token:x.token});
+  check(id(x?.documentId)&&tab(x.tabId)&&!routes.has(x.documentId)&&['read','append'].includes(x.access)&&typeof x.token==='string'&&/^[\x21-\x7e]+$/.test(x.token),'DOC_HTTP_BINDING');
+  routes.set(x.documentId,{access:x.access,token:x.token,tabId:x.tabId});
  }
  return async({method,url,body})=>{
   check(typeof url==='string','DOC_HTTP_DESTINATION');
@@ -23,7 +24,7 @@ function create({documents,send=https.request,timeoutMs=15000,maxBytes=2097152})
    check(Object.keys(body).sort().join(',')==='requests,writeControl'&&Object.keys(body.writeControl||{}).join(',')==='requiredRevisionId'&&typeof body.writeControl.requiredRevisionId==='string'&&body.writeControl.requiredRevisionId.length>0,'DOC_HTTP_CAS');
    check(Array.isArray(body.requests)&&body.requests.length===1&&Object.keys(body.requests[0]).join(',')==='insertText','DOC_HTTP_APPEND');
    const item=body.requests[0].insertText;
-   check(item&&Object.keys(item).sort().join(',')==='endOfSegmentLocation,text'&&Object.keys(item.endOfSegmentLocation||{}).join(',')==='tabId'&&id(item.endOfSegmentLocation.tabId)&&typeof item.text==='string'&&item.text.length<=4096,'DOC_HTTP_APPEND');
+   check(item&&Object.keys(item).sort().join(',')==='endOfSegmentLocation,text'&&Object.keys(item.endOfSegmentLocation||{}).join(',')==='tabId'&&item.endOfSegmentLocation.tabId===r.tabId&&typeof item.text==='string'&&item.text.length<=4096,'DOC_HTTP_APPEND');
   }
   const bytes=body===undefined?null:Buffer.from(JSON.stringify(body),'utf8');
   return new Promise((resolve,reject)=>{

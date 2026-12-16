@@ -355,13 +355,13 @@ async function recoveryDocumentFixture(options={}){
  const transport={
   get:async url=>{
    assert.equal(url,'/v1/documents/fixture-doc?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS');
-   return {documentId:mode==='wrongDoc'?'other-doc':'fixture-doc',title:'Private fixture',revisionId:String(revision),tabs:[{tabProperties:{tabId:'unrelated',title:'Unrelated'},documentTab:{body:{content:[]}}},{tabProperties:{tabId:'recovery-tab',title:'Recovery'},documentTab:{body:{content:[{paragraph:{elements:[{textRun:{content:text}}]}}]}}}]};
+   return {documentId:mode==='wrongDoc'?'other-doc':'fixture-doc',title:'Private fixture',revisionId:String(revision),tabs:[{tabProperties:{tabId:'unrelated',title:'Unrelated'},documentTab:{body:{content:[]}}},{tabProperties:{tabId:'t.0',title:'Recovery'},documentTab:{body:{content:[{paragraph:{elements:[{textRun:{content:text}}]}}]}}}]};
   },
   batchUpdate:async(url,body)=>{
    assert.equal(url,'/v1/documents/fixture-doc:batchUpdate');
    assert.equal(body.requests.length,1);
    const request=body.requests[0].insertText;
-   assert.deepEqual(request.endOfSegmentLocation,{tabId:'recovery-tab'});
+   assert.deepEqual(request.endOfSegmentLocation,{tabId:'t.0'});
    assert.equal(Object.keys(request).sort().join(','),'endOfSegmentLocation,text');
    writes++;
    if(mode==='conflict')revision++;
@@ -372,10 +372,10 @@ async function recoveryDocumentFixture(options={}){
    return {};
   }
  };
- const binding=hash(RecoveryDoc.canonical({documentId:'fixture-doc',tabId:'recovery-tab',plan:x.q.fingerprint,clearance:approval,forwardDigest:x.q.forwardDigest}));
+ const binding=hash(RecoveryDoc.canonical({documentId:'fixture-doc',tabId:'t.0',plan:x.q.fingerprint,clearance:approval,forwardDigest:x.q.forwardDigest}));
  let anchored={binding,sequence:0,head:x.q.fingerprint},actualForward=JSON.parse(JSON.stringify(forward)),anchorWrites=0;
  const anchor={read:async key=>{assert.equal(key,binding);return JSON.parse(JSON.stringify(anchored));},compareAndSet:async(key,expected,next)=>{assert.equal(key,binding);anchorWrites++;if(mode==='anchorConflict'||RecoveryDoc.canonical(expected)!==RecoveryDoc.canonical(anchored))return false;anchored=JSON.parse(JSON.stringify(next));if(mode==='anchorLost')throw Error('fixture anchor response lost');return true;}};
- const create=()=>RecoveryDoc.create({documentId:'fixture-doc',title:'Private fixture',tabId:'recovery-tab',tabTitle:'Recovery',plan:x.q,approval,forward,digest:hash,transport,anchor,readForward:async()=>JSON.parse(JSON.stringify(actualForward))});
+ const create=()=>RecoveryDoc.create({documentId:'fixture-doc',title:'Private fixture',tabId:'t.0',tabTitle:'Recovery',plan:x.q,approval,forward,digest:hash,transport,anchor,readForward:async()=>JSON.parse(JSON.stringify(actualForward))});
  const journal=create();
  return {x,journal,create,writes:()=>writes,anchorWrites:()=>anchorWrites,setMode:v=>{mode=v;},getText:()=>text,setText:v=>{text=v;revision++;},setForward:v=>{actualForward=v;},setAnchor:v=>{anchored=v;},
   run:(j=journal)=>Recovery.execute(x.p,x.g,x.q,{...x.port,...j},hash,()=>approval.issued)};
@@ -442,7 +442,7 @@ const BoundDocs=require('./staging-recovery-docs');
 const RecoveryAnchor=require('./staging-recovery-anchor');
 async function boundDocsFixture(){
  const x=recoveryFixture(true),approval=await x.port.approval(),entries=await x.port.forwardJournal();
- const make=(key,title,tabTitle)=>({documentId:key+'-fixture',title,tabId:key+'-tab',tabTitle});
+ const make=(key,title,tabTitle)=>({documentId:key+'-fixture',title,tabId:'t.'+key,tabTitle});
  const recovery=make('recovery','Recovery fixture','Recovery'),anchor=make('anchor','Anchor fixture','Anchor'),forward=make('forward','Forward fixture','Forward');
  const binding=hash(RecoveryDoc.canonical({documentId:recovery.documentId,tabId:recovery.tabId,plan:x.q.fingerprint,clearance:approval,forwardDigest:x.q.forwardDigest}));
  const initialTexts={
@@ -519,7 +519,7 @@ test('native Docs leading section break is accepted but later breaks or mixed el
 const ForwardDocs=require('./staging-forward-docs');
 function forwardDocsFixture(){
  const {p,gate,all}=journalFixture(),copy=x=>JSON.parse(JSON.stringify(x));
- const documentId='stage-forward-fixture',title='Forward fixture',tabId='forward-tab',tabTitle='Forward';
+ const documentId='stage-forward-fixture',title='Forward fixture',tabId='t.0',tabTitle='Forward';
  const binding=hash(RecoveryDoc.canonical({documentId,tabId,plan:p.fingerprint,request:p.request,purpose:'TURNI_STAGE_FORWARD'}));
  const initial=[ForwardDocs.HEADER,'STAGE '+p.fingerprint,'REQUEST '+p.request].join('\n')+'\n';
  let text=initial,revision=1,anchored={binding,sequence:0,head:p.fingerprint},mode='',writes=0,authorizations=0;

@@ -9,8 +9,9 @@ const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
 const clone=x=>JSON.parse(JSON.stringify(x));
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]+$/.test(x);
+const tab=x=>typeof x==='string'&&/^[A-Za-z0-9_.-]+$/.test(x);
 function create({documentId,title,tabId,tabTitle,plan,digest,request,anchor,authorize}){
- check([documentId,tabId].every(id)&&typeof title==='string'&&title.length>0&&typeof tabTitle==='string'&&tabTitle.length>0&&typeof digest==='function'&&typeof request==='function'&&typeof authorize==='function'&&typeof anchor?.read==='function'&&typeof anchor?.compareAndSet==='function','FORWARD_BINDING');
+ check(id(documentId)&&tab(tabId)&&typeof title==='string'&&title.length>0&&typeof tabTitle==='string'&&tabTitle.length>0&&typeof digest==='function'&&typeof request==='function'&&typeof authorize==='function'&&typeof anchor?.read==='function'&&typeof anchor?.compareAndSet==='function','FORWARD_BINDING');
  const p=clone(plan);Journal.validateChain(p,[],digest);
  const binding=digest(canonical({documentId,tabId,plan:p.fingerprint,request:p.request,purpose:'TURNI_STAGE_FORWARD'}));
  const url='https://docs.googleapis.com/v1/documents/'+documentId;

@@ -11,11 +11,12 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const equal=(a,b)=>canonical(a)===canonical(b);
 const hex=(x,n)=>typeof x==='string'&&new RegExp('^[a-f0-9]{'+n+'}$').test(x);
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]+$/.test(x);
+const tab=x=>typeof x==='string'&&/^[A-Za-z0-9_.-]+$/.test(x);
 const HEADER='MARIANNA TURNI STAGE FORWARD V1';
 const QUERY='?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS';
 const BASE='https://docs.googleapis.com';
 function config(c){
- check(c&&id(c.documentId)&&id(c.tabId)&&typeof c.title==='string'&&c.title.length>0&&typeof c.tabTitle==='string'&&c.tabTitle.length>0,'RECOVERY_BINDING');
+ check(c&&id(c.documentId)&&tab(c.tabId)&&typeof c.title==='string'&&c.title.length>0&&typeof c.tabTitle==='string'&&c.tabTitle.length>0,'RECOVERY_BINDING');
  return {documentId:c.documentId,title:c.title,tabId:c.tabId,tabTitle:c.tabTitle};
 }
 function transportFor(c,request,prefix){

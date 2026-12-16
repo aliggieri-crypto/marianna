@@ -7,7 +7,7 @@ function fixture(){
  const binding='a'.repeat(64),initial={binding,sequence:0,head:'b'.repeat(64)},next={binding,sequence:1,head:'c'.repeat(64)};
  const seed=Anchor.HEADER+'\nANCHOR '+canonical(initial)+'\n';
  let text=seed,revision=1,writes=0,mode='';
- const tab=(title='Progress',id='anchor-tab')=>({tabProperties:{tabId:id,title},documentTab:{body:{content:[{paragraph:{elements:[{textRun:{content:text}}]}}]}}});
+ const tab=(title='Progress',id='t.0')=>({tabProperties:{tabId:id,title},documentTab:{body:{content:[{paragraph:{elements:[{textRun:{content:text}}]}}]}}});
  const transport={
   get:async path=>{
    assert.equal(path,'/v1/documents/anchor-fixture?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS');
@@ -19,14 +19,14 @@ function fixture(){
    assert.equal(body.writeControl.requiredRevisionId,String(revision));
    assert.equal(body.requests.length,1);
    const request=body.requests[0].insertText;
-   assert.deepEqual(request.endOfSegmentLocation,{tabId:'anchor-tab'});
+   assert.deepEqual(request.endOfSegmentLocation,{tabId:'t.0'});
    if(mode==='conflict')throw Error('revision conflict');
    if(mode!=='noApply'){text+=request.text;revision++;}
    if(mode==='lost')throw Error('lost response');
    return {};
   }
  };
- const config={documentId:'anchor-fixture',title:'Private progress',tabId:'anchor-tab',tabTitle:'Progress',journalDocumentId:'journal-fixture',forwardDocumentId:'forward-fixture',binding,initialHead:initial.head,transport};
+ const config={documentId:'anchor-fixture',title:'Private progress',tabId:'t.0',tabTitle:'Progress',journalDocumentId:'journal-fixture',forwardDocumentId:'forward-fixture',binding,initialHead:initial.head,transport};
  return {config,binding,initial,next,seed,create:()=>Anchor.create(config),setMode:v=>{mode=v;},setText:v=>{text=v;revision++;},writes:()=>writes};
 }
 test('separate anchor stores exact ordered progress and reads it after restart',async()=>{

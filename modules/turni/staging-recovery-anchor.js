@@ -11,8 +11,9 @@ const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]+$/.test(x);
 const HEADER='MARIANNA TURNI STAGE RECOVERY ANCHOR V1';
 const MAX_SEQUENCE=5;
+const tab=x=>typeof x==='string'&&/^[A-Za-z0-9_.-]+$/.test(x);
 function create({documentId,title,tabId,tabTitle,journalDocumentId,forwardDocumentId,binding,initialHead,transport}){
- check([documentId,journalDocumentId,forwardDocumentId,tabId].every(id)&&documentId!==journalDocumentId&&documentId!==forwardDocumentId&&typeof title==='string'&&title.length>0&&typeof tabTitle==='string'&&tabTitle.length>0,'ANCHOR_BINDING');
+ check([documentId,journalDocumentId,forwardDocumentId].every(id)&&tab(tabId)&&documentId!==journalDocumentId&&documentId!==forwardDocumentId&&typeof title==='string'&&title.length>0&&typeof tabTitle==='string'&&tabTitle.length>0,'ANCHOR_BINDING');
  check(hex(binding)&&hex(initialHead)&&typeof transport?.get==='function'&&typeof transport?.batchUpdate==='function','ANCHOR_BINDING');
  const initial={binding,sequence:0,head:initialHead};
  const path='/v1/documents/'+documentId;

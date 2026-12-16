@@ -28,7 +28,7 @@ function validate(q,a,forward,entries,d){
  }
 }
 function create({documentId,title,tabId,tabTitle,plan,approval,forward,digest,transport,anchor,readForward}){
- check([documentId,tabId].every(v=>typeof v==='string'&&/^[A-Za-z0-9_-]+$/.test(v))&&typeof title==='string'&&title.length>0&&typeof tabTitle==='string'&&tabTitle.length>0,'RECOVERY_DOC_BINDING');
+ check(typeof documentId==='string'&&/^[A-Za-z0-9_-]+$/.test(documentId)&&typeof tabId==='string'&&/^[A-Za-z0-9_.-]+$/.test(tabId)&&typeof title==='string'&&title.length>0&&typeof tabTitle==='string'&&tabTitle.length>0,'RECOVERY_DOC_BINDING');
  check(typeof digest==='function'&&typeof transport?.get==='function'&&typeof transport?.batchUpdate==='function','RECOVERY_DOC_TRANSPORT');
  check(typeof anchor?.read==='function'&&typeof anchor?.compareAndSet==='function'&&typeof readForward==='function','RECOVERY_DOC_INDEPENDENT_STORE');
  const q=clone(plan),a=clone(approval),f=clone(forward);
