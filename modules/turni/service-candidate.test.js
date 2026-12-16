@@ -347,6 +347,72 @@ test('staging recovery coordinator never replays an unconfirmed restore or resum
  }
 });
 
+
+const RecoveryDoc=require('./staging-recovery-journal');
+async function recoveryDocumentFixture(options={}){
+ const x=recoveryFixture(true),approval=await x.port.approval(),forward=await x.port.forwardJournal();
+ let revision=1,writes=0,mode=options.mode||'',text=[RecoveryDoc.HEADER,'PLAN '+RecoveryDoc.canonical(x.q),'CLEARANCE '+RecoveryDoc.canonical(approval),'FORWARD '+RecoveryDoc.canonical(forward)].join('\n')+'\n';
+ const transport={
+  get:async url=>{
+   assert.equal(url,'/v1/documents/fixture-doc?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS');
+   return {documentId:mode==='wrongDoc'?'other-doc':'fixture-doc',title:'Private fixture',revisionId:String(revision),tabs:[{tabProperties:{tabId:'unrelated',title:'Unrelated'},documentTab:{body:{content:[]}}},{tabProperties:{tabId:'recovery-tab',title:'Recovery'},documentTab:{body:{content:[{paragraph:{elements:[{textRun:{content:text}}]}}]}}}]};
+  },
+  batchUpdate:async(url,body)=>{
+   assert.equal(url,'/v1/documents/fixture-doc:batchUpdate');
+   assert.equal(body.requests.length,1);
+   const request=body.requests[0].insertText;
+   assert.deepEqual(request.endOfSegmentLocation,{tabId:'recovery-tab'});
+   assert.equal(Object.keys(request).sort().join(','),'endOfSegmentLocation,text');
+   writes++;
+   if(mode==='conflict')revision++;
+   if(body.writeControl.requiredRevisionId!==String(revision))throw Error('fixture revision conflict');
+   if(mode==='notApplied')throw Error('fixture timeout');
+   text+=request.text;revision++;
+   if(mode==='lostResponse')throw Error('fixture timeout after append');
+   return {};
+  }
+ };
+ const create=()=>RecoveryDoc.create({documentId:'fixture-doc',title:'Private fixture',tabId:'recovery-tab',tabTitle:'Recovery',plan:x.q,approval,forward,digest:hash,transport});
+ const journal=create();
+ return {x,journal,create,writes:()=>writes,setMode:v=>{mode=v;},getText:()=>text,setText:v=>{text=v;revision++;},
+  run:(j=journal)=>Recovery.execute(x.p,x.g,x.q,{...x.port,...j},hash,()=>approval.issued)};
+}
+test('recovery document adapter integrates coordinator, exact tab CAS, checkpoint chain and restart rejection',async()=>{
+ const f=await recoveryDocumentFixture();
+ assert.equal((await f.run()).state,'RECOVERED');
+ assert.deepEqual(f.x.calls,['restore:central','resume']);
+ assert.equal(f.writes(),5);
+ assert.deepEqual((await f.create().recoveryJournal()).map(e=>e.phase),['restore_intent','restore_verified','resume_intent','resume_verified','recovery_complete']);
+ await assert.rejects(()=>f.run(f.create()),/RECOVERY_JOURNAL_OR_CLEARANCE_CHANGED/);
+ assert.equal(f.writes(),5);assert.equal(f.x.calls.length,2);
+});
+test('recovery document adapter blocks effects after CAS conflict or ambiguous journal write',async()=>{
+ for(const mode of ['conflict','notApplied','lostResponse']){
+  const f=await recoveryDocumentFixture({mode});
+  await assert.rejects(()=>f.run(),/fixture/);
+  assert.deepEqual(f.x.calls,[]);assert.equal(f.writes(),1);
+  f.setMode('');
+  const entries=await f.journal.recoveryJournal();
+  assert.equal(entries.length,mode==='lostResponse'?1:0);
+  await assert.rejects(()=>f.journal.appendRecovery([],{}),/RECOVERY_DOC_RECONCILE_ONLY/);
+  if(mode==='lostResponse')await assert.rejects(()=>f.run(f.create()),/RECOVERY_JOURNAL_OR_CLEARANCE_CHANGED/);
+  assert.equal(f.writes(),1);
+ }
+});
+test('recovery document adapter rejects identity, altered header, corrupt chain and observed truncation',async()=>{
+ const f=await recoveryDocumentFixture();
+ f.setMode('wrongDoc');await assert.rejects(()=>f.run(),/RECOVERY_DOC_IDENTITY/);
+ f.setMode('');const initial=f.getText();
+ f.setText(initial.replace('MARIANNA TURNI STAGE RECOVERY V1','OTHER'));
+ await assert.rejects(()=>f.run(),/RECOVERY_DOC_HEADER/);
+ f.setText(initial);assert.equal((await f.run()).state,'RECOVERED');
+ const complete=f.getText();
+ f.setText(complete.replace('"phase":"restore_intent"','"phase":"resume_intent"'));
+ await assert.rejects(()=>f.create().recoveryJournal(),/RECOVERY_DOC_CHAIN/);
+ f.setText(initial);await assert.rejects(()=>f.journal.recoveryJournal(),/RECOVERY_DOC_TRUNCATED/);
+ assert.equal(f.writes(),5);
+});
+
 const Diagnostic=require('./staging-diagnostic-plan');
 function diagnosticFixture(role='central'){
  const x=stageInput(),q=probeFixture(role),a=x.initial[role];
