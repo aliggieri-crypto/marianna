@@ -114,4 +114,5 @@ function recovery(p,g,j,all,d){
  if(pending)return result('ORIGINAL_HEAD_OBSERVED_NO_REPLAY',pending.role);
  return result(s.done===16?'STAGED_VERIFIED':'ORIGINAL_HEAD_OBSERVED_NO_REPLAY');
 }
-module.exports={review,intent,confirm,recovery,marker};
+function validateChain(p,j,d){planBound(p,d);return replay(p,j,d);}
+module.exports={review,intent,confirm,recovery,marker,validateChain};
