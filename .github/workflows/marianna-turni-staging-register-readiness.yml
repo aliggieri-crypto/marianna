@@ -1,0 +1,61 @@
+name: Marianna TEST - verifica registro staging in sola lettura
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-staging-register-readiness.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  readiness:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 761da387bb4247ba533102b0f5412e4c880576a6
+          persist-credentials: false
+      - name: Verify existing runner identity and empty staging tab
+        env:
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_DOC_ID }}
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_CREDENTIALS }}
+        run: |
+          python3 - <<'PY'
+          import runpy, urllib.request, urllib.error, json, time, sys
+          step='authentication'
+          try:
+              a=runpy.run_path('tools/approval-test-scoped-release.py')
+              doc,token=a['docs_access']()
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self,*args,**kwargs):return None
+              opener=urllib.request.build_opener(NoRedirect())
+              step='register'
+              url='https://docs.googleapis.com/v1/documents/'+doc+'?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS'
+              start=time.monotonic()
+              req=urllib.request.Request(url,method='GET',headers={'Authorization':'Bearer '+token,'Accept':'application/json'})
+              with opener.open(req,timeout=25) as response:
+                  data=json.load(response)
+              def walk(tabs):
+                  for tab in tabs:
+                      yield tab
+                      yield from walk(tab.get('childTabs',[]))
+              if data.get('documentId')!=doc or data.get('title')!='Marianna - registro tecnico rilascio TEST' or not data.get('revisionId'):
+                  raise ValueError('register_identity')
+              matches=[t for t in walk(data.get('tabs',[])) if t.get('tabProperties',{}).get('title')=='Staging turni TEST 16-12-2026']
+              if len(matches)!=1:raise ValueError('tab_missing_or_duplicate')
+              tab=matches[0]
+              body=tab['documentTab']['body']['content']
+              if any('table' in p or 'tableOfContents' in p for p in body):raise ValueError('tab_not_empty')
+              text=''.join(e.get('textRun',{}).get('content','') for p in body for e in p.get('paragraph',{}).get('elements',[]))
+              if text.strip():raise ValueError('tab_not_empty')
+              print('STAGING_REGISTER_READ_OK runner_identity_verified tab_unique_empty revision_present elapsed_ms',round((time.monotonic()-start)*1000),flush=True)
+              print('No clearance, append, pause, deployment or sheet operation performed.',flush=True)
+          except urllib.error.HTTPError as e:
+              print('STAGING_REGISTER_STOP',step,'HTTP',e.code,flush=True);sys.exit(1)
+          except Exception as e:
+              print('STAGING_REGISTER_STOP',step,type(e).__name__,flush=True);sys.exit(1)
+          PY
