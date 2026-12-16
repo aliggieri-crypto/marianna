@@ -144,7 +144,19 @@ function probeFixture(role='central'){
  const ctx=vm.createContext({Session:{getActiveUser:()=>({getEmail:()=>active}),getEffectiveUser:()=>({getEmail:()=>effective})},ScriptApp:{getScriptId:()=>script,getProjectTriggers:()=>[{getHandlerFunction:()=> 'inviaNotificheProgrammateTest'}]},
  PropertiesService:{getScriptProperties:()=>{reads++;return {getProperty:k=>props[k]??null};}},Utilities:{DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(a,s)=>Array.from(require('node:crypto').createHash('sha256').update(s).digest())},
  LockService:{getScriptLock:()=>({tryLock(){assert.equal(held,false);held=true;return true;},releaseLock(){held=false;}})},archivioPonte_:()=>book,notifMaintenanceReadTest_:()=>marker,
- Sheets:{Spreadsheets:{get(id,opt){assert.equal(id,archive);assert.ok(held);gridReads++;return opt.includeGridData?grid:meta;}}}});
+ Sheets:{Spreadsheets:{get(id,opt){
+  assert.equal(id,archive);assert.ok(held);gridReads++;
+  // Reject malformed field masks rather than returning fixture data for any request.
+  let depth=0;for(const ch of opt.fields){if(ch==='(')depth++;if(ch===')')depth--;assert.ok(depth>=0,'unbalanced fields');}
+  assert.equal(depth,0,'unbalanced fields');
+  if(opt.includeGridData){
+   assert.equal(opt.fields,'spreadsheetId,sheets(properties(sheetId),data(startRow,startColumn,rowData(values(userEnteredValue,note,dataValidation))))');
+   assert.equal(JSON.stringify(opt.ranges),JSON.stringify(["'Prestazioni'!A1:V1000"]));
+   return grid;
+  }
+  assert.equal(opt.fields,'spreadsheetId,properties(title,timeZone),namedRanges,sheets(properties(sheetId,title,gridProperties),merges,protectedRanges,charts,conditionalFormats)');
+  return meta;
+ }}}});
  vm.runInContext(Probe.source(binding),ctx);
  return {binding,props,marker,sheet,meta,grid,ctx,held:()=>held,reads:()=>reads,gridReads:()=>gridReads,wrongOwner:()=>{active='other@example.invalid';},wrongProject:()=>{script='other-project';},
  run:()=>JSON.parse(vm.runInContext('JSON.stringify(turniStageOwnerProbeTest_())',ctx))};
@@ -399,4 +411,14 @@ test('remote probe separates identity, metadata, grid and trigger access failure
   assert.equal(out.signature,f.mac([req.protocol,req.environment,req.nonce,req.timestamp,out.payload]));
   assert.doesNotMatch(out.payload,/private-detail/);assert.equal(f.writes(),0);assert.equal(f.q.held(),false);
  }
+});
+
+test('owner probe rejects historical malformed grid field mask and accepts corrected mask',()=>{
+ const q=probeFixture();
+ const malformed=Probe.source(q.binding).replace('rowData(values(userEnteredValue,note,dataValidation))))','rowData(values(userEnteredValue,note,dataValidation)))');
+ assert.notEqual(malformed,Probe.source(q.binding));
+ vm.runInContext(malformed,q.ctx);
+ assert.throws(q.run,/unbalanced fields/);assert.equal(q.held(),false);
+ vm.runInContext(Probe.source(q.binding),q.ctx);
+ assert.equal(q.run().archive.headerVerified,true);assert.equal(q.held(),false);
 });
