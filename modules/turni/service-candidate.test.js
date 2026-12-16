@@ -438,6 +438,77 @@ test('recovery journal independently verifies original forward records and stops
  assert.equal(conflict.writes(),0);assert.deepEqual(conflict.x.calls,[]);
 });
 
+const BoundDocs=require('./staging-recovery-docs');
+const RecoveryAnchor=require('./staging-recovery-anchor');
+async function boundDocsFixture(){
+ const x=recoveryFixture(true),approval=await x.port.approval(),entries=await x.port.forwardJournal();
+ const make=(key,title,tabTitle)=>({documentId:key+'-fixture',title,tabId:key+'-tab',tabTitle});
+ const recovery=make('recovery','Recovery fixture','Recovery'),anchor=make('anchor','Anchor fixture','Anchor'),forward=make('forward','Forward fixture','Forward');
+ const binding=hash(RecoveryDoc.canonical({documentId:recovery.documentId,tabId:recovery.tabId,plan:x.q.fingerprint,clearance:approval,forwardDigest:x.q.forwardDigest}));
+ const initialTexts={
+  recovery:[RecoveryDoc.HEADER,'PLAN '+RecoveryDoc.canonical(x.q),'CLEARANCE '+RecoveryDoc.canonical(approval),'FORWARD '+RecoveryDoc.canonical(entries)].join('\n')+'\n',
+  anchor:RecoveryAnchor.HEADER+'\nANCHOR '+RecoveryDoc.canonical({binding,sequence:0,head:x.q.fingerprint})+'\n',
+  forward:[BoundDocs.HEADER,'STAGE '+x.q.stage,'REQUEST '+x.q.request,...entries.map(e=>'CHECKPOINT '+JSON.stringify(e))].join('\n')+'\n'
+ };
+ const states=Object.fromEntries(Object.entries({recovery,anchor,forward}).map(([key,c])=>[key,{c,text:initialTexts[key],revision:1}]));
+ let mode='',requests=[];
+ const request=async({method,url,body})=>{
+  const parsed=new URL(url);assert.equal(parsed.origin,'https://docs.googleapis.com');
+  const match=/^\/v1\/documents\/(recovery|anchor|forward)-fixture(:batchUpdate)?$/.exec(parsed.pathname);
+  assert.ok(match);const key=match[1],s=states[key],c=s.c;
+  if(method==='GET'){
+   assert.equal(parsed.search,'?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS');
+   if(mode==='forwardDenied'&&key==='forward')return {status:403,body:{}};
+   return {status:200,body:{documentId:c.documentId,title:c.title,revisionId:String(s.revision),tabs:[{tabProperties:{tabId:c.tabId,title:c.tabTitle},documentTab:{body:{content:[{paragraph:{elements:[{textRun:{content:s.text}}]}}]}}}]}};
+  }
+  assert.equal(method,'POST');assert.equal(match[2],':batchUpdate');assert.notEqual(key,'forward');
+  assert.equal(parsed.search,'');assert.equal(body.writeControl.requiredRevisionId,String(s.revision));assert.equal(body.requests.length,1);
+  const t=body.requests[0].insertText;assert.deepEqual(t.endOfSegmentLocation,{tabId:c.tabId});
+  requests.push(key);
+  if(mode==='anchorConflict'&&key==='anchor')return {status:409,body:{}};
+  s.text+=t.text;s.revision++;
+  if(mode==='anchorLost'&&key==='anchor')throw Error('fixture lost response');
+  if(mode==='forwardDriftAfterAnchor'&&key==='anchor')states.forward.text=initialTexts.forward.split('\n').slice(0,3).join('\n')+'\n';
+  return {status:200,body:{}};
+ };
+ const config={recovery,anchor,forward,plan:x.q,approval,entries,digest:hash,request};
+ const create=()=>BoundDocs.create(config);
+ return {x,config,create,states,initialTexts,requests,setMode:v=>{mode=v;},
+  run:()=>Recovery.execute(x.p,x.g,x.q,{...x.port,...create()},hash,()=>approval.issued)};
+}
+test('bound three-document recovery composes actual anchor, forward reader and coordinator end to end',async()=>{
+ const f=await boundDocsFixture();
+ assert.equal((await f.run()).state,'RECOVERED');
+ assert.deepEqual(f.x.calls,['restore:central','resume']);
+ assert.deepEqual(f.requests,Array.from({length:5},()=>['anchor','recovery']).flat());
+ assert.equal((await f.create().recoveryJournal()).length,5);
+ await assert.rejects(f.run,/RECOVERY_JOURNAL_OR_CLEARANCE_CHANGED/);
+ assert.equal(f.requests.length,10);
+ f.states.recovery.text=f.initialTexts.recovery;
+ await assert.rejects(f.run,/RECOVERY_DOC_ANCHOR_MISMATCH/);
+ assert.equal(f.requests.length,10);
+});
+test('bound recovery stops on altered or unavailable original forward source and duplicate destinations',async()=>{
+ const f=await boundDocsFixture();
+ assert.throws(()=>BoundDocs.create({...f.config,forward:{...f.config.forward,documentId:f.config.recovery.documentId}}),/RECOVERY_DISTINCT_DOCUMENTS/);
+ f.setMode('forwardDenied');await assert.rejects(f.run,/RECOVERY_HTTP_STATUS/);
+ f.setMode('');f.states.forward.text=f.states.forward.text.replace('CHECKPOINT ','CHANGED ');
+ await assert.rejects(f.run,/RECOVERY_FORWARD_TEXT/);
+ assert.deepEqual(f.requests,[]);assert.deepEqual(f.x.calls,[]);
+});
+test('bound recovery reconciles neither failed anchor CAS nor uncertain write or forward drift',async()=>{
+ for(const mode of ['anchorConflict','anchorLost','forwardDriftAfterAnchor']){
+  const f=await boundDocsFixture();f.setMode(mode);
+  await assert.rejects(f.run);
+  assert.deepEqual(f.requests,['anchor']);assert.deepEqual(f.x.calls,[]);
+  f.setMode('');
+  if(mode!=='anchorConflict'){
+   await assert.rejects(f.run,/RECOVERY_DOC_ANCHOR_MISMATCH|RECOVERY_FORWARD_HEADER/);
+   assert.deepEqual(f.requests,['anchor']);
+  }
+ }
+});
+
 const Diagnostic=require('./staging-diagnostic-plan');
 function diagnosticFixture(role='central'){
  const x=stageInput(),q=probeFixture(role),a=x.initial[role];
