@@ -241,3 +241,7 @@ Per il blocco staging: materializzare esclusivamente candidato disabilitato dal 
 
 ### T05b7w — esecutore sintetico verificato
 299/299 test, run 49828180350. Il nuovo esecutore nativo non ha entrypoint live, non certifica disponibilità di journal/clearance reali o recupero. Prima di finestra: ridurre le 144 osservazioni native di ruolo previste senza perdere integrità e freschezza dei gate, considerare quota già incontrata, riusare registro privato CAS e percorsi restore/resume esistenti; non dichiarare readiness in base a fixture. Conservare il limite di 30 minuti e tutti i gate di sicurezza. Riferimento STATO-PROGETTO.md.
+
+
+### T05b7x — ottimizzazione verificata
+Run 49837448283, 302/302 test. Percorso nominale simulato 84 osservazioni ruolo anziché 144; readback cross-role dopo ogni passo e finale conservati, limite riuso 60 s e prewrite 120 s. Non è benchmark live. Prossimo gate: binding privato CAS/clearance, gate autentico e recupero controllato, verifica sostenibilità reale prima di ogni pausa. Nessuna nuova mutazione TEST/PROD.
