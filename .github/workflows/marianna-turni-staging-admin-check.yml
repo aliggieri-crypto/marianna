@@ -1,0 +1,35 @@
+name: Marianna TEST - verifica operativa staging amministratori
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-staging-admin-check.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  readiness:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: f6b0384ec42736fd614421ab8cc638dd3e0c6288
+          persist-credentials: false
+      - name: Verify admin native baseline, private register and signed running status
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_DOC_ID }}
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_CREDENTIALS }}
+        run: python3 tools/turni-staging-admin-live.py --check-admin
