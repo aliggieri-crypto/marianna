@@ -450,18 +450,21 @@ async function boundDocsFixture(){
   anchor:RecoveryAnchor.HEADER+'\nANCHOR '+RecoveryDoc.canonical({binding,sequence:0,head:x.q.fingerprint})+'\n',
   forward:[BoundDocs.HEADER,'STAGE '+x.q.stage,'REQUEST '+x.q.request,...entries.map(e=>'CHECKPOINT '+JSON.stringify(e))].join('\n')+'\n'
  };
- const states=Object.fromEntries(Object.entries({recovery,anchor,forward}).map(([key,c])=>[key,{c,text:initialTexts[key],revision:1}]));
+ const forwardProgress=make('progress','Forward progress fixture','Progress');
+ const forwardBinding=hash(RecoveryDoc.canonical({documentId:forward.documentId,tabId:forward.tabId,plan:x.p.fingerprint,request:x.p.request,purpose:'TURNI_STAGE_FORWARD'}));
+ initialTexts.progress=RecoveryAnchor.FORWARD_HEADER+'\nANCHOR '+RecoveryDoc.canonical({binding:forwardBinding,sequence:0,head:x.p.fingerprint})+'\n'+entries.map((e,i)=>'ANCHOR '+RecoveryDoc.canonical({binding:forwardBinding,sequence:i+1,head:e.digest})).join('\n')+'\n';
+ const states=Object.fromEntries(Object.entries({recovery,anchor,forward,progress:forwardProgress}).map(([key,c])=>[key,{c,text:initialTexts[key],revision:1}]));
  let mode='',requests=[];
  const request=async({method,url,body})=>{
   const parsed=new URL(url);assert.equal(parsed.origin,'https://docs.googleapis.com');
-  const match=/^\/v1\/documents\/(recovery|anchor|forward)-fixture(:batchUpdate)?$/.exec(parsed.pathname);
+  const match=/^\/v1\/documents\/(recovery|anchor|forward|progress)-fixture(:batchUpdate)?$/.exec(parsed.pathname);
   assert.ok(match);const key=match[1],s=states[key],c=s.c;
   if(method==='GET'){
    assert.equal(parsed.search,'?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS');
    if(mode==='forwardDenied'&&key==='forward')return {status:403,body:{}};
    return {status:200,body:{documentId:c.documentId,title:c.title,revisionId:String(s.revision),tabs:[{tabProperties:{tabId:c.tabId,title:c.tabTitle},documentTab:{body:{content:[{endIndex:1,sectionBreak:{sectionStyle:{sectionType:'CONTINUOUS'}}},{paragraph:{elements:[{textRun:{content:s.text}}]}}]}}}]}};
   }
-  assert.equal(method,'POST');assert.equal(match[2],':batchUpdate');assert.notEqual(key,'forward');
+  assert.equal(method,'POST');assert.equal(match[2],':batchUpdate');assert.notEqual(key,'forward');assert.notEqual(key,'progress');
   assert.equal(parsed.search,'');assert.equal(body.writeControl.requiredRevisionId,String(s.revision));assert.equal(body.requests.length,1);
   const t=body.requests[0].insertText;assert.deepEqual(t.endOfSegmentLocation,{tabId:c.tabId});
   requests.push(key);
@@ -471,7 +474,7 @@ async function boundDocsFixture(){
   if(mode==='forwardDriftAfterAnchor'&&key==='anchor')states.forward.text=initialTexts.forward.split('\n').slice(0,3).join('\n')+'\n';
   return {status:200,body:{}};
  };
- const config={recovery,anchor,forward,plan:x.q,approval,entries,digest:hash,request};
+ const config={recovery,anchor,forward,forwardProgress,stagePlan:x.p,plan:x.q,approval,entries,digest:hash,request};
  const create=()=>BoundDocs.create(config);
  return {x,config,create,states,initialTexts,requests,setMode:v=>{mode=v;},
   run:()=>Recovery.execute(x.p,x.g,x.q,{...x.port,...create()},hash,()=>approval.issued)};
@@ -753,4 +756,22 @@ test('owner probe rejects historical malformed grid field mask and accepts corre
  assert.throws(q.run,/unbalanced fields/);assert.equal(q.held(),false);
  vm.runInContext(Probe.source(q.binding),q.ctx);
  assert.equal(q.run().archive.headerVerified,true);assert.equal(q.held(),false);
+});
+
+test('anchored recovery independently verifies the forward writer progress and never writes forward documents',async()=>{
+ const f=await boundDocsFixture(),port=BoundDocs.createAnchored(f.config);
+ assert.deepEqual(await port.forwardJournal(),f.config.entries);
+ assert.equal((await Recovery.execute(f.x.p,f.x.g,f.x.q,{...f.x.port,...port},hash,()=>f.config.approval.issued)).state,'RECOVERED');
+ assert.deepEqual(f.requests,Array.from({length:5},()=>['anchor','recovery']).flat());
+ assert.deepEqual(f.x.calls,['restore:central','resume']);
+ assert.equal(f.states.progress.text,f.initialTexts.progress);
+});
+test('anchored recovery blocks stale forward progress, wrong plan and shared destinations before effects',async()=>{
+ const f=await boundDocsFixture();
+ assert.throws(()=>BoundDocs.createAnchored({...f.config,forwardProgress:f.config.anchor}),/RECOVERY_DISTINCT_DOCUMENTS/);
+ assert.throws(()=>BoundDocs.createAnchored({...f.config,stagePlan:{...f.x.p,request:'0'.repeat(32)}}),/RECOVERY_FORWARD_BINDING/);
+ f.states.progress.text=f.initialTexts.progress.split('\n').slice(0,2).join('\n')+'\n';
+ const port=BoundDocs.createAnchored(f.config);
+ await assert.rejects(()=>Recovery.execute(f.x.p,f.x.g,f.x.q,{...f.x.port,...port},hash,()=>f.config.approval.issued),/FORWARD_ANCHOR_MISMATCH/);
+ assert.deepEqual(f.requests,[]);assert.deepEqual(f.x.calls,[]);
 });

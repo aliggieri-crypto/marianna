@@ -71,14 +71,33 @@ function forwardReader(c,transport,plan,expected,digest){
   return entries;
  };
 }
-function create({recovery,anchor,forward,plan,approval,entries,digest,request}){
+function compose({recovery,anchor,forward,plan,approval,entries,digest,request},verifyForward){
  check(typeof request==='function'&&typeof digest==='function','RECOVERY_BINDING');
  const r=config(recovery),a=config(anchor),f=config(forward);
  check(new Set([r.documentId,a.documentId,f.documentId]).size===3,'RECOVERY_DISTINCT_DOCUMENTS');
  const q=clone(plan),g=clone(approval),j=clone(entries);
  const binding=digest(canonical({documentId:r.documentId,tabId:r.tabId,plan:q.fingerprint,clearance:g,forwardDigest:q.forwardDigest}));
  const independent=Anchor.create({...a,journalDocumentId:r.documentId,forwardDocumentId:f.documentId,binding,initialHead:q.fingerprint,transport:transportFor(a,request,'ANCHOR ')});
- const readForward=forwardReader(f,transportFor(f,request,null),q,j,digest);
+ const readOriginal=forwardReader(f,transportFor(f,request,null),q,j,digest);
+ const readForward=async()=>{const observed=await readOriginal();if(verifyForward)await verifyForward(observed);return observed;};
  return RecoveryDoc.create({...r,plan:q,approval:g,forward:j,digest,transport:transportFor(r,request,'CHECKPOINT '),anchor:independent,readForward});
 }
-module.exports={create,HEADER};
+// The original three-document factory remains available for offline protocol fixtures.
+// Operational composition must also read the separate forward progress anchor.
+const create=config=>compose(config);
+function createAnchored(options){
+ const {forward,forwardProgress,recovery,anchor,stagePlan,plan,digest,request}=options;
+ const f=config(forward),p=config(forwardProgress),r=config(recovery),a=config(anchor);
+ check(new Set([f.documentId,p.documentId,r.documentId,a.documentId]).size===4,'RECOVERY_DISTINCT_DOCUMENTS');
+ check(stagePlan?.fingerprint===plan?.stage&&stagePlan?.request===plan?.request,'RECOVERY_FORWARD_BINDING');
+ const readOnly=async args=>{
+  check(args.method==='GET'&&args.body===undefined,'RECOVERY_FORWARD_READ_ONLY');
+  return request(args);
+ };
+ // Lazy import avoids the shared forward header dependency during module loading.
+ const original=require('./staging-forward-docs').createBound({forward:f,progress:p,recoveryDocumentId:r.documentId,plan:stagePlan,digest,request:readOnly,authorize:async()=>false});
+ return compose(options,async entries=>{
+  check(JSON.stringify(await original.read())===JSON.stringify(entries),'RECOVERY_FORWARD_ANCHOR_CHANGED');
+ });
+}
+module.exports={create,createAnchored,HEADER};
