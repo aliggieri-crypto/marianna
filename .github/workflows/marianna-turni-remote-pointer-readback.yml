@@ -1,4 +1,4 @@
-name: Marianna TEST - diagnosi separata ripristino e manutenzione
+name: Marianna TEST - confronto editor con backup nativo 60
 on:
   push:
     branches: [dev-ottimizzazione]
@@ -20,7 +20,7 @@ jobs:
           ref: 21c3e03c190bdea997fbac3e11e515233fbe6e9f
           fetch-depth: 0
           persist-credentials: false
-      - name: Observe native rollback and maintenance separately from previous plan fingerprint
+      - name: Compare original editor against native backup and observe maintenance only
         env:
           CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
@@ -47,48 +47,37 @@ jobs:
                   require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
                   return b.p.stage.http('GET',url,project if kind=='project' else deploy,None)
               reader=a.GoogleAdapter('TEST',ids,read)
-              current={role:reader._once(role)[0] for role in r['ROLES']}
-              backups={role:reader.read_version(role,r['BACKUPS'][role]) for role in r['ROLES']}
-              c=current['central'];base=reader.read_version('central',59)
-              require(i.digest(base)==boot.WEB_DIGEST and i.digest(backups['central'])==boot.NEXT_HEAD_DIGEST,'native_backup_drift')
-              # Report actual deployed state separately from the prior release
-              # fingerprint. A manual rollback can change metadata. Never use
-              # this observation as clearance for another publication.
-              print('ROLLBACK_OBSERVED central',c.version,'web59_exact',c.published==base,'head60_exact',c.editor==backups['central'],flush=True)
+              c=reader._once('central')[0]
+              base=reader.read_version('central',59)
+              original=reader.read_version('central',60)
+              require(c.version==59 and c.published==base and i.digest(base)==boot.WEB_DIGEST and i.digest(original)==boot.NEXT_HEAD_DIGEST,'published_or_backup_drift')
+              delta=r['diff'](original,c.editor)
+              known={('appsscript','JSON'),('ControlloManutenzioneTest','SERVER_JS'),('TurniStageRemoteDiagnosticTest','SERVER_JS'),('ManutenzioneNotificheTest','SERVER_JS')}
+              print('EDITOR_COMPARE', 'changed_units',len(delta),'added',len(c.editor.keys()-original.keys()),'removed',len(original.keys()-c.editor.keys()),'equals_published',c.editor==base,flush=True)
+              for unit in sorted(known):
+                  print('EDITOR_KNOWN_UNIT',unit[0],'different',unit in delta,'exists_in_head',unit in c.editor,'exists_in_backup',unit in original,flush=True)
+              print('EDITOR_UNKNOWN_DIFFERENCES',len(delta-known),flush=True)
+              manifest=('appsscript','JSON')
+              if manifest in original and manifest in c.editor:
+                  a0=json.loads(original[manifest]);a1=json.loads(c.editor[manifest])
+                  print('EDITOR_MANIFEST', 'changed_top_level_keys',len({k for k in a0.keys()|a1.keys() if a0.get(k)!=a1.get(k)}),'oauth_scopes_equal',a0.get('oauthScopes')==a1.get('oauthScopes'),'webapp_equal',a0.get('webapp')==a1.get('webapp'),'execution_api_equal',a0.get('executionApi')==a1.get('executionApi'),flush=True)
               for role in r['ROLES']:
                   if role!='central':
-                      s=current[role]
-                      print('ROLLBACK_ROLE',role,'active',s.version,'expected_version',s.version==r['BASE'][role],'web_digest_exact',i.digest(s.published)==a.TEST_DIGESTS[role],'native_head_exact',s.editor==backups[role],flush=True)
+                      s=reader._once(role)[0]
+                      native=reader.read_version(role,r['BASE'][role])
+                      backup=reader.read_version(role,r['BACKUPS'][role])
+                      print('ROLE_NATIVE',role,'version',s.version,'expected',s.version==r['BASE'][role],'published_exact',s.published==native,'editor_exact',s.editor==backup,flush=True)
               step='maintenance'
-              ctl=m['q'].m.Controller(os.environ['MAINT_KEY'],boot.mt.Transport(reader._target('central'),ids['central'],c.version))
+              ctl=m['q'].m.Controller(os.environ['MAINT_KEY'],boot.mt.Transport(reader._target('central'),ids['central'],59))
               state=ctl.status()
               request='21c3e03c190bdea997fbac3e11e515233fbe6e9f'[:32]
               print('ROLLBACK_MAINTENANCE',state['state'],'expired',state['expired'],'request_matches',state['request']==request,'quiescent',state['quiescent'],flush=True)
-              step='plan_comparison'
-              initial={**current,'central':SimpleNamespace(project_fingerprint=c.project_fingerprint,deployment_fingerprint=c.deployment_fingerprint,deployment_metadata=c.deployment_metadata,version=59,published=base,editor=backups['central'])}
-              meta=reader._identity('central');staff=reader._identity('staff')
-              owner=str(meta.get('creator',{}).get('email','')).strip().lower()
-              web,head=r['materialize'](initial['central'],owner,staff.get('parentId'))
-              req='84e06926550bc2708fc14d010d61889d'
-              api=runner['Native'](reader,ids,project,deploy,initial,backups,web,lambda _:False,req,lambda *_:None)
-              versions=api.versions();marker='Marianna TEST diagnostic '+req
-              matches=[x for x in versions if x['description']==marker]
-              require(len(matches)==1 and matches[0]['version']==61,'unexpected_native_candidate')
-              native61=reader.read_version('central',61)
-              print('ROLLBACK_NATIVE candidate61_exact',native61==web,'latest',max(x['version'] for x in versions),flush=True)
-              previous=r['prepare'](initial,backups,[x for x in versions if x['description']!=marker],web,head,l['PLAN_COMMIT'])
-              same_plan=previous['fingerprint']==l['FINGERPRINT']
-              print('ROLLBACK_PRIOR_PLAN_MATCH',same_plan,'release_allowed',False,flush=True)
               require(reader._once('central')[0]==c,'central_changed_during_review')
-              require(c.version==59 and c.published==base and c.editor==backups['central'],'manual_rollback_not_verified')
-              require(all(current[role].version==r['BASE'][role] and i.digest(current[role].published)==a.TEST_DIGESTS[role] and current[role].editor==backups[role] for role in r['ROLES'] if role!='central'),'other_role_sources_not_verified')
-              require(native61==web,'candidate_source_drift')
-              require(state['request'] in (None,request) and state['state'] in ('PAUSED','RUNNING_IDLE','RUNNING_ACTIVE') and not(state['active'] and state['active']['stale']),'maintenance_state_requires_review')
-              print('ROLLBACK_OBSERVATION_COMPLETE source and status checks only; prior plan drift is a separate release blocker; no writes',flush=True)
+              print('EDITOR_RECONCILIATION_COMPLETE observation only; no edits, publication or resume',flush=True)
           except Exception as e:
               code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
               print('REMOTE_READBACK_STOP',step,code,getattr(e,'code',None) if isinstance(getattr(e,'code',None),int) else '', 'no mutation',flush=True)
               raise SystemExit(1)
           PY
 
-# Read-only verification after owner reports restoring native version 59; no resume or write.
+# Native source comparison only; never prints source text or identifiers; no mutations.
