@@ -2,6 +2,7 @@
 // Offline journal adapter. No deployment, network credentials or authority.
 // The external anchor and fresh gate must be independently authenticated.
 const Journal=require('./staging-journal');
+const Anchor=require('./staging-recovery-anchor');
 const {plainParagraphs}=require('./staging-doc-body');
 const {canonical}=require('./staging-recovery-journal');
 const HEADER=require('./staging-recovery-docs').HEADER;
@@ -66,4 +67,23 @@ function create({documentId,title,tabId,tabTitle,plan,digest,request,anchor,auth
  }
  return Object.freeze({read:async()=>clone((await checked()).entries),appendIntent:(expected,gate,observations)=>append('INTENT',expected,gate,observations),appendVerified:(expected,gate,observations)=>append('VERIFIED',expected,gate,observations)});
 }
-module.exports={create,HEADER};
+// Reuse the native append-only progress adapter, with a separate forward
+// header and a 32-checkpoint limit. The caller provisions and authorizes
+// the private documents; this factory performs no I/O on construction.
+function createBound({forward,progress,recoveryDocumentId,plan,digest,request,authorize}){
+ check(forward&&progress&&id(recoveryDocumentId)&&new Set([forward.documentId,progress.documentId,recoveryDocumentId]).size===3&&typeof request==='function'&&typeof digest==='function','FORWARD_BINDING');
+ Journal.validateChain(plan,[],digest);
+ const binding=digest(canonical({documentId:forward.documentId,tabId:forward.tabId,plan:plan.fingerprint,request:plan.request,purpose:'TURNI_STAGE_FORWARD'}));
+ const path='/v1/documents/'+progress.documentId;
+ const call=async(method,url,body)=>{
+  const response=await request({method,url:'https://docs.googleapis.com'+url,...(body===undefined?{}:{body:clone(body)})});
+  check(response?.status===200&&response.body&&typeof response.body==='object','FORWARD_ANCHOR_HTTP');return response.body;
+ };
+ const transport={
+  get:async url=>{check(url===path+'?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS','FORWARD_ANCHOR_ROUTE');return call('GET',url);},
+  batchUpdate:async(url,body)=>{check(url===path+':batchUpdate','FORWARD_ANCHOR_ROUTE');return call('POST',url,body);}
+ };
+ const anchor=Anchor.createForward({...progress,journalDocumentId:recoveryDocumentId,forwardDocumentId:forward.documentId,binding,initialHead:plan.fingerprint,transport});
+ return create({...forward,plan,digest,request,authorize,anchor});
+}
+module.exports={create,createBound,HEADER};

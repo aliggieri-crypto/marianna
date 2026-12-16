@@ -71,3 +71,16 @@ test('separate anchor rejects stale expected state, skipped sequence, changed he
  f.setText(f.seed);await assert.rejects(()=>b.read(f.binding),/ANCHOR_TRUNCATED/);
  assert.equal(f.writes(),1);
 });
+
+ test('forward progress reuses native adapter with distinct header and all 32 checkpoints',async()=>{
+ const f=fixture();f.setText(f.seed.replace(Anchor.HEADER,Anchor.FORWARD_HEADER));
+ const a=Anchor.createForward(f.config);let last=f.initial;
+ await assert.rejects(()=>f.create().read(f.binding),/ANCHOR_HEADER/);
+ for(let i=1;i<=32;i++){
+  const next={binding:f.binding,sequence:i,head:i.toString(16).padStart(64,'0')};
+  assert.equal(await a.compareAndSet(f.binding,last,next),true);last=next;
+ }
+ assert.deepEqual(await Anchor.createForward(f.config).read(f.binding),last);
+ await assert.rejects(()=>a.compareAndSet(f.binding,last,{...last,sequence:33,head:'f'.repeat(64)}),/ANCHOR_CHAIN/);
+ assert.equal(f.writes(),32);
+ });

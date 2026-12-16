@@ -10,10 +10,11 @@ const equal=(a,b)=>canonical(a)===canonical(b);
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]+$/.test(x);
 const HEADER='MARIANNA TURNI STAGE RECOVERY ANCHOR V1';
-const MAX_SEQUENCE=5;
+const FORWARD_HEADER='MARIANNA TURNI STAGE FORWARD ANCHOR V1';
 const tab=x=>typeof x==='string'&&/^[A-Za-z0-9_.-]+$/.test(x);
-function create({documentId,title,tabId,tabTitle,journalDocumentId,forwardDocumentId,binding,initialHead,transport}){
- check([documentId,journalDocumentId,forwardDocumentId].every(id)&&tab(tabId)&&documentId!==journalDocumentId&&documentId!==forwardDocumentId&&typeof title==='string'&&title.length>0&&typeof tabTitle==='string'&&tabTitle.length>0,'ANCHOR_BINDING');
+function progress({documentId,title,tabId,tabTitle,journalDocumentId,forwardDocumentId,binding,initialHead,transport},forward){
+ const header=forward?FORWARD_HEADER:HEADER,maxSequence=forward?32:5;
+ check([documentId,journalDocumentId,forwardDocumentId].every(id)&&tab(tabId)&&documentId!==journalDocumentId&&documentId!==forwardDocumentId&&journalDocumentId!==forwardDocumentId&&typeof title==='string'&&title.length>0&&typeof tabTitle==='string'&&tabTitle.length>0,'ANCHOR_BINDING');
  check(hex(binding)&&hex(initialHead)&&typeof transport?.get==='function'&&typeof transport?.batchUpdate==='function','ANCHOR_BINDING');
  const initial={binding,sequence:0,head:initialHead};
  const path='/v1/documents/'+documentId;
@@ -30,7 +31,7 @@ function create({documentId,title,tabId,tabTitle,journalDocumentId,forwardDocume
   const content=plainParagraphs(matches[0].documentTab?.body?.content);
   check(Array.isArray(content)&&content.length>0&&content.every(p=>Array.isArray(p.paragraph?.elements)&&p.paragraph.elements.every(e=>typeof e.textRun?.content==='string')),'ANCHOR_TEXT');
   const lines=content.flatMap(p=>p.paragraph.elements).map(e=>e.textRun.content).join('').split('\n').filter(l=>l.trim());
-  check(lines[0]===HEADER&&lines.length>=2&&lines.length<=MAX_SEQUENCE+2,'ANCHOR_HEADER');
+  check(lines[0]===header&&lines.length>=2&&lines.length<=maxSequence+2,'ANCHOR_HEADER');
   const entries=lines.slice(1).map((l,i)=>{
    check(l.startsWith('ANCHOR '),'ANCHOR_TEXT');
    const e=JSON.parse(l.slice(7));
@@ -52,7 +53,7 @@ function create({documentId,title,tabId,tabTitle,journalDocumentId,forwardDocume
    check(key===binding,'ANCHOR_BINDING');
    const before=await observe(),last=before.entries.at(-1);
    check(equal(last,expected),'ANCHOR_CAS');
-   check(valid(next,last.sequence+1)&&next.sequence<=MAX_SEQUENCE&&!before.entries.some(e=>e.head===next.head),'ANCHOR_CHAIN');
+   check(valid(next,last.sequence+1)&&next.sequence<=maxSequence&&!before.entries.some(e=>e.head===next.head),'ANCHOR_CHAIN');
    const wanted=[...before.entries,clone(next)];
    // A revision conflict or a lost response must never be retried automatically.
    await transport.batchUpdate(path+':batchUpdate',{writeControl:{requiredRevisionId:before.revision},requests:[{insertText:{endOfSegmentLocation:{tabId},text:'\nANCHOR '+canonical(next)+'\n'}}]});
@@ -62,4 +63,6 @@ function create({documentId,title,tabId,tabTitle,journalDocumentId,forwardDocume
  }
  return Object.freeze({read,compareAndSet});
 }
-module.exports={create,HEADER};
+const create=config=>progress(config,false);
+const createForward=config=>progress(config,true);
+module.exports={create,createForward,HEADER,FORWARD_HEADER};
