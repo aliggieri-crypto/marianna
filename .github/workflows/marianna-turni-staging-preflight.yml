@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: eb77da50120a9a2091f0e87b3c44158bea7f6e85
+          ref: bbb2b0b2e4be4ce3430488d4e1050c01750ead3a
           fetch-depth: 0
           persist-credentials: false
       - name: Verify existing native backups and classify residual readers without writes
@@ -30,6 +30,7 @@ jobs:
           ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
           ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
           ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
         run: |
           python3 - <<'PY'
           import runpy, os, re, json, subprocess
@@ -45,9 +46,11 @@ jobs:
               ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
               adapter=a.GoogleAdapter('TEST',ids,request)
               expected={'central':59,'admin':82,'personal':75,'staff':35}
-              web={}; head={}; before={}
+              web={}; head={}; before={}; snapshots={}
+              backup_versions={'central':60,'admin':82,'personal':75,'staff':37}
               for role in sorted(a.ROLES):
                   s=adapter.observe(role)
+                  snapshots[role]=s
                   digest=m['boot'].WEB_DIGEST if role=='central' else a.TEST_DIGESTS[role]
                   require(s.version==expected[role],'baseline_version_drift')
                   if role in ('admin','personal'):
@@ -64,7 +67,7 @@ jobs:
                       require(s.editor==s.published,'unexpected_editor_delta')
                   # Read native version metadata only; do not create a backup.
                   versions=[]; token=None; seen=set()
-                  for _ in range(10):
+                  for _ in range(100):
                       suffix='/versions'+('?' + __import__('urllib.parse',fromlist=['urlencode']).urlencode({'pageToken':token}) if token else '')
                       page=adapter._get(role,'project',suffix)
                       for v in page.get('versions',[]):
@@ -76,15 +79,10 @@ jobs:
                       seen.add(token)
                   else: raise ValueError('version_inventory_limit')
                   require(len(set(versions))==len(versions) and s.version in versions,'version_inventory_invalid')
-                  exact=s.version if s.editor==s.published else None
-                  if exact is None:
-                      known=37 if role=='staff' else 58
-                      candidates=sorted({v for v in versions if v>=s.version and v!=s.version}|({known} if known in versions else set()),reverse=True)
-                      require(len(candidates)<=12,'head_backup_review_required')
-                      for v in candidates:
-                          if adapter.read_version(role,v)==s.editor:
-                              exact=v;break
-                  print('STAGING_NATIVE_BACKUP',role,'active',s.version,'latest',max(versions),'head_exact',exact if exact is not None else 'MISSING',flush=True)
+                  exact=backup_versions[role]
+                  require(exact in versions and adapter.read_version(role,exact)==s.editor,'head_backup_drift')
+                  require(adapter.read_version(role,s.version)==s.published,'web_backup_drift')
+                  print('STAGING_NATIVE_BACKUP',role,'active',s.version,'latest',max(versions),'head_exact',exact,'inventory_count',len(versions),flush=True)
                   web[role]={'|'.join(k):v for k,v in s.published.items()}
                   head[role]={'|'.join(k):v for k,v in s.editor.items()}
               # No credentials passed to Node, no native sources written to disk,
@@ -164,6 +162,14 @@ jobs:
               for line in p.stdout.splitlines():
                   if re.fullmatch(r'STAGING_CONSUMER (admin|central|personal|staff) (web|head) (existing|generated|editor_delta) [A-Za-z_$][\w$]* (header|formula|data|range_other|width|wholegrid) [0-9]+',line) or re.fullmatch(r'APPROVAL_BASELINE_EXACT (admin|personal)',line) or re.fullmatch(r'LEGACY_LOCAL_PATHS (admin|central|personal|staff) (web|head) [0-9]+',line) or re.fullmatch(r'ANCHOR_CHECK (admin|central|personal|staff) (web|head) [a-z_]+ -?[0-9]+',line) or re.fullmatch(r'CANDIDATE_SCOPE (admin|central|personal|staff) [0-9]+',line) or line=='CANDIDATE_REVIEW_OK protected central unit; editor deltas preserved; release blocked' or re.fullmatch(r'CANDIDATE_REVIEW_STOP [A-Z_]+',line):print(line,flush=True)
               require(p.returncode==0,'candidate_review_failed')
+              maint=runpy.run_path('tools/notification-maintenance.py')
+              mt=runpy.run_path('tools/notification-maintenance-transport.py')
+              ctl=maint['Controller'](os.environ['MAINT_KEY'],mt['Transport'](adapter._target('central'),ids['central'],59))
+              state=ctl.status()
+              require(state['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and state['request'] is None and not state['expired'] and not(state['active'] and state['active']['stale']),'maintenance_not_running')
+              for role in sorted(a.ROLES):
+                  require(adapter.observe(role)==snapshots[role],'snapshot_drift')
+              print('STAGING_SIGNED_STATUS',state['state'],'all_four_snapshots_stable',True,flush=True)
               print('READ_ONLY_REVIEW_COMPLETE; no publication or mutation',flush=True)
           except Exception as e:
               code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
