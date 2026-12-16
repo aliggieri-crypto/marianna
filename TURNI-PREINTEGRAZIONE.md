@@ -253,3 +253,7 @@ Run 49840430747 SUCCESS, 308/308. Il piano può essere preparato in sola lettura
 
 ### T05b7z — registro operativo predisposto
 Tab privata dedicata creata con consenso specifico e rilettura owner; accesso tecnico runner in sola lettura verificato nel run 49843991579 (555 ms singolo GET, tab unica vuota e revisione presente). Nessun append o nuova clearance. Prima della finestra occorre chiudere evidenza archivio/flag e recupero controllato, budget operativo e consenso specifico. Riutilizzare le prove acquisite senza ripetizioni. Nessun intervento TEST/PROD.
+
+
+### T05b7za — archivio e copia esistente controllati
+Google Sheets owner, 25 schede e struttura coincidenti, Prestazioni 1000x22 e intestazione esatta; confronto contenuto/nota/validazione A1:V1000 evidenzia 17 celle diverse in una riga rispetto alla copia del 15/12. Conservare copia precedente, ottenere consenso per nuovo backup privato aggiornato, verificarlo senza scrivere l'originale. Non inferire prova restore o corrispondenza contenuti delle altre schede. Restano gate operativi e consenso separato alla finestra staging. Nessuna mutazione TEST/PROD.
