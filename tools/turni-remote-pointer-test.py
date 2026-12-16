@@ -15,6 +15,9 @@ class Fixture(F):
         m["old"]["FINGERPRINT"]=prior["fingerprint"]
         self.plan=m["prepare"](self.initial,self.backups,self.listing,self.candidate,self.head_candidate,self.native[("central",61)],self.commit)
         self.approved.update(operation=m["OP"],fingerprint=self.plan["fingerprint"])
+    def pause(self,request,expires):
+        super().pause(request,expires)
+        return self.status()
     def point(self,source,dest):
         assert self.paused
         s=self.states["central"];assert s.version==source and s.editor==self.backups["central"]
