@@ -26,8 +26,8 @@ class Fixture(F):
     def diagnostic(self,v):
         self.event("diagnostic","pointer_verified")
         return {"environment":"TEST","role":"central","off":True,"archive":{"width":22,"headerVerified":True},"maintenance":{"idle":True,"paused":True},"triggerCount":1,"runtime":None}
-    def run(self):
-        return m["execute"](self,self.plan,self.initial,self.backups,self.candidate,self.head_candidate,self.approval,self,self,self.diagnostic,clock=lambda:self.now,sleep=lambda _:None)
+    def run(self,recovery_check=lambda p,a:True):
+        return m["execute"](self,self.plan,self.initial,self.backups,self.candidate,self.head_candidate,self.approval,self,self,self.diagnostic,recovery_check=recovery_check,clock=lambda:self.now,sleep=lambda _:None)
     def recovery(self):
         self.entries=[]
         return m["recover"](self,self.plan,self.initial,self.backups,self.candidate,self.request,self.approved["expires"],self,self,permit=lambda:True)
@@ -35,6 +35,28 @@ class Fixture(F):
     def create_version(self,*a):raise AssertionError("native version creation forbidden")
 
 class Tests(unittest.TestCase):
+    def test_recovery_preflight_is_mandatory_before_pause(self):
+        for check in (None,lambda p,a:False,lambda p,a:{"verified":True}):
+            f=Fixture()
+            with self.assertRaisesRegex(ValueError,"recovery_preflight_"):f.run(check)
+            self.assertEqual(f.events,[])
+            self.assertEqual(f.entries,[])
+    def test_recovery_preflight_binding_and_expiry(self):
+        f=Fixture()
+        def verify(p,a):
+            self.assertEqual(p,f.plan);self.assertEqual(a,f.approved)
+            self.assertEqual(f.events,[]);self.assertEqual(f.entries,[])
+            f.now=a["expires"]
+            return True
+        with self.assertRaisesRegex(ValueError,"pointer_clearance_expired"):f.run(verify)
+        self.assertEqual(f.events,[])
+        self.assertEqual(f.entries,[])
+    def test_recovery_preflight_failure_stops_without_pause(self):
+        f=Fixture()
+        def unavailable(p,a):raise TimeoutError()
+        with self.assertRaises(TimeoutError):f.run(unavailable)
+        self.assertEqual(f.events,[])
+        self.assertEqual(f.entries,[])
     def test_only_pointer_changes(self):
         f=Fixture();out=f.run()
         self.assertEqual(out["version"],61)
