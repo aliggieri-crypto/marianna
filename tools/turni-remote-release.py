@@ -100,7 +100,7 @@ def clearance(p,a,now):
     require(type(a["issued"]) is int and type(a["expires"]) is int and a["issued"]<=now<a["expires"] and 0<a["expires"]-a["issued"]<=1800000,"clearance_expired")
     require(p["fingerprint"]==hashtext(canonical({k:v for k,v in p.items() if k!="fingerprint"})) and p["writerAllowed"] is False and p["turniAllowed"] is False,"plan_changed")
 
-def execute(api,initial,backups,candidate,head_candidate,p,approval,journal,controller,diagnostic,*,clock=lambda:int(time.time()*1000),sleep=time.sleep):
+def execute(api,initial,backups,candidate,head_candidate,p,approval,journal,controller,diagnostic,*,recovery_check=None,clock=lambda:int(time.time()*1000),sleep=time.sleep):
     """Only callable by a separately authorized runner. api has central-only
     mutations, exact readbacks, complete paginated version listing. journal
     supplies atomic compare-and-append and fresh readback; approval reads the
@@ -141,6 +141,11 @@ def execute(api,initial,backups,candidate,head_candidate,p,approval,journal,cont
     check_state(59,old.published,old.editor);check_native();unchanged_others()
     s=controller.status()
     require(s["state"] in ("RUNNING_IDLE","RUNNING_ACTIVE") and not s["expired"] and not(s["active"] and s["active"]["stale"]),"maintenance_not_ready")
+    # Do not enter maintenance without a separately verified recovery route.
+    # The current live adapters deliberately have no binding for this gate.
+    require(callable(recovery_check),"recovery_preflight_missing")
+    require(recovery_check(copy.deepcopy(p),copy.deepcopy(a)) is True,"recovery_preflight_not_verified")
+    permit()
     record("pause_intent");permit();controller.pause(req,expires)
     for n in range(31):
         permit();s=controller.status()
