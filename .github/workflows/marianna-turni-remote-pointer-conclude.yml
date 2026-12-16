@@ -1,0 +1,137 @@
+name: Marianna TEST - conclusione diagnostica firmata versione 61
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-remote-pointer-conclude.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 21c3e03c190bdea997fbac3e11e515233fbe6e9f
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reconcile independently confirmed pointer and verify diagnostic before signed resume
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
+          JOURNAL_DOC_ID: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_DOC_ID }}
+          JOURNAL_CREDENTIALS: ${{ secrets.GOOGLE_TEST_RELEASE_JOURNAL_CREDENTIALS }}
+        run: |
+          python3 - <<'PY'
+          import os,runpy,json,re,copy
+          from types import SimpleNamespace
+          step='baseline'
+          try:
+              l=runpy.run_path('tools/turni-remote-release-live.py')
+              runner=l['runner'];r=l['r'];require=r['require']
+              m=runpy.run_path('tools/test-release-materializer.py')
+              b=m['q'].b;a=b.a;i=a.inventory;boot=m['boot']
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST']);deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in r['ROLES']}
+              def read(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return b.p.stage.http('GET',url,project if kind=='project' else deploy,None)
+              reader=a.GoogleAdapter('TEST',ids,read)
+              current={role:reader._once(role)[0] for role in r['ROLES']}
+              backups={role:reader.read_version(role,r['BACKUPS'][role]) for role in r['ROLES']}
+              c=current['central'];base=reader.read_version('central',59)
+              require(i.digest(base)==boot.WEB_DIGEST and i.digest(backups['central'])==boot.NEXT_HEAD_DIGEST,'native_backup_drift')
+              initial={**current,'central':SimpleNamespace(project_fingerprint=c.project_fingerprint,deployment_fingerprint=c.deployment_fingerprint,deployment_metadata=c.deployment_metadata,version=59,published=base,editor=backups['central'])}
+              meta=reader._identity('central');staff=reader._identity('staff')
+              owner=str(meta.get('creator',{}).get('email','')).strip().lower()
+              web,head=r['materialize'](initial['central'],owner,staff.get('parentId'))
+              req='84e06926550bc2708fc14d010d61889d'
+              api=runner['Native'](reader,ids,project,deploy,initial,backups,web,lambda _:False,req,lambda *_:None)
+              versions=api.versions();marker='Marianna TEST diagnostic '+req
+              matches=[x for x in versions if x['description']==marker]
+              require(len(matches)<=1,'ambiguous_native_candidate')
+              oldversions=[x for x in versions if x['description']!=marker]
+              p=r['prepare'](initial,backups,oldversions,web,head,l['PLAN_COMMIT'])
+              require(p['fingerprint']==l['FINGERPRINT'],'reviewed_plan_changed')
+              v=matches[0]['version'] if matches else None
+              if v is not None:require(v>60 and reader.read_version('central',v)==web,'native_candidate_unverified')
+              pointer='BASELINE' if c.version==59 and c.published==base else 'CANDIDATE' if v is not None and c.version==v and c.published==web else 'UNKNOWN'
+              editor='ORIGINAL' if c.editor==backups['central'] else 'TEMPORARY_CANDIDATE' if c.editor==web else 'UNKNOWN'
+              require(pointer!='UNKNOWN' and editor!='UNKNOWN','unrecognized_central_state')
+              print('POINTER_READBACK_NATIVE',pointer,editor,'active',c.version,'candidate',v,'other_roles_exact',True,flush=True)
+              pm=runpy.run_path('tools/turni-remote-pointer.py')
+              require(editor=='ORIGINAL' and v==61,'unexpected_native_state')
+              plan=pm['prepare'](initial,backups,versions,web,head,reader.read_version('central',61),'03bbee91bc727410e8265cbc6f4951c83e2ac140')
+              require(plan['fingerprint']=='13b8336ff5ac1e7b320c3e83a17df6d1c6fd71a82e4484449b5a77d2d43141c0','pointer_plan_changed')
+              step='maintenance'
+              ctl=m['q'].m.Controller(os.environ['MAINT_KEY'],boot.mt.Transport(reader._target('central'),ids['central'],c.version))
+              state=ctl.status()
+              request='21c3e03c190bdea997fbac3e11e515233fbe6e9f'[:32]
+              require(state['request'] in (None,request),'unexpected_maintenance_request')
+              print('REMOTE_READBACK_STATUS',state['state'],'expired',state['expired'],'request_matches',state['request']==request,flush=True)
+              require(reader._once('central')[0]==c,'central_changed_during_review')
+              # Reconcile the pending intent only after exact independent
+              # readback 49767675841; never replay the deployment PUT.
+              import time
+              pr=runpy.run_path('tools/turni-remote-pointer-runner.py')
+              require(pointer=='CANDIDATE' and editor=='ORIGINAL' and v==61,'conclusion_state_mismatch')
+              require(state['state']=='PAUSED' and state['quiescent'] and state['active'] is None and state['request']==request and not state['expired'],'conclusion_pause_mismatch')
+              step='journal'
+              doc,token=runpy.run_path('tools/approval-test-scoped-release.py')['docs_access']()
+              journal=pr['Journal'](doc,token,b.p.stage.http,plan)
+              approval=journal.approval()
+              require(approval=={'environment':'TEST','operation':'TEST_REMOTE_DIAGNOSTIC_POINTER_61','commit':'03bbee91bc727410e8265cbc6f4951c83e2ac140','fingerprint':plan['fingerprint'],'request':request,'issued':1797414401240,'expires':1797416201240},'conclusion_clearance_mismatch')
+              require(state['expires']==approval['expires'],'conclusion_expiry_mismatch')
+              records=journal.read()
+              require([x['phase'] for x in records]==['pause_intent','paused_verified','pointer_intent'],'unexpected_conclusion_checkpoint')
+              def guard():
+                  pm['clearance'](plan,approval,int(time.time()*1000))
+                  require(journal.approval()==approval and journal.read()==records,'conclusion_journal_changed')
+                  s=ctl.status()
+                  require(s['state']=='PAUSED' and s['quiescent'] and s['active'] is None and s['request']==request and s['expires']==approval['expires'] and not s['expired'],'conclusion_pause_lost')
+              def record(phase):
+                  require(phase==pm['PHASES'][len(records)],'conclusion_checkpoint_order')
+                  entry={'sequence':len(records)+1,'phase':phase,'request':request,'fingerprint':plan['fingerprint']}
+                  require(journal.append(records,entry) is True,'conclusion_checkpoint_failed')
+                  records.append(entry)
+                  require(journal.read()==records,'conclusion_checkpoint_readback')
+                  print('POINTER_CONCLUSION_CHECKPOINT',phase,flush=True)
+              def exact():
+                  s=reader._once('central')[0]
+                  require(r['same'](s,plan['roles']['central'],61,r['digest'](web),r['digest'](backups['central'])),'conclusion_native_drift')
+              step='reconcile_pointer'
+              guard();exact();record('pointer_verified')
+              step='diagnostic'
+              guard()
+              ctl2,diagnostic=pr['signed_clients'](reader,ids,os.environ['MAINT_KEY'])
+              proof=diagnostic(61)
+              require(proof.get('environment')=='TEST' and proof.get('role')=='central' and proof.get('off') is True and proof.get('archive',{}).get('width')==22 and proof.get('archive',{}).get('headerVerified') is True and proof.get('maintenance')=={'idle':True,'paused':True} and proof.get('triggerCount')==1 and proof.get('runtime') is None,'diagnostic_not_ready')
+              print('POINTER_CONCLUSION_DIAGNOSTIC_VERIFIED all central flags off, archive width 22, headers verified, single notification trigger, runtime not installed',flush=True)
+              guard();exact();record('diagnostic_verified')
+              step='resume'
+              guard();record('resume_intent')
+              guard();ctl2.resume(request)
+              st=ctl2.status()
+              require(st['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and st['request'] is None and not st['expired'] and not(st['active'] and st['active']['stale']),'conclusion_resume_unconfirmed')
+              exact()
+              record('resumed_verified')
+              print('POINTER_CONCLUSION_COMPLETE',st['state'],'active 61; original HEAD; no deployment or editor writes in continuation',flush=True)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('POINTER_CONCLUSION_STOP',step,code,getattr(e,'code',None) if isinstance(getattr(e,'code',None),int) else '', 'reconcile before any further mutation',flush=True)
+              raise SystemExit(1)
+          PY
+
+# Complete an already-authorized publication after exact independent reconciliation.
