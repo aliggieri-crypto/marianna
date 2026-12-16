@@ -67,6 +67,9 @@ jobs:
           node --check modules/turni/service-guards.test.js
           node --check modules/turni/service-candidate.js
           node --check modules/turni/service-candidate.test.js
+          node --check modules/turni/staging-plan.js
+          node --check modules/turni/staging-probe.js
+          node --check modules/turni/staging-journal.js
           node --check modules/turni/service-evidence.js
           node --check modules/turni/service-evidence.test.js
           node --check modules/turni/service-writer.js
