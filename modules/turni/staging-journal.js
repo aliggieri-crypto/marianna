@@ -9,10 +9,11 @@ const ops=['STAGE_WEB_IN_EDITOR','CREATE_NATIVE_VERSION','RESTORE_ORIGINAL_HEAD'
 const check=(v,code)=>{if(!v)throw Object.assign(Error(code),{code});};
 const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const marker=(p,r)=>'turni-stage:'+p.request+':'+r;
-function bound(p,g,d){
- Stage.checkGate(p,g,d);
+function planBound(p,d){
+ Stage.validatePlan(p,d);
  check(p.steps.length===16&&p.steps.every((s,i)=>s.role===roles[Math.floor(i/4)]&&s.operation===ops[i%4]),'STAGE_JOURNAL_PLAN');
 }
+function bound(p,g,d){Stage.checkGate(p,g,d);planBound(p,d);}
 function replay(p,j,d){
  check(Array.isArray(j)&&j.length<=32,'STAGE_JOURNAL');
  let prev=p.fingerprint,done=0,pending=false,versions={};
@@ -82,18 +83,35 @@ function confirm(p,g,j,all,d){
  const v=observed(p,all,s,true);
  return append(p,j,s,'VERIFIED',p.steps[s.done].operation==='CREATE_NATIVE_VERSION'?v[p.steps[s.done].role]:null,d);
 }
-// Recovery classification only. Never dispatch a restore automatically.
-// A pending intent is never removed or reissued, even if the old HEAD remains.
-// A future distinct recovery clearance must bind current and backup digests.
+// Recovery review does not depend on an unexpired forward clearance.
+// It cannot append intent, execute a write, resume maintenance or authorize
+// recovery. Full snapshots and a distinct recovery authorization are needed.
 function recovery(p,g,j,all,d){
- bound(p,g,d);const s=replay(p,j,d);
- check(s.pending,'STAGE_NO_PENDING_INTENT');
- const role=p.steps[s.done].role,a=p.snapshots[role],b=p.targets[role],o=all?.[role];
- let state='STOP_UNKNOWN';
- if(o&&o.project===a.project&&o.deployment===a.deployment&&o.metadata===a.metadata&&o.version===a.version&&o.web===a.web&&o.headBackupVerified===true&&o.headBackup===a.headBackup&&o.headBackupDigest===a.head){
-  if(o.head===a.head)state='ORIGINAL_HEAD_OBSERVED_NO_REPLAY';
-  else if(o.head===b.web)state='RESTORE_REVIEW_REQUIRED';
+ planBound(p,d);const s=replay(p,j,d);
+ const result=(state,role=null)=>({state,role,executable:false,requiresSeparateAuthorization:true,replayAllowed:false});
+ if(!g||g.environment!=='TEST'||g.request!==p.request||g.fingerprint!==p.fingerprint||g.archive!==p.archive||g.legacyDigest!==p.legacyDigest||!Number.isSafeInteger(g.now))return result('STOP_UNKNOWN');
+ if(!all||Object.keys(all).sort().join(',')!==[...roles].sort().join(','))return result('STOP_UNKNOWN');
+ const pending=s.pending?p.steps[s.done]:null;
+ // A crash can also occur BETWEEN verified checkpoints, while the
+ // candidate is still in HEAD. Inspect every role, not just pending intent.
+ let stagedRole=null;
+ for(let i=0;i<roles.length;i++){
+  const r=roles[i],a=p.snapshots[r],b=p.targets[r],o=all[r],phase=Math.max(0,Math.min(4,s.done-i*4)),isPending=pending?.role===r;
+  if(!o||o.project!==a.project||o.deployment!==a.deployment||o.metadata!==a.metadata||o.version!==a.version||o.web!==a.web||o.inventoryComplete!==true||o.headBackupVerified!==true||o.headBackup!==a.headBackup||o.headBackupDigest!==a.head||!Array.isArray(o.matches))return result('STOP_UNKNOWN',r);
+  const oldHead=o.head===a.head,newHead=o.head===b.web;
+  if(!oldHead&&!newHead)return result('STOP_UNKNOWN',r);
+  const candidateMayBeInHead=phase===1||phase===2||isPending&&pending.operation==='STAGE_WEB_IN_EDITOR';
+  const restoreMayHaveApplied=isPending&&pending.operation==='RESTORE_ORIGINAL_HEAD';
+  if(newHead&&!candidateMayBeInHead||oldHead&&candidateMayBeInHead&&!restoreMayHaveApplied&&!(isPending&&pending.operation==='STAGE_WEB_IN_EDITOR'))return result('STOP_UNKNOWN',r);
+  const known=s.versions[r],mayCreate=isPending&&pending.operation==='CREATE_NATIVE_VERSION';
+  if(known!==undefined||mayCreate&&o.matches.length){
+   const v=o.matches[0];
+   if(o.matches.length!==1||!v||v.marker!==marker(p,r)||v.digest!==b.web||v.independentReadback!==true||!Number.isSafeInteger(v.version)||v.version<=a.latestVersion||o.latest!==v.version||known!==undefined&&v.version!==known)return result('STOP_UNKNOWN',r);
+  }else if(o.latest!==a.latestVersion||o.matches.length!==0)return result('STOP_UNKNOWN',r);
+  if(newHead){if(stagedRole!==null)return result('STOP_UNKNOWN',r);stagedRole=r;}
  }
- return {state,role,executable:false,requiresSeparateAuthorization:true};
+ if(stagedRole!==null)return result('RESTORE_REVIEW_REQUIRED',stagedRole);
+ if(pending)return result('ORIGINAL_HEAD_OBSERVED_NO_REPLAY',pending.role);
+ return result(s.done===16?'STAGED_VERIFIED':'ORIGINAL_HEAD_OBSERVED_NO_REPLAY');
 }
 module.exports={review,intent,confirm,recovery,marker};
