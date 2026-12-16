@@ -1,0 +1,114 @@
+name: Marianna TEST - budget letture staging
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-staging-budget.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  signed-status:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 628cdd3af8926880aed9dfffbe1da2a6a65754a2
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Measure native staging observation path, read only
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+          MAINT_KEY: ${{ secrets.NOTIF_MAINTENANCE_KEY_TEST }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, runpy, subprocess, sys, time, urllib.error
+          step='setup'
+          try:
+              n=runpy.run_path('tools/turni-staging-native.py')
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a'];i=b['i'];require=n['require']
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              counts={'project':0,'deployment':0}
+              def request(kind,method,url,body):
+                  require(kind in counts and method=='GET' and body is None,'read_only_transport')
+                  counts[kind]+=1
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in n['ROLES']}
+              reader=a.GoogleAdapter('TEST',ids,request)
+              m=runpy.run_path('tools/notification-maintenance.py')
+              mt=runpy.run_path('tools/notification-maintenance-transport.py')
+              target=reader._target('central')
+              require(target['deploymentConfig']['versionNumber']==59,'baseline_drift')
+              ctl=m['Controller'](os.environ['MAINT_KEY'],mt['Transport'](target,ids['central'],59))
+              def running():
+                  s=ctl.status()
+                  require(s['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and s['request'] is None and not s['expired'] and not(s['active'] and s['active']['stale']),'maintenance_not_running')
+              running()
+              originals={};web={};head={}
+              expected={'central':61,'admin':82,'personal':75,'staff':37}
+              round_ms=[]
+              for iteration in (1,2):
+                  start=time.monotonic();prior_counts=dict(counts)
+                  for role in n['ROLES']:
+                      step='round_'+str(iteration)+'_'+role
+                      tick=time.monotonic();snap=reader.observe(role);inv=n['inventory'](reader,role)
+                      backup=reader.read_version(role,n['BACKUPS'][role])
+                      require(snap.version==n['BASE'][role] and max(inv)==expected[role] and backup==snap.editor and snap.version in inv and n['BACKUPS'][role] in inv,'baseline_drift')
+                      state=(snap,inv,backup)
+                      if iteration==1:
+                          originals[role]=state
+                          web[role]=n['flat'](snap.published);head[role]=n['flat'](snap.editor)
+                      else:require(state==originals[role],'snapshot_drift')
+                      print('STAGING_BUDGET_ROLE',iteration,role,round((time.monotonic()-tick)*1000),flush=True)
+                  elapsed=round((time.monotonic()-start)*1000);round_ms.append(elapsed)
+                  print('STAGING_BUDGET_ROUND',iteration,'elapsed_ms',elapsed,'project_GET',counts['project']-prior_counts['project'],'deployment_GET',counts['deployment']-prior_counts['deployment'],flush=True)
+              step='candidate'
+              js=r"""
+          const fs=require('node:fs'),vm=require('node:vm');
+          const C=require('./modules/turni/service-candidate');
+          try{
+            const x=JSON.parse(fs.readFileSync(0,'utf8'));
+            const sources=Object.fromEntries(C.files.map(n=>[n,fs.readFileSync('modules/turni/'+n,'utf8')]));
+            const r=C.prepare(x.web,x.head,sources);
+            if(r.executable||r.releaseAllowed||r.writerAllowed)throw Error('gate');
+            for(const role of Object.keys(r.web)){
+              for(const candidate of [r.web[role],r.head[role]]){
+                const units=Object.entries(candidate).filter(([k])=>k.endsWith('|SERVER_JS'));
+                for(const [,v] of units)new vm.Script(v);
+                new vm.Script(units.map(([,v])=>v).join('\n;\n'));
+                for(const k of r.changes[role].filter(k=>k.endsWith('|HTML'))){
+                  const h=candidate[k];new vm.Script(h.slice(h.lastIndexOf('<script>')+8,h.lastIndexOf('</script>')));
+                }
+              }
+              if(r.changes[role].length!==({central:13,admin:2,personal:2,staff:4})[role])throw Error('scope');
+            }
+            console.log('STAGING_BUDGET_CANDIDATE_OK');
+          }catch(e){process.exitCode=1;}
+          """
+              p=subprocess.run(['node','-e',js],input=json.dumps({'web':web,'head':head}),text=True,capture_output=True,env={'PATH':os.environ['PATH']},timeout=30)
+              require(p.returncode==0 and p.stdout.strip()=='STAGING_BUDGET_CANDIDATE_OK','candidate_review_failed')
+              print(p.stdout.strip(),flush=True)
+              step='final_status'
+              require(reader._target('central')==target,'central_pointer_drift')
+              running()
+              print('STAGING_BUDGET_BASELINE_COMPLETE', 'rounds',len(round_ms),'max_round_ms',max(round_ms),'nominal_21_round_projection_ms',21*max(round_ms),flush=True)
+              print('Baseline sample only; not a full execution estimate. No mutation.',flush=True)
+          except urllib.error.HTTPError as e:
+              print('STAGING_BUDGET_STOP',step,'HTTP',e.code,flush=True);sys.exit(1)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('STAGING_BUDGET_STOP',step,code,flush=True);sys.exit(1)
+          PY
