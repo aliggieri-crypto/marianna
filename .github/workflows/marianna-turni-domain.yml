@@ -7,6 +7,7 @@ on:
       - '.github/workflows/marianna-turni-domain.yml'
       - 'tools/turni-staging-native*.py'
       - 'tools/turni-staging-binding*.py'
+      - 'tools/turni-staging-admin-*.py'
 permissions:
   contents: read
 jobs:
@@ -100,3 +101,8 @@ jobs:
         run: |
           python3 -m py_compile tools/turni-staging-binding.py tools/turni-staging-binding-test.py
           python3 tools/turni-staging-binding-test.py
+
+      - name: Controlled admin entrypoint synthetic tests
+        run: |
+          python3 -m py_compile tools/turni-staging-admin-live.py tools/turni-staging-admin-test.py
+          python3 tools/turni-staging-admin-test.py

@@ -330,3 +330,6 @@ T05b7ze — staging TEST: deduplicazione limitata a contenuto immutabile di vers
 
 
 T05b7zg — il piano di staging supporta un ruolo selezionato (stageRole) o il piano storico a quattro ruoli; il fingerprint vincola il perimetro, journal/restore verificano tutti i baseline, mutatore accetta solo step del piano. In finestra singola 4 step e 8 checkpoint; non è pubblicazione né prova di completamento globale. Nessuna variazione al percorso ordinario o PROD.
+
+
+T05b7zi — entrypoint admin TEST presidiato: il registro CAS esistente contiene attestazione owner a tempo limitato e launch pin oltre alla clearance, verificati ad ogni lettura. Non sostituisce una fonte di telemetria automatica; l'esclusività e il controllo owner prima/dopo sono condizioni esplicite. Writer limitato ai tre payload admin, trasporto single-attempt cadenzato e con budget, review distinta. Nessun workflow mutante o nuova autorizzazione Google. CI e prova reale ancora da acquisire.

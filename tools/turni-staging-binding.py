@@ -42,13 +42,15 @@ class Journal:
     execution from a changed revision, including a truncated journal.
     This is controlled recovery, not an independently privileged anchor.
     """
-    def __init__(self,doc,tab,title,token,http,plan,approval,initial_revision,*,clock=lambda:int(time.time()*1000)):
+    def __init__(self,doc,tab,title,token,http,plan,approval,initial_revision,*,clock=lambda:int(time.time()*1000),owner_prefix=()):
         require(re.fullmatch(r"[A-Za-z0-9_-]+",doc) and re.fullmatch(r"[A-Za-z0-9_.-]+",tab) and title.startswith("Staging turni TEST ") and bool(initial_revision),"journal_binding")
         self.base="https://docs.googleapis.com/v1/documents/"+doc
         self.doc,self.tab,self.title,self.token,self.http=doc,tab,title,token,http
         self.plan,self.approved=clone(plan),clone(approval)
         self.initial_revision,self.clock=initial_revision,clock
         self.previous=[];self.failed=False
+        require(not owner_prefix or (plan.get("stageRole")=="admin" and len(owner_prefix)==2 and owner_prefix[0].startswith("OWNER_REVIEW ") and owner_prefix[1].startswith("EXECUTION ")),"invalid_owner_prefix")
+        self.owner_prefix=tuple(owner_prefix)
         approval_check(self.plan,self.approved,self.clock())
         N["evaluate"]("chain",plan=self.plan,entries=[])
     def _read(self):
@@ -65,6 +67,8 @@ class Journal:
                 require(isinstance(el.get("textRun",{}).get("content"),str),"journal_not_plain_text")
                 chunks.append(el["textRun"]["content"])
         lines=[l for l in "".join(chunks).splitlines() if l.strip()]
+        require(tuple(lines[:len(self.owner_prefix)])==self.owner_prefix,"owner_evidence_changed")
+        lines=lines[len(self.owner_prefix):]
         require(len(lines)>=2 and lines[0]==HEADER and lines[1].startswith("CLEARANCE "),"journal_header")
         approval=json.loads(lines[1][10:])
         require(approval==self.approved,"clearance_changed")
