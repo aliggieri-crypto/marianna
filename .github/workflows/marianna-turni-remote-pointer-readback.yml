@@ -1,4 +1,4 @@
-name: Marianna TEST - verifica indipendente ripristino diagnostica corretta
+name: Marianna TEST - verifica indipendente ripristino quattro componenti
 on:
   push:
     branches: [dev-ottimizzazione]
@@ -63,12 +63,24 @@ jobs:
                   print('EDITOR_MANIFEST', 'changed_top_level_keys',len({k for k in a0.keys()|a1.keys() if a0.get(k)!=a1.get(k)}),'oauth_scopes_equal',a0.get('oauthScopes')==a1.get('oauthScopes'),'webapp_equal',a0.get('webapp')==a1.get('webapp'),'execution_api_equal',a0.get('executionApi')==a1.get('executionApi'),flush=True)
               print('EDITOR_EXACT_RESTORATION',c.editor==original,flush=True)
               print('EDITOR_SEMANTIC_MANIFEST_EQUAL',json.loads(c.editor[manifest])==json.loads(original[manifest]),flush=True)
+              step='peripheral'
+              others={}
+              for role,web_version,head_version in [('admin',82,82),('personal',75,75),('staff',35,37)]:
+                  s=reader._once(role)[0]
+                  web=reader.read_version(role,web_version)
+                  head=reader.read_version(role,head_version)
+                  require(s.version==web_version and s.published==web and s.editor==head,'peripheral_baseline_drift')
+                  require(('TurniStageOwnerProbePrivateTest','SERVER_JS') not in s.editor,'temporary_owner_helper_present')
+                  if role=='staff':require(i.digest(web)==a.TEST_DIGESTS['staff'],'staff_digest_drift')
+                  others[role]=s
+                  print('PERIPHERAL_EXACT_RESTORATION',role,'web',web_version,'head',head_version,'helper_absent',True,flush=True)
               step='maintenance'
               ctl=m['q'].m.Controller(os.environ['MAINT_KEY'],boot.mt.Transport(reader._target('central'),ids['central'],59))
               state=ctl.status()
               request='21c3e03c190bdea997fbac3e11e515233fbe6e9f'[:32]
               print('ROLLBACK_MAINTENANCE',state['state'],'expired',state['expired'],'request_matches',state['request']==request,'quiescent',state['quiescent'],flush=True)
               require(reader._once('central')[0]==c,'central_changed_during_review')
+              require(all(reader._once(role)[0]==s for role,s in others.items()),'peripheral_changed_during_review')
               require(c.editor==original,'editor_backup_not_exact')
               require(('TurniStageOwnerProbePrivateTest','SERVER_JS') not in c.editor,'temporary_owner_helper_present')
               print('OWNER_DIAGNOSTIC_HELPER_ABSENT',True,flush=True)
