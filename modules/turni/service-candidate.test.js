@@ -274,3 +274,19 @@ test('bound private probe refuses wrong owner, expired challenge, mismatched bac
  assert.throws(()=>Diagnostic.prepare({...input,expires:input.now+1800001},hash),/DIAG_BINDING/);
  assert.throws(()=>Diagnostic.inspect({...p,head:hash('tamper')},{},hash),/DIAG_PLAN_DIGEST/);
 });
+
+const ManualDiagnostic=require('./staging-manual-diagnostic');
+test('manual owner diagnostic logs only a sanitized bound proof after identity verification, never from a published route',()=>{
+ const {q,input,observed}=diagnosticFixture(),r=ManualDiagnostic.prepare(input,hash),p=r.plan;
+ assert.equal(p.executionMode,'OWNER_EDITOR_ONLY');assert.equal(p.executable,false);
+ assert.equal(p.temporaryDigest,Stage.sourceDigest(r.temporary,hash));
+ for(const k of Object.keys(observed.head))assert.equal(r.temporary[k],observed.head[k]);
+ assert.deepEqual(r.restore,observed.head);
+ const logs=[];q.ctx.console={log:x=>logs.push(x)};q.ctx.Date={now:()=>2000};
+ vm.runInContext(r.temporary[ManualDiagnostic.unit],q.ctx);
+ const run=()=>JSON.parse(vm.runInContext('JSON.stringify(turniStageOwnerProbeRunTest())',q.ctx));
+ const result=run();assert.equal(logs.length,1);assert.equal(logs[0],'MARIANNA_DIAG_RESULT '+JSON.stringify(result));
+ assert.doesNotMatch(logs[0],/fixture-only|owner@example.invalid|test-project|test-archive/);
+ assert.equal(Diagnostic.evidence(p,result,2000,hash).consistent,true);
+ q.wrongOwner();assert.throws(run,/PROBE_OWNER_OR_PROJECT/);assert.equal(logs.length,1);
+});
