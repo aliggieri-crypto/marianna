@@ -70,6 +70,7 @@ jobs:
           node --check modules/turni/staging-plan.js
           node --check modules/turni/staging-probe.js
           node --check modules/turni/staging-journal.js
+          node --check modules/turni/staging-diagnostic-plan.js
           node --check modules/turni/service-evidence.js
           node --check modules/turni/service-evidence.test.js
           node --check modules/turni/service-writer.js
