@@ -231,3 +231,46 @@ test('staging journal blocks drift in other roles, corrupted checkpoints, backup
  all.central.head=hash('unknown');assert.equal(Journal.recovery(p,gate,j,all,hash).state,'STOP_UNKNOWN');
  all.central.head=p.targets.central.web;all.personal.latest++;assert.throws(()=>Journal.confirm(p,gate,j,all,hash),/STAGE_VERSION_DRIFT/);
 });
+
+const Diagnostic=require('./staging-diagnostic-plan');
+function diagnosticFixture(role='central'){
+ const x=stageInput(),q=probeFixture(role),a=x.initial[role];
+ const observed={...a,project:q.binding.project};
+ const backup={verified:true,version:a.latestVersion,digest:Stage.sourceDigest(a.head,hash),source:a.head};
+ const now=1000,expires=3000;
+ return {q,observed,input:{environment:'TEST',commit:x.commit,request:x.request,role,binding:q.binding,observed,backup,now,expires}};
+}
+test('temporary diagnostic is one private unit only, restores exact HEAD and does not change manifest or web',()=>{
+ for(const role of ['central','admin','personal','staff']){
+  const {input,observed}=diagnosticFixture(role),old=JSON.stringify(observed),r=Diagnostic.prepare(input,hash),p=r.plan;
+  assert.equal(JSON.stringify(observed),old);assert.equal(p.executable,false);assert.equal(p.requiresSeparateAuthorization,true);
+  assert.deepEqual(Object.keys(r.temporary).filter(k=>!Object.hasOwn(observed.head,k)),[Diagnostic.unit]);
+  for(const k of Object.keys(observed.head))assert.equal(r.temporary[k],observed.head[k]);
+  assert.deepEqual(r.restore,observed.head);
+  new vm.Script(r.temporary[Diagnostic.unit]);
+  assert.doesNotMatch(r.temporary[Diagnostic.unit],/\b(?:doGet|doPost|UrlFetchApp|MailApp|console\.log|Logger\.log)\b/);
+  const o={project:p.project,deployment:p.deployment,metadata:p.metadata,version:p.version,web:p.web,head:p.head};
+  assert.equal(Diagnostic.inspect(p,o,hash),'DIAG_ORIGINAL_HEAD_OBSERVED');
+  assert.equal(Diagnostic.inspect(p,{...o,head:p.temporaryDigest},hash),'DIAG_TEMPORARY_HEAD_OBSERVED');
+  assert.equal(Diagnostic.inspect(p,{...o,head:hash('unexpected')},hash),'DIAG_UNKNOWN_HEAD');
+  assert.equal(Diagnostic.inspect(p,{...o,version:99},hash),'DIAG_POINTER_DRIFT');
+ }
+});
+test('bound private probe refuses wrong owner, expired challenge, mismatched backup and stale or active evidence',()=>{
+ const {q,input}=diagnosticFixture(),r=Diagnostic.prepare(input,hash),p=r.plan;
+ q.ctx.Date={now:()=>2000};
+ vm.runInContext(r.temporary[Diagnostic.unit],q.ctx);
+ const run=()=>JSON.parse(vm.runInContext('JSON.stringify(turniStageOwnerProbeBoundTest_())',q.ctx));
+ const result=run();assert.equal(result.request,input.request);assert.equal(result.observedAt,2000);
+ assert.deepEqual(Diagnostic.evidence(p,result,2000,hash),{consistent:true,executable:false,requiresIndependentOriginVerification:true});
+ assert.throws(()=>Diagnostic.evidence(p,{...result,request:'b'.repeat(32)},2000,hash),/DIAG_STALE_EVIDENCE/);
+ assert.throws(()=>Diagnostic.evidence(p,result,3000,hash),/DIAG_STALE_EVIDENCE/);
+ assert.throws(()=>Diagnostic.evidence(p,{...result,proof:{...result.proof,off:false}},2000,hash),/DIAG_FLAGS_NOT_OFF/);
+ assert.throws(()=>Diagnostic.evidence(p,{...result,proof:{...result.proof,triggerCount:2}},2000,hash),/DIAG_CENTRAL_EVIDENCE/);
+ q.ctx.Date={now:()=>3000};assert.throws(run,/DIAG_EXPIRED/);
+ q.ctx.Date={now:()=>2000};q.wrongOwner();assert.throws(run,/PROBE_OWNER_OR_PROJECT/);
+ assert.throws(()=>Diagnostic.prepare({...input,environment:'PROD'},hash),/DIAG_BINDING/);
+ assert.throws(()=>Diagnostic.prepare({...input,backup:{...input.backup,source:{...input.backup.source,'unexpected|SERVER_JS':'x'}}},hash),/DIAG_BACKUP/);
+ assert.throws(()=>Diagnostic.prepare({...input,expires:input.now+1800001},hash),/DIAG_BINDING/);
+ assert.throws(()=>Diagnostic.inspect({...p,head:hash('tamper')},{},hash),/DIAG_PLAN_DIGEST/);
+});
