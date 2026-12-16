@@ -276,3 +276,7 @@ Run 49847111685 FAILURE: due round completi stabili da 56,092 e 54,786 s, 59 GET
 
 ### T05b7ze — ottimizzazione verificata in simulazione
 Run 49848662821 SUCCESS, 311/311. 68 osservazioni nominali invece di 84; riuso limitato al passo journal-only VERIFY con età <60 s, cache versione immutabile esclusivamente intra-observe; guardie e readback scritture conservati. Test refresh/deriva/cache/errori superati. Non equiparare ai tempi reali o a risoluzione quota: prossimo controllo mirato sul percorso modificato; restano evidenza fresca e consenso specifico staging. TEST/PROD invariati.
+
+
+### T05b7zf — arresto dei benchmark ripetitivi
+Run 49849242402: primo round 37,656 s, 55 GET (4 in meno), secondo interrotto per HTTP429 sul personal; ottimizzazione insufficiente per affidabilità del percorso monolitico. Nessuna modifica TEST/PROD. Non ripetere ulteriori misurazioni invarianti. Valutare percorso operativo per blocchi indipendenti, preservando tutti i gate e recupero; proposta non ancora eseguibile né autorizzata. Priorità al risultato funzionale, non a nuovi livelli di infrastruttura.
