@@ -1,4 +1,5 @@
 'use strict';
+const {plainParagraphs}=require('./staging-doc-body');
 // A separate, pre-provisioned private Docs file anchors recovery progress.
 // Only opaque digests and a sequence are stored. No live transport, credential,
 // sharing change, initialization or repair capability is provided here.
@@ -25,7 +26,7 @@ function create({documentId,title,tabId,tabTitle,journalDocumentId,forwardDocume
   check(raw?.documentId===documentId&&raw.title===title&&typeof raw.revisionId==='string'&&raw.revisionId.length>0,'ANCHOR_IDENTITY');
   const matches=flatten(raw.tabs).filter(t=>t.tabProperties?.title===tabTitle||t.tabProperties?.tabId===tabId);
   check(matches.length===1&&matches[0].tabProperties.tabId===tabId&&matches[0].tabProperties.title===tabTitle,'ANCHOR_TAB');
-  const content=matches[0].documentTab?.body?.content;
+  const content=plainParagraphs(matches[0].documentTab?.body?.content);
   check(Array.isArray(content)&&content.length>0&&content.every(p=>Array.isArray(p.paragraph?.elements)&&p.paragraph.elements.every(e=>typeof e.textRun?.content==='string')),'ANCHOR_TEXT');
   const lines=content.flatMap(p=>p.paragraph.elements).map(e=>e.textRun.content).join('').split('\n').filter(l=>l.trim());
   check(lines[0]===HEADER&&lines.length>=2&&lines.length<=MAX_SEQUENCE+2,'ANCHOR_HEADER');
