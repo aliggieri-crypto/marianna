@@ -1,4 +1,4 @@
-name: Marianna TEST - verifica indipendente ripristino diagnostica proprietario
+name: Marianna TEST - verifica indipendente ripristino diagnostica corretta
 on:
   push:
     branches: [dev-ottimizzazione]
