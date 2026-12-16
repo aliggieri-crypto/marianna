@@ -26,16 +26,21 @@ function validate(q,a,forward,entries,d){
   check(hex(digest,64)&&digest===d(canonical(record)),'RECOVERY_DOC_CHAIN');prev=digest;
  }
 }
-function create({documentId,title,tabId,tabTitle,plan,approval,forward,digest,transport}){
+function create({documentId,title,tabId,tabTitle,plan,approval,forward,digest,transport,anchor,readForward}){
  check([documentId,tabId].every(v=>typeof v==='string'&&/^[A-Za-z0-9_-]+$/.test(v))&&typeof title==='string'&&title.length>0&&typeof tabTitle==='string'&&tabTitle.length>0,'RECOVERY_DOC_BINDING');
  check(typeof digest==='function'&&typeof transport?.get==='function'&&typeof transport?.batchUpdate==='function','RECOVERY_DOC_TRANSPORT');
+ check(typeof anchor?.read==='function'&&typeof anchor?.compareAndSet==='function'&&typeof readForward==='function','RECOVERY_DOC_INDEPENDENT_STORE');
  const q=clone(plan),a=clone(approval),f=clone(forward);
  validate(q,a,f,[],digest);
  let blocked=false,previous=[];
  const path='/v1/documents/'+documentId;
  const initial=[HEADER,'PLAN '+canonical(q),'CLEARANCE '+canonical(a),'FORWARD '+canonical(f)];
+ const binding=digest(canonical({documentId,tabId,plan:q.fingerprint,clearance:a,forwardDigest:q.forwardDigest}));
+ const checkpoint=entries=>({binding,sequence:entries.length,head:entries.at(-1)?.digest??q.fingerprint});
+ async function verifyForward(){check(equal(await readForward(),f),'RECOVERY_DOC_FORWARD_SOURCE');}
+ async function verifyAnchor(entries){check(equal(await anchor.read(binding),checkpoint(entries)),'RECOVERY_DOC_ANCHOR_MISMATCH');}
  function flatten(tabs){return (tabs||[]).flatMap(t=>[t,...flatten(t.childTabs)]);}
- async function read(){
+ async function readDocument(){
   const raw=await transport.get(path+'?includeTabsContent=true&suggestionsViewMode=PREVIEW_WITHOUT_SUGGESTIONS');
   check(raw?.documentId===documentId&&raw.title===title&&typeof raw.revisionId==='string'&&raw.revisionId.length>0,'RECOVERY_DOC_IDENTITY');
   const matches=flatten(raw.tabs).filter(t=>t.tabProperties?.title===tabTitle||t.tabProperties?.tabId===tabId);
@@ -50,6 +55,12 @@ function create({documentId,title,tabId,tabTitle,plan,approval,forward,digest,tr
   previous=clone(entries);
   return {entries,revision:raw.revisionId};
  }
+ async function read(){
+  await verifyForward();
+  const state=await readDocument();
+  await verifyAnchor(state.entries);
+  return state;
+ }
  async function appendRecovery(expected,entry){
   check(!blocked,'RECOVERY_DOC_RECONCILE_ONLY');
   try{
@@ -57,6 +68,11 @@ function create({documentId,title,tabId,tabTitle,plan,approval,forward,digest,tr
    check(equal(before.entries,expected),'RECOVERY_DOC_CAS');
    const next=[...before.entries,clone(entry)];
    validate(q,a,f,next,digest);
+   // Reserve progress in a separate durable store BEFORE the Docs append.
+   // A crash between stores is a reconciliation stop, never permission to retry.
+   const prior=checkpoint(before.entries),reserved=checkpoint(next);
+   check(await anchor.compareAndSet(binding,clone(prior),clone(reserved))===true,'RECOVERY_DOC_ANCHOR_CAS');
+   await verifyAnchor(next);await verifyForward();
    await transport.batchUpdate(path+':batchUpdate',{writeControl:{requiredRevisionId:before.revision},requests:[{insertText:{endOfSegmentLocation:{tabId},text:'\nCHECKPOINT '+canonical(entry)+'\n'}}]});
    check(equal((await read()).entries,next),'RECOVERY_DOC_READBACK');
    return true;
