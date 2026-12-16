@@ -372,9 +372,12 @@ async function recoveryDocumentFixture(options={}){
    return {};
   }
  };
- const create=()=>RecoveryDoc.create({documentId:'fixture-doc',title:'Private fixture',tabId:'recovery-tab',tabTitle:'Recovery',plan:x.q,approval,forward,digest:hash,transport});
+ const binding=hash(RecoveryDoc.canonical({documentId:'fixture-doc',tabId:'recovery-tab',plan:x.q.fingerprint,clearance:approval,forwardDigest:x.q.forwardDigest}));
+ let anchored={binding,sequence:0,head:x.q.fingerprint},actualForward=JSON.parse(JSON.stringify(forward)),anchorWrites=0;
+ const anchor={read:async key=>{assert.equal(key,binding);return JSON.parse(JSON.stringify(anchored));},compareAndSet:async(key,expected,next)=>{assert.equal(key,binding);anchorWrites++;if(mode==='anchorConflict'||RecoveryDoc.canonical(expected)!==RecoveryDoc.canonical(anchored))return false;anchored=JSON.parse(JSON.stringify(next));if(mode==='anchorLost')throw Error('fixture anchor response lost');return true;}};
+ const create=()=>RecoveryDoc.create({documentId:'fixture-doc',title:'Private fixture',tabId:'recovery-tab',tabTitle:'Recovery',plan:x.q,approval,forward,digest:hash,transport,anchor,readForward:async()=>JSON.parse(JSON.stringify(actualForward))});
  const journal=create();
- return {x,journal,create,writes:()=>writes,setMode:v=>{mode=v;},getText:()=>text,setText:v=>{text=v;revision++;},
+ return {x,journal,create,writes:()=>writes,anchorWrites:()=>anchorWrites,setMode:v=>{mode=v;},getText:()=>text,setText:v=>{text=v;revision++;},setForward:v=>{actualForward=v;},setAnchor:v=>{anchored=v;},
   run:(j=journal)=>Recovery.execute(x.p,x.g,x.q,{...x.port,...j},hash,()=>approval.issued)};
 }
 test('recovery document adapter integrates coordinator, exact tab CAS, checkpoint chain and restart rejection',async()=>{
@@ -392,10 +395,10 @@ test('recovery document adapter blocks effects after CAS conflict or ambiguous j
   await assert.rejects(()=>f.run(),/fixture/);
   assert.deepEqual(f.x.calls,[]);assert.equal(f.writes(),1);
   f.setMode('');
-  const entries=await f.journal.recoveryJournal();
-  assert.equal(entries.length,mode==='lostResponse'?1:0);
+  if(mode==='lostResponse')assert.equal((await f.journal.recoveryJournal()).length,1);
+  else await assert.rejects(()=>f.journal.recoveryJournal(),/RECOVERY_DOC_ANCHOR_MISMATCH/);
   await assert.rejects(()=>f.journal.appendRecovery([],{}),/RECOVERY_DOC_RECONCILE_ONLY/);
-  if(mode==='lostResponse')await assert.rejects(()=>f.run(f.create()),/RECOVERY_JOURNAL_OR_CLEARANCE_CHANGED/);
+  await assert.rejects(()=>f.run(f.create()),/RECOVERY_JOURNAL_OR_CLEARANCE_CHANGED|RECOVERY_DOC_ANCHOR_MISMATCH/);
   assert.equal(f.writes(),1);
  }
 });
@@ -410,7 +413,29 @@ test('recovery document adapter rejects identity, altered header, corrupt chain 
  f.setText(complete.replace('"phase":"restore_intent"','"phase":"resume_intent"'));
  await assert.rejects(()=>f.create().recoveryJournal(),/RECOVERY_DOC_CHAIN/);
  f.setText(initial);await assert.rejects(()=>f.journal.recoveryJournal(),/RECOVERY_DOC_TRUNCATED/);
- assert.equal(f.writes(),5);
+ await assert.rejects(()=>f.run(f.create()),/RECOVERY_DOC_ANCHOR_MISMATCH/);
+ assert.equal(f.writes(),5);assert.equal(f.anchorWrites(),5);
+});
+
+test('recovery journal independent anchor blocks restart after an ambiguous reservation and missing anchor',async()=>{
+ const f=await recoveryDocumentFixture({mode:'anchorLost'});
+ await assert.rejects(()=>f.run(),/fixture anchor response lost/);
+ assert.equal(f.writes(),0);assert.equal(f.anchorWrites(),1);assert.deepEqual(f.x.calls,[]);
+ f.setMode('');
+ await assert.rejects(()=>f.run(f.create()),/RECOVERY_DOC_ANCHOR_MISMATCH/);
+ assert.equal(f.anchorWrites(),1);
+ const missing=await recoveryDocumentFixture();missing.setAnchor(null);
+ await assert.rejects(()=>missing.run(),/RECOVERY_DOC_ANCHOR_MISMATCH/);
+ assert.equal(missing.writes(),0);assert.deepEqual(missing.x.calls,[]);
+});
+test('recovery journal independently verifies original forward records and stops on anchor CAS conflict',async()=>{
+ const f=await recoveryDocumentFixture();
+ f.setForward([]);
+ await assert.rejects(()=>f.run(),/RECOVERY_DOC_FORWARD_SOURCE/);
+ assert.equal(f.anchorWrites(),0);assert.equal(f.writes(),0);
+ const conflict=await recoveryDocumentFixture({mode:'anchorConflict'});
+ await assert.rejects(()=>conflict.run(),/RECOVERY_DOC_ANCHOR_CAS/);
+ assert.equal(conflict.writes(),0);assert.deepEqual(conflict.x.calls,[]);
 });
 
 const Diagnostic=require('./staging-diagnostic-plan');
