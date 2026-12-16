@@ -1,0 +1,101 @@
+# Independent reconciliation; GET only, no application writes.
+name: Marianna TEST - verifica ripristino e review diagnostica remota
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-restore-remote-review.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: 5a6b80dc9ad5270be69c772d7eca5b1a11e5fc1f
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify restored TEST HEADs and review signed central diagnostic in memory
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, urllib.parse, urllib.error
+          step='preflight'
+          try:
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              import json,subprocess
+              expected={'central':(59,60),'admin':(82,82),'personal':(75,75),'staff':(35,37)}
+              m=runpy.run_path('tools/test-release-materializer.py')
+              states={};meta={}
+              for role,(version,backup) in expected.items():
+                  step='restored_'+role
+                  snapshot=adapter.observe(role)
+                  require(snapshot.version==version,'baseline_drift')
+                  require(adapter.read_version(role,backup)==snapshot.editor,'backup_drift')
+                  require(('TurniStageOwnerProbePrivateTest','SERVER_JS') not in snapshot.editor,'temporary_helper_present')
+                  if role=='central':
+                      require(i.digest(snapshot.published)==m['boot'].WEB_DIGEST and i.digest(snapshot.editor)==m['boot'].NEXT_HEAD_DIGEST,'central_source_drift')
+                  elif role=='staff':
+                      require(i.digest(snapshot.published)==a.TEST_DIGESTS[role],'staff_source_drift')
+                  else:require(snapshot.editor==snapshot.published,'unexpected_editor_delta')
+                  states[role]=snapshot;meta[role]=adapter._identity(role)
+                  print('RESTORE_INDEPENDENT_VERIFIED',role,'active',version,'native_backup',backup,'helper_absent',True,flush=True)
+              step='review_remote'
+              creator=str(meta['central'].get('creator',{}).get('email','')).strip().lower()
+              archive=meta['staff'].get('parentId')
+              require('@' in creator and isinstance(archive,str) and re.fullmatch(r'[A-Za-z0-9_-]+',archive),'identity_binding_missing')
+              central=states['central']
+              binding={'environment':'TEST','role':'central','owner':i.hashtext(creator),'project':central.project_fingerprint,'archive':i.hashtext(archive)}
+              flat=lambda files:{n+'|'+t:v for (n,t),v in files.items()}
+              inp={'web':flat(central.published),'head':flat(central.editor),'binding':binding}
+              js=r"""
+          const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),D=require('./modules/turni/staging-remote-diagnostic'),I=require('./modules/turni/install-plan');
+          try{
+           const x=JSON.parse(fs.readFileSync(0,'utf8'));x.binding.headers=[...I.legacyHeaders];
+           const p=D.prepare(x.web,x.head,x.binding,s=>crypto.createHash('sha256').update(s).digest('hex'));
+           if(p.executable!==false||p.releaseAllowed!==false||p.scope.length!==2)throw Error('gate');
+           const diff=(a,b)=>[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>a[k]!==b[k]).sort();
+           if(JSON.stringify(diff(x.web,x.head))!==JSON.stringify(diff(p.web,p.head)))throw Error('delta');
+           for(const k of diff(x.web,x.head))if(p.web[k]!==x.web[k]||p.head[k]!==x.head[k])throw Error('delta');
+           for(const units of [p.web,p.head]){
+            const sources=Object.entries(units).filter(([k])=>k.endsWith('|SERVER_JS')).map(([,s])=>s);
+            for(const s of sources)new vm.Script(s);
+            new vm.Script(sources.join('\n;\n'));
+           }
+          }catch(e){process.exitCode=1;}
+          """
+              proc=subprocess.run(['node','-e',js],input=json.dumps(inp,ensure_ascii=False),text=True,capture_output=True,timeout=30)
+              require(proc.returncode==0,'remote_candidate_review_failed')
+              require(adapter.observe('central')==central,'central_changed_during_review')
+              print('REMOTE_DIAGNOSTIC_NATIVE_REVIEW_OK scope 2; exact private deltas and both manifests preserved; release blocked',flush=True)
+              print('RESTORE_AND_REMOTE_REVIEW_COMPLETE GET only; runtime not executed; no mutation',flush=True)
+          except urllib.error.HTTPError as e:
+              print('RESTORE_REVIEW_STOP',step,'HTTP',e.code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('RESTORE_REVIEW_STOP',step,code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          PY
