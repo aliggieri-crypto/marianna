@@ -1,4 +1,5 @@
 'use strict';
+const {plainParagraphs}=require('./staging-doc-body');
 // Offline composition for the three-document recovery protocol.
 // The injected HTTP request must enforce TLS, authenticated identity, no
 // redirects and exactly one attempt. No credential acquisition or live CLI.
@@ -55,7 +56,7 @@ function forwardReader(c,transport,plan,expected,digest){
   check(raw?.documentId===c.documentId&&raw.title===c.title,'RECOVERY_FORWARD_IDENTITY');
   const tabs=flatten(raw.tabs).filter(t=>t.tabProperties?.title===c.tabTitle||t.tabProperties?.tabId===c.tabId);
   check(tabs.length===1&&tabs[0].tabProperties.tabId===c.tabId&&tabs[0].tabProperties.title===c.tabTitle,'RECOVERY_FORWARD_TAB');
-  const content=tabs[0].documentTab?.body?.content;
+  const content=plainParagraphs(tabs[0].documentTab?.body?.content);
   check(Array.isArray(content)&&content.length>0&&content.every(x=>Array.isArray(x.paragraph?.elements)&&x.paragraph.elements.every(e=>typeof e.textRun?.content==='string')),'RECOVERY_FORWARD_TEXT');
   const lines=content.flatMap(x=>x.paragraph.elements).map(e=>e.textRun.content).join('').split('\n').filter(l=>l.trim());
   check(lines.length===headers.length+f.length&&equal(lines.slice(0,3),headers),'RECOVERY_FORWARD_HEADER');
