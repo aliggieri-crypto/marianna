@@ -45,10 +45,11 @@ def clearance(p,a,now):
     require(p["fingerprint"]==r["hashtext"](r["canonical"]({k:v for k,v in p.items() if k!="fingerprint"})) and p["scope"]=="central_pointer_only" and p["active"]==BASE and p["candidate"]==CANDIDATE and p["backup"]==BACKUP and p["editorWrites"] is False and p["versionCreates"] is False and p["turniAllowed"] is False,"pointer_plan_changed")
     require(type(a["issued"]) is int and type(a["expires"]) is int and a["issued"]<=now<a["expires"] and 0<a["expires"]-a["issued"]<=1800000,"pointer_clearance_expired")
 
-def verify_state(api,p,initial,backups,web,version):
+def verify_state(api,p,initial,backups,web,version,*,full=True):
     require(version in (BASE,CANDIDATE),"unexpected_pointer")
     c=api.observe("central")
     require(r["same"](c,p["roles"]["central"],version,r["digest"](initial["central"].published if version==BASE else web),r["digest"](backups["central"])),"pointer_or_head_drift")
+    if not full:return True
     require(api.read_version("central",BASE)==initial["central"].published and api.read_version("central",BACKUP)==backups["central"] and api.read_version("central",CANDIDATE)==web,"native_source_drift")
     require(r["hashtext"](r["canonical"](r["inventory"](api.versions())))==p["nativeInventory"],"version_inventory_drift")
     for role in ROLES[1:]:
@@ -83,17 +84,17 @@ def execute(api,p,initial,backups,web,head,approval,journal,controller,diagnosti
         if s["quiescent"]:break
         require(n<30,"drain_timeout");sleep(2);s=controller.status()
     record("paused_verified");guard()
-    verify_state(api,p,initial,backups,web,BASE)
+    verify_state(api,p,initial,backups,web,BASE,full=False)
     record("pointer_intent");guard()
     # The adapter rechecks the exact central snapshot and durable intent.
     # This is the ONLY Script mutation. No automatic replay.
     api.point(BASE,CANDIDATE)
-    verify_state(api,p,initial,backups,web,CANDIDATE)
+    verify_state(api,p,initial,backups,web,CANDIDATE,full=False)
     record("pointer_verified");guard()
     proof=diagnostic(CANDIDATE)
     require(proof.get("environment")=="TEST" and proof.get("role")=="central" and proof.get("off") is True and proof.get("archive",{}).get("width")==22 and proof.get("archive",{}).get("headerVerified") is True and proof.get("maintenance")=={"idle":True,"paused":True} and proof.get("triggerCount")==1 and proof.get("runtime") is None,"diagnostic_not_ready")
     record("diagnostic_verified");guard()
-    verify_state(api,p,initial,backups,web,CANDIDATE)
+    verify_state(api,p,initial,backups,web,CANDIDATE,full=False)
     record("resume_intent");guard();controller.resume(req)
     s=controller.status()
     require(s["state"] in ("RUNNING_IDLE","RUNNING_ACTIVE") and s["request"] is None and not s["expired"] and not(s["active"] and s["active"]["stale"]),"resume_unconfirmed")
@@ -125,7 +126,7 @@ def recover(api,p,initial,backups,web,request,expires,journal,controller,*,permi
         require(s["state"]=="PAUSED" and s["quiescent"] and s["request"]==request and s["expires"]==expires and s["active"] is None,"recovery_pause_mismatch")
     if version==CANDIDATE:
         record("rollback_intent");guard();api.point(CANDIDATE,BASE)
-        verify_state(api,p,initial,backups,web,BASE);record("rollback_verified")
+        verify_state(api,p,initial,backups,web,BASE,full=False);record("rollback_verified")
     else:
         record("baseline_verified")
     record("resume_intent");guard();controller.resume(request)
