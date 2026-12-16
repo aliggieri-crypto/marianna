@@ -44,13 +44,20 @@ def staging_reader(adapter_class,ids,request,*,sleep=time.sleep):
     No cache is shared across roles, observations, runs or mutable resources.
     """
     class Reader(adapter_class):
-        def observe(self,role):
+        def _observe_seeded(self,role,seed):
             require(getattr(self,"_stage_versions",None) is None,"nested_observation")
-            self._stage_versions={}
+            self._stage_versions=clone(seed)
             try:
                 return super().observe(role)
             finally:
                 self._stage_versions=None
+        def observe(self,role):
+            return self._observe_seeded(role,{})
+        def observe_pinned(self,role,version,verified):
+            # Opt-in prototype: only a previously independently verified
+            # immutable version of this role may seed this observation.
+            require(type(version) is int and version>0 and type(verified) is dict,"invalid_pinned_version")
+            return self._observe_seeded(role,{(role,version):verified})
         def read_version(self,role,version):
             cache=getattr(self,"_stage_versions",None)
             if cache is None:return super().read_version(role,version)
@@ -120,13 +127,17 @@ def build(reader,binding,*,review=False):
     return material["plan"],initial,backups,inventories,candidates
 
 class Native:
-    def __init__(self,reader,initial,backups,inventories,candidates,plan,project_token,http):
+    def __init__(self,reader,initial,backups,inventories,candidates,plan,project_token,http,*,reuse_verified_immutable=False):
         require(reader.environment=="TEST" and set(reader.ids)==set(ROLES) and len(set(reader.ids.values()))==4,"wrong_environment")
         require(plan.get("environment")=="TEST" and plan.get("operation")=="TURNI_DISABLED_STAGE" and r["hexstr"](plan.get("request"),32),"wrong_plan")
         require(plan.get("executable") is False and plan.get("releaseAllowed") is False and plan.get("writerAllowed") is False,"invalid_plan_gate")
         require(set(initial)==set(backups)==set(inventories)==set(candidates)==set(ROLES),"role_binding")
         self.reader=reader;self.initial=clone(initial);self.backups=clone(backups);self.inventories=clone(inventories);self.candidates=clone(candidates);self.plan=clone(plan)
         self.token=project_token;self.http=http;self.attempted=set()
+        require(type(reuse_verified_immutable) is bool,"invalid_immutable_reuse")
+        require(not reuse_verified_immutable or callable(getattr(reader,"observe_pinned",None)),"pinned_reader_required")
+        # Disabled by default; live entrypoint does not select this mode.
+        self.reuse_verified_immutable=reuse_verified_immutable
         for role in ROLES:
             a=plan["snapshots"][role]
             require(initial[role].version==BASE[role] and a["headBackup"]==BACKUPS[role] and a["latestVersion"]==max(inventories[role]) and BACKUPS[role] in inventories[role] and BASE[role] in inventories[role],"baseline_binding")
@@ -134,8 +145,13 @@ class Native:
             require(("appsscript","JSON") in candidates[role],"manifest_missing")
     def marker(self,role):
         return "turni-stage:"+self.plan["request"]+":"+role
-    def observe_role(self,role):
-        s=self.reader.observe(role);a=self.plan["snapshots"][role]
+    def observe_role(self,role,*,fresh=False):
+        a=self.plan["snapshots"][role]
+        reuse=self.reuse_verified_immutable and not fresh
+        # The complete inventory and all mutable observations are still
+        # freshly read. A changed pointer is not hidden by the pinned version.
+        s=(self.reader.observe_pinned(role,a["version"],self.initial[role].published)
+           if reuse else self.reader.observe(role))
         actual=row(s)
         require(all(actual[k]==a[k] for k in ("project","deployment","metadata","version","web")) and s.published==self.initial[role].published,"pointer_or_web_drift")
         old=self.inventories[role];current=inventory(self.reader,role)
@@ -143,7 +159,8 @@ class Native:
         require(not any(label==self.marker(role) for label in old.values()),"marker_preexisting")
         extra={v:label for v,label in current.items() if v not in old}
         require(len(extra)<=1 and all(v>max(old) and label==self.marker(role) for v,label in extra.items()),"unexpected_native_version")
-        backup=self.reader.read_version(role,a["headBackup"])
+        require(a["headBackup"] in current and a["version"] in current,"native_backup_missing")
+        backup=clone(self.backups[role]) if reuse else self.reader.read_version(role,a["headBackup"])
         require(backup==self.backups[role],"native_backup_drift")
         matches=[]
         for v,label in extra.items():
@@ -158,7 +175,7 @@ class Native:
         require(entry["kind"]=="INTENT" and entry["plan"]==self.plan["fingerprint"] and role in ROLES and (self.plan.get("stageRole",role)==role) and any(s["role"]==role and s["operation"]==op for s in self.plan["steps"]),"invalid_intent")
         require(op in ("STAGE_WEB_IN_EDITOR","CREATE_NATIVE_VERSION","RESTORE_ORIGINAL_HEAD"),"invalid_mutation")
         require((role,op) not in self.attempted,"write_already_attempted")
-        require(self.observe_role(role)==before[role],"prewrite_role_drift")
+        require(self.observe_role(role,fresh=True)==before[role],"prewrite_role_drift")
         a=self.plan["snapshots"][role];o=before[role]
         if op=="STAGE_WEB_IN_EDITOR":
             require(o["head"]==a["head"] and not o["matches"],"stage_state_drift")

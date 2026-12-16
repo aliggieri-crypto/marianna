@@ -19,10 +19,19 @@ class Reader:
         self.versions={r:{v:("native "+str(v),copy.deepcopy(self.sources[r])) for v in range(1,max(base[r],backups[r])+1)} for r in roles}
         self.calls=[]
         self.observations=0
+        self.version_reads=[]
+        self.pinned_reads=[]
+    def observe_pinned(self,r,v,files):
+        self.pinned_reads.append((r,v))
+        if self.snapshots[r].version==v:
+            assert self.snapshots[r].published==files
+        return self.observe(r)
     def observe(self,r):
         self.observations+=1
         return copy.deepcopy(self.snapshots[r])
-    def read_version(self,r,v):return copy.deepcopy(self.versions[r][v][1])
+    def read_version(self,r,v):
+        self.version_reads.append((r,v))
+        return copy.deepcopy(self.versions[r][v][1])
     def _base(self,r):return "https://script.googleapis.com/v1/projects/"+self.ids[r]
     def _get(self,r,kind,suffix):
         assert kind=="project" and suffix.startswith("/versions")
@@ -191,4 +200,59 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)
         self.assertEqual(len(r.calls),1);self.assertEqual(len(j.entries),1)
+    def test_pinned_observation_does_not_cache_mutable_or_other_versions(self):
+        class Base:
+            def __init__(self,env,ids,request,sleep):
+                self.calls=[];self.version=1;self.editor="a"
+            def read_version(self,role,version):
+                self.calls.append((role,version))
+                return {"immutable":[role,version]}
+            def observe(self,role):
+                a=self.read_version(role,self.version)
+                a["immutable"].append("local")
+                return self.read_version(role,self.version),self.editor
+        r=N["staging_reader"](Base,{},None)
+        seed={"immutable":["admin",1]}
+        self.assertEqual(r.observe_pinned("admin",1,seed),(seed,"a"))
+        self.assertEqual(r.calls,[])
+        r.editor="b"
+        self.assertEqual(r.observe_pinned("admin",1,seed),(seed,"b"))
+        r.version=2
+        self.assertEqual(r.observe_pinned("admin",1,seed),({"immutable":["admin",2]},"b"))
+        self.assertEqual(r.calls,[("admin",2)])
+        r.read_version("admin",1)
+        self.assertEqual(r.calls[-1],("admin",1))
+        self.assertIsNone(r._stage_versions)
+    def test_opt_in_pinned_mode_matches_fresh_evidence_and_checks_inventory(self):
+        r,n,g=fixture("admin")
+        expected=n.observe()
+        self.assertEqual(len(r.version_reads),4)
+        r.version_reads.clear()
+        n.reuse_verified_immutable=True
+        self.assertEqual(n.observe(),expected)
+        self.assertEqual(r.version_reads,[])
+        self.assertEqual(len(r.pinned_reads),4)
+        self.assertEqual(n.observe_role("admin",fresh=True),expected["admin"])
+        self.assertEqual(r.version_reads,[("admin",82)])
+        del r.versions["staff"][backups["staff"]]
+        with self.assertRaises(ValueError):n.observe()
+    def test_opt_in_candidate_readback_and_prewrite_remain_independent(self):
+        r,n,g=fixture("admin")
+        n.reuse_verified_immutable=True
+        j=Journal()
+        self.assertEqual(N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)["state"],"STAGED_VERIFIED")
+        self.assertEqual(len(r.calls),3)
+        self.assertEqual(r.version_reads.count(("admin",82)),3)
+        self.assertGreaterEqual(r.version_reads.count(("admin",83)),3)
+        self.assertEqual(r.snapshots["admin"].editor,r.sources["admin"])
+    def test_opt_in_still_detects_mutable_cross_role_drift(self):
+        r,n,g=fixture("admin")
+        n.reuse_verified_immutable=True
+        original=n.http
+        def drift(*args):
+            original(*args)
+            r.snapshots["staff"].editor[("Codice","SERVER_JS")]="unexpected"
+        n.http=drift
+        with self.assertRaises(ValueError):N["execute"](n,Journal(),lambda:g,lambda *_:True,lambda _:True)
+        self.assertEqual(len(r.calls),1)
 if __name__=="__main__":unittest.main()
