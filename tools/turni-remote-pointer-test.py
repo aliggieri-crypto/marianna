@@ -134,6 +134,40 @@ class Tests(unittest.TestCase):
         f=Fixture();f.paused=True
         self.assertEqual(f.recovery()["version"],59)
         self.assertEqual(f.events,["resume"])
+    def classify(self,f,phases):
+        entries=[{"sequence":i,"phase":phase,"request":f.request,"fingerprint":f.plan["fingerprint"]} for i,phase in enumerate(phases,1)]
+        before=copy.deepcopy(f.events)
+        status=f.status()
+        if not f.paused:status["expires"]=None
+        out=m["classify_recovery_observation"](f.plan,f.initial,f.backups,f.candidate,f.observe("central"),status,f.request,f.approved["expires"],entries)
+        self.assertEqual(f.events,before)
+        self.assertIs(out["executionAllowed"],False)
+        self.assertIs(out["replayAllowed"],False)
+        return out["observation"]
+    def test_classify_recovery_already_running_without_replay(self):
+        f=Fixture()
+        self.assertEqual(self.classify(f,[]),"BASELINE_RUNNING_UNRECORDED")
+        self.assertEqual(self.classify(f,["baseline_verified","resume_intent"]),"BASELINE_RUNNING_RESUME_UNCONFIRMED")
+        self.assertEqual(self.classify(f,["baseline_verified","resume_intent","resume_verified"]),"BASELINE_RUNNING_RECORDED")
+    def test_classify_pending_resume(self):
+        f=Fixture();f.paused=True
+        self.assertEqual(self.classify(f,["baseline_verified","resume_intent"]),"RESUME_INTENT_PENDING")
+        self.assertEqual(self.classify(f,["baseline_verified","resume_intent","resume_verified"]),"STATUS_JOURNAL_CONFLICT")
+    def test_classify_rollback_lost_response(self):
+        f=Fixture();f.paused=True
+        self.assertEqual(self.classify(f,["rollback_intent"]),"ROLLBACK_OBSERVED_UNCONFIRMED")
+        f.states["central"].version=61;f.states["central"].published=copy.deepcopy(f.candidate)
+        self.assertEqual(self.classify(f,["rollback_intent"]),"ROLLBACK_INTENT_PENDING")
+        self.assertEqual(self.classify(f,["rollback_intent","rollback_verified"]),"STATUS_JOURNAL_CONFLICT")
+    def test_classify_rejects_bad_journal_or_head(self):
+        f=Fixture();f.paused=True
+        self.assertEqual(self.classify(f,["resume_intent"]),"INVALID_JOURNAL")
+        f.states["central"].editor[("Codice","SERVER_JS")]="drift"
+        self.assertEqual(self.classify(f,[]),"SOURCE_OR_POINTER_DRIFT")
+    def test_classify_wrong_pause_does_not_infer_safety(self):
+        f=Fixture();f.paused=True;status=f.status();status["request"]="c"*32
+        f.status=lambda:status
+        self.assertEqual(self.classify(f,[]),"STATUS_UNCERTAIN")
     def test_no_recovery_when_unknown_state(self):
         f=Fixture();f.paused=True;f.states["central"].editor[("Codice","SERVER_JS")]="changed"
         with self.assertRaises(ValueError):f.recovery()
