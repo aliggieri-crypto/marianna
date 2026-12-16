@@ -244,6 +244,50 @@ test('staging journal blocks drift in other roles, corrupted checkpoints, backup
  all.central.head=p.targets.central.web;all.personal.latest++;assert.throws(()=>Journal.confirm(p,gate,j,all,hash),/STAGE_VERSION_DRIFT/);
 });
 
+
+test('staging recovery reviews expired clearance and interruption between verified checkpoints without allowing writes',()=>{
+ const {p,gate,all}=journalFixture();
+ const expired={...gate,now:p.expires,guard:{...gate.guard,expired:true}};
+ let j=Journal.intent(p,gate,[],all,hash);
+ assert.equal(Journal.recovery(p,expired,j,all,hash).state,'ORIGINAL_HEAD_OBSERVED_NO_REPLAY');
+ simulatedStep(p,all,p.steps[0]);
+ assert.equal(Journal.recovery(p,expired,j,all,hash).state,'RESTORE_REVIEW_REQUIRED');
+ j=Journal.confirm(p,gate,j,all,hash);
+ assert.deepEqual(Journal.recovery(p,expired,j,all,hash),{state:'RESTORE_REVIEW_REQUIRED',role:'central',executable:false,requiresSeparateAuthorization:true,replayAllowed:false});
+ assert.throws(()=>Journal.intent(p,expired,j,all,hash),/STAGE_NOT_QUIESCENT/);
+ j=Journal.intent(p,gate,j,all,hash);simulatedStep(p,all,p.steps[1]);
+ assert.equal(Journal.recovery(p,expired,j,all,hash).state,'RESTORE_REVIEW_REQUIRED');
+ j=Journal.confirm(p,gate,j,all,hash);
+ assert.equal(Journal.recovery(p,expired,j,all,hash).state,'RESTORE_REVIEW_REQUIRED');
+ j=Journal.intent(p,gate,j,all,hash);simulatedStep(p,all,p.steps[2]);
+ assert.equal(Journal.recovery(p,expired,j,all,hash).state,'ORIGINAL_HEAD_OBSERVED_NO_REPLAY');
+ assert.throws(()=>Journal.confirm(p,expired,j,all,hash),/STAGE_NOT_QUIESCENT/);
+});
+test('staging recovery rejects unrelated role drift, unverified inventory and mismatched evidence after expiration',()=>{
+ const {p,gate,all}=journalFixture();let j=Journal.intent(p,gate,[],all,hash);
+ simulatedStep(p,all,p.steps[0]);j=Journal.confirm(p,gate,j,all,hash);
+ const expired={...gate,now:p.expires,guard:{...gate.guard,expired:true}};
+ for(const field of ['web','head','headBackupDigest','latest','inventoryComplete']){
+  const old=all.staff[field];all.staff[field]=field==='latest'?old+1:field==='inventoryComplete'?false:hash('unexpected');
+  assert.equal(Journal.recovery(p,expired,j,all,hash).state,'STOP_UNKNOWN');all.staff[field]=old;
+ }
+ assert.equal(Journal.recovery(p,{...expired,request:'b'.repeat(32)},j,all,hash).state,'STOP_UNKNOWN');
+ j=Journal.intent(p,gate,j,all,hash);simulatedStep(p,all,p.steps[1]);
+ all.central.matches[0].independentReadback=false;
+ assert.equal(Journal.recovery(p,expired,j,all,hash).state,'STOP_UNKNOWN');
+ all.central.matches[0].independentReadback=true;
+ all.central.matches.push({...all.central.matches[0]});
+ assert.equal(Journal.recovery(p,expired,j,all,hash).state,'STOP_UNKNOWN');
+});
+test('staging recovery review recognizes complete or untouched snapshots without granting execution',()=>{
+ const {p,gate,all}=journalFixture();let j=[];
+ const expired={...gate,now:p.expires};
+ assert.equal(Journal.recovery(p,expired,j,all,hash).state,'ORIGINAL_HEAD_OBSERVED_NO_REPLAY');
+ for(const step of p.steps){j=Journal.intent(p,gate,j,all,hash);simulatedStep(p,all,step);j=Journal.confirm(p,gate,j,all,hash);}
+ assert.deepEqual(Journal.recovery(p,expired,j,all,hash),{state:'STAGED_VERIFIED',role:null,executable:false,requiresSeparateAuthorization:true,replayAllowed:false});
+ assert.throws(()=>Journal.intent(p,expired,j,all,hash),/STAGE_NOT_QUIESCENT/);
+});
+
 const Diagnostic=require('./staging-diagnostic-plan');
 function diagnosticFixture(role='central'){
  const x=stageInput(),q=probeFixture(role),a=x.initial[role];
