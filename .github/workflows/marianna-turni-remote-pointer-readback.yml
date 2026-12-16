@@ -1,4 +1,4 @@
-name: Marianna TEST - verifica indipendente pubblicazione diretta 61
+name: Marianna TEST - verifica ripristino manuale versione 59
 on:
   push:
     branches: [dev-ottimizzazione]
@@ -80,7 +80,8 @@ jobs:
               require(state['request'] in (None,request),'unexpected_maintenance_request')
               print('REMOTE_READBACK_STATUS',state['state'],'expired',state['expired'],'request_matches',state['request']==request,flush=True)
               require(reader._once('central')[0]==c,'central_changed_during_review')
-              require(pointer=='CANDIDATE' and editor=='ORIGINAL' and v==61 and state['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and state['request'] is None and not state['expired'] and not(state['active'] and state['active']['stale']),'publication_not_verified')
+              require(pointer=='BASELINE' and editor=='ORIGINAL' and v==61,'manual_rollback_not_verified')
+              require(state['state'] in ('PAUSED','RUNNING_IDLE','RUNNING_ACTIVE') and not(state['active'] and state['active']['stale']),'maintenance_state_requires_review')
               print('REMOTE_READBACK_COMPLETE GET sources and signed status only; no writes',flush=True)
           except Exception as e:
               code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
@@ -88,4 +89,4 @@ jobs:
               raise SystemExit(1)
           PY
 
-# Independent readback after the authorized pointer-only publication.
+# Read-only verification after owner reports restoring native version 59; no resume or write.
