@@ -126,3 +126,43 @@ test('disabled staging refuses missing or live flags, drift, wrong environment a
  assert.throws(()=>Stage.checkGate(p,{...gate,legacyDigest:hash('changed')}),/STAGE_GATE_BINDING/);
  assert.throws(()=>Stage.checkGate(p,{...gate,guard:{...x.guard,quiescent:false}}),/STAGE_NOT_QUIESCENT/);
 });
+
+const Probe=require('./staging-probe'),install=require('./install-plan');
+function probeFixture(role='central'){
+ const owner='owner@example.invalid',project='test-project-'+role,archive='test-archive',title='Marianna – archivio test prestazioni (non usare per dati reali)',headers=[...install.legacyHeaders];
+ const binding={environment:'TEST',role,owner:hash(owner),project:hash(project),...(role==='central'?{archive:hash(archive),headers}:{})};
+ const props={ENVIRONMENT:'DEV'},marker={pause:null,active:null,lastRemote:0};let active=owner,effective=owner,script=project,held=false,reads=0,gridReads=0;
+ const sheet={getMaxColumns:()=>22,getLastColumn:()=>22,getMaxRows:()=>1000,getSheetId:()=>10,getRange:()=>({getDisplayValues:()=>[headers]})};
+ const book={getId:()=>archive,getName:()=>title,getSpreadsheetTimeZone:()=> 'Europe/Rome',getSheetByName:n=>n==='Prestazioni'?sheet:null};
+ const meta={spreadsheetId:archive,properties:{title,timeZone:'Europe/Rome'},sheets:[{properties:{sheetId:10,title:'Prestazioni',gridProperties:{columnCount:22,rowCount:1000}}}]};
+ const grid={spreadsheetId:archive,sheets:[{properties:{sheetId:10},data:[{rowData:[{values:headers.map(stringValue=>({userEnteredValue:{stringValue}}))},{values:[{userEnteredValue:{stringValue:'fixture-only'}}]}]}]}]};
+ const ctx=vm.createContext({Session:{getActiveUser:()=>({getEmail:()=>active}),getEffectiveUser:()=>({getEmail:()=>effective})},ScriptApp:{getScriptId:()=>script,getProjectTriggers:()=>[{getHandlerFunction:()=> 'inviaNotificheProgrammateTest'}]},
+ PropertiesService:{getScriptProperties:()=>{reads++;return {getProperty:k=>props[k]??null};}},Utilities:{DigestAlgorithm:{SHA_256:'sha256'},Charset:{UTF_8:'utf8'},computeDigest:(a,s)=>Array.from(require('node:crypto').createHash('sha256').update(s).digest())},
+ LockService:{getScriptLock:()=>({tryLock(){assert.equal(held,false);held=true;return true;},releaseLock(){held=false;}})},archivioPonte_:()=>book,notifMaintenanceReadTest_:()=>marker,
+ Sheets:{Spreadsheets:{get(id,opt){assert.equal(id,archive);assert.ok(held);gridReads++;return opt.includeGridData?grid:meta;}}}});
+ vm.runInContext(Probe.source(binding),ctx);
+ return {binding,props,marker,sheet,meta,grid,ctx,held:()=>held,reads:()=>reads,gridReads:()=>gridReads,wrongOwner:()=>{active='other@example.invalid';},wrongProject:()=>{script='other-project';},
+ run:()=>JSON.parse(vm.runInContext('JSON.stringify(turniStageOwnerProbeTest_())',ctx))};
+}
+test('owner-only staging probe observes all flags and precise archive metadata without exposing rows or property values',()=>{
+ const x=probeFixture(),result=x.run();
+ assert.equal(result.off,true);assert.equal(result.archive.width,22);assert.equal(result.archive.headerVerified,true);
+ assert.match(result.archive.legacyDigest,/^[a-f0-9]{64}$/);assert.equal(result.triggerCount,1);assert.equal(result.runtime,null);
+ assert.equal(x.held(),false);assert.equal(x.gridReads(),2);assert.doesNotMatch(JSON.stringify(result),/fixture-only|owner@example.invalid|test-project|test-archive/);
+ x.props.TURNI_ENABLED_TEST='unexpected-private-value';const flagged=x.run();
+ assert.equal(flagged.off,false);assert.equal(flagged.flags.TURNI_ENABLED_TEST,'NOT_OFF');assert.doesNotMatch(JSON.stringify(flagged),/unexpected-private-value/);
+ x.grid.sheets[0].data[0].rowData[1].values[0].note='changed';assert.notEqual(x.run().archive.legacyDigest,result.archive.legacyDigest);
+ for(const role of ['admin','personal','staff']){
+  const y=probeFixture(role);assert.equal(y.run().off,true);assert.equal(y.gridReads(),0);
+ }
+});
+test('staging probe refuses unauthorized identity, wrong project, active trigger, incomplete metadata and schema drift',()=>{
+ let x=probeFixture();x.wrongOwner();assert.throws(x.run,/PROBE_OWNER_OR_PROJECT/);assert.equal(x.reads(),0);
+ x=probeFixture();x.wrongProject();assert.throws(x.run,/PROBE_OWNER_OR_PROJECT/);assert.equal(x.reads(),0);
+ x=probeFixture();x.marker.active={id:'fixture'};assert.throws(x.run,/PROBE_ACTIVE/);assert.equal(x.held(),false);
+ x=probeFixture();x.sheet.getMaxColumns=()=>24;assert.throws(x.run,/PROBE_SCHEMA/);assert.equal(x.held(),false);
+ x=probeFixture();x.meta.sheets=[];assert.throws(x.run,/PROBE_METADATA/);assert.equal(x.held(),false);
+ x=probeFixture();x.grid.sheets[0].data[0].rowData=[];assert.throws(x.run,/PROBE_GRID/);assert.equal(x.held(),false);
+ assert.throws(()=>Probe.source({...probeFixture().binding,environment:'PROD'}),/PROBE_BINDING/);
+ assert.throws(()=>Probe.source({...probeFixture().binding,headers:[]}),/PROBE_HEADERS/);
+});
