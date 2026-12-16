@@ -255,4 +255,54 @@ class Tests(unittest.TestCase):
         n.http=drift
         with self.assertRaises(ValueError):N["execute"](n,Journal(),lambda:g,lambda *_:True,lambda _:True)
         self.assertEqual(len(r.calls),1)
+    def test_compact_pointer_observation_equivalence_and_request_count(self):
+        from unittest.mock import patch
+        fixture_api=runpy.run_path(str(Path(__file__).with_name("promotion-google-adapter-test.py")))
+        a=fixture_api["a"];api=fixture_api["Api"]()
+        def request(kind,method,url,body):
+            result=api.request(kind,method,url,body)
+            if url.endswith("/projects/"+api.ids["admin"]):
+                result["title"]=api.specs["TEST"]["admin"][0]
+            return result
+        with patch.object(a.inventory,"SPECS",api.specs):
+            normal=N["staging_reader"](a.GoogleAdapter,api.ids,request,sleep=lambda _:None)
+            compact=N["staging_reader"](a.GoogleAdapter,api.ids,request,sleep=lambda _:None,compact_pointer=True)
+            verified=normal.observe("admin")
+            api.calls.clear()
+            first=normal.observe_pinned("admin",3,verified.published)
+            normal_count=len(api.calls)
+            api.calls.clear()
+            second=compact.observe_pinned("admin",3,verified.published)
+            self.assertEqual(second,first)
+            self.assertEqual((normal_count,len(api.calls)),(10,8))
+            self.assertEqual(sum("/deployments/" in u for _,_,u,_ in api.calls),2)
+            self.assertEqual(sum(u.endswith("/deployments") for _,_,u,_ in api.calls),2)
+            self.assertEqual(sum(u.endswith("/content") for _,_,u,_ in api.calls),2)
+            self.assertTrue(all(m=="GET" for _,m,_,_ in api.calls))
+            api.calls.clear()
+            self.assertEqual(compact.observe("admin"),verified)
+            self.assertEqual(len(api.calls),11)
+            self.assertFalse(compact._stage_compact_active)
+    def test_compact_pointer_rejects_disagreement_and_duplicate(self):
+        from unittest.mock import patch
+        fixture_api=runpy.run_path(str(Path(__file__).with_name("promotion-google-adapter-test.py")))
+        a=fixture_api["a"];api=fixture_api["Api"]()
+        def request(kind,method,url,body):
+            result=api.request(kind,method,url,body)
+            if url.endswith("/projects/"+api.ids["admin"]):
+                result["title"]=api.specs["TEST"]["admin"][0]
+            return result
+        with patch.object(a.inventory,"SPECS",api.specs):
+            compact=N["staging_reader"](a.GoogleAdapter,api.ids,request,sleep=lambda _:None,compact_pointer=True)
+            verified=compact.observe("admin")
+            for flag in ("duplicate","disagree","wrong_identity"):
+                setattr(api,flag,True)
+                with self.assertRaises(ValueError):
+                    compact.observe_pinned("admin",3,verified.published)
+                setattr(api,flag,False)
+                self.assertFalse(compact._stage_compact_active)
+                self.assertIsNone(compact._stage_versions)
+            api.editor[1]["source"]="modified"
+            self.assertNotEqual(compact.observe_pinned("admin",3,verified.published).editor,verified.editor)
+            self.assertTrue(all(m=="GET" for _,m,_,_ in api.calls))
 if __name__=="__main__":unittest.main()

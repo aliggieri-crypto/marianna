@@ -36,20 +36,31 @@ def row(s):
             "metadata":r["hashtext"](r["canonical"](s.deployment_metadata)),
             "version":s.version,"web":source_digest(s.published),"head":source_digest(s.editor)}
 
-def staging_reader(adapter_class,ids,request,*,sleep=time.sleep):
+def staging_reader(adapter_class,ids,request,*,sleep=time.sleep,compact_pointer=False):
     """TEST-only adapter: within one stable observation, read an immutable
     native version once. Both HEAD and deployment/identity observations remain
     independent. The cache is discarded on exit (also on errors); backup and
     candidate readbacks outside observe() always call Google independently.
     No cache is shared across roles, observations, runs or mutable resources.
     """
+    require(type(compact_pointer) is bool,"invalid_compact_pointer")
     class Reader(adapter_class):
+        def _target(self,role):
+            # Prototype only: each _once still lists the pinned deployment
+            # before reading HEAD and directly rereads it afterwards; observe
+            # requires two consecutive matching complete observations.
+            # Ordinary and fresh prewrite reads retain the original checks.
+            if compact_pointer and getattr(self,"_stage_compact_active",False):
+                return super()._list_target(role)
+            return super()._target(role)
         def _observe_seeded(self,role,seed):
             require(getattr(self,"_stage_versions",None) is None,"nested_observation")
             self._stage_versions=clone(seed)
+            self._stage_compact_active=bool(seed)
             try:
                 return super().observe(role)
             finally:
+                self._stage_compact_active=False
                 self._stage_versions=None
         def observe(self,role):
             return self._observe_seeded(role,{})

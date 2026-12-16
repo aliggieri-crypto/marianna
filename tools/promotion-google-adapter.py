@@ -78,7 +78,7 @@ class GoogleAdapter:
                     "archive_parent_mismatch")
         return m
 
-    def _target(self,role):
+    def _list_target(self,role):
         sid=self.ids[role]
         _,_,pin=inventory.SPECS[self.environment][role]
         page=None
@@ -103,6 +103,11 @@ class GoogleAdapter:
         did=target.get("deploymentId","")
         require(isinstance(did,str) and re.fullmatch(r"[A-Za-z0-9_-]+",did)
                 and inventory.hashtext(did)==pin,"deployment_fingerprint_mismatch")
+        return target
+
+    def _target(self,role):
+        target=self._list_target(role)
+        did=target["deploymentId"]
         direct=self._get(role,"deployment","/deployments/"+urllib.parse.quote(did,safe=""))
         require(direct==target,"deployment_read_disagreement")
         return target
