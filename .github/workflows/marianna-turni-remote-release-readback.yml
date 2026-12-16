@@ -45,9 +45,9 @@ jobs:
               ids={role:os.environ['ID_'+role.upper()].strip() for role in r['ROLES']}
               def read(kind,method,url,body):
                   require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
-                  return i.api_get(url,project if kind=='project' else deploy)
+                  return b.p.stage.http('GET',url,project if kind=='project' else deploy,None)
               reader=a.GoogleAdapter('TEST',ids,read)
-              current={role:reader.observe(role) for role in r['ROLES']}
+              current={role:reader._once(role)[0] for role in r['ROLES']}
               backups={role:reader.read_version(role,r['BACKUPS'][role]) for role in r['ROLES']}
               c=current['central'];base=reader.read_version('central',59)
               require(i.digest(base)==boot.WEB_DIGEST and i.digest(backups['central'])==boot.NEXT_HEAD_DIGEST,'native_backup_drift')
@@ -74,11 +74,12 @@ jobs:
               state=ctl.status()
               require(state['request'] in (None,req),'unexpected_maintenance_request')
               print('REMOTE_READBACK_STATUS',state['state'],'expired',state['expired'],'request_matches',state['request']==req,flush=True)
-              require(reader.observe('central')==c,'central_changed_during_review')
+              require(reader._once('central')[0]==c,'central_changed_during_review')
+              require(pointer=='BASELINE' and editor=='ORIGINAL' and v==61 and state['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and state['request'] is None and not state['expired'] and not(state['active'] and state['active']['stale']),'recovery_not_verified')
               print('REMOTE_READBACK_COMPLETE GET sources and signed status only; no writes',flush=True)
           except Exception as e:
               code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
-              print('REMOTE_READBACK_STOP',step,code,'no mutation',flush=True)
+              print('REMOTE_READBACK_STOP',step,code,getattr(e,'code',None) if isinstance(getattr(e,'code',None),int) else '', 'no mutation',flush=True)
               raise SystemExit(1)
           PY
 
