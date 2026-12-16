@@ -109,10 +109,12 @@ class Journal:
     def append(self,expected,role,phase,plan,editor_url):
         require(not self.failed,"journal_requires_reconciliation")
         try:
+            require(role=="central","unexpected_role")
+            plan_check(plan,self.request,self.commit,role)
             records,revision,index=self.read();require(records==expected,"journal_changed")
             record={"seq":len(records)+1,"previous":records[-1]["digest"] if records else hashtext(canonical(self.approval)),"request":self.request,"role":role,"phase":phase,"plan":copy.deepcopy(plan),"editorUrl":editor_url}
             record["digest"]=hashtext(canonical(record))
-            payload={"writeControl":{"requiredRevisionId":revision},"requests":[{"insertText":{"location":{"index":index,"tabId":self.tab_id},"text":"\nCHECKPOINT "+canonical(record)+"\n"}}]}
+            payload={"writeControl":{"requiredRevisionId":revision},"requests":[{"insertText":{"endOfSegmentLocation":{"tabId":self.tab_id},"text":"\nCHECKPOINT "+canonical(record)+"\n"}}]}
             self.http("POST",self.base+":batchUpdate",self.token,payload)
             after,_,_=self.read();require(after==records+[record],"journal_readback")
             return after
@@ -142,6 +144,7 @@ def observed_state(s,p):
     return "unknown"
 
 def make_plan(s,backup,role,creator,archive,request,commit,now):
+    require(role=="central","unexpected_role")
     b={"environment":"TEST","role":role,"owner":hashtext(creator),"project":s.project_fingerprint}
     if role=="central":
         headers=["ID prestazione","Data inserimento","Data servizio","ID persona","Persona","Ora inizio","Ora fine","Ore","Attività","Mezzo","Costo biglietti (€)","Forfait (€)","Compenso ore (€)","Totale (€)","Stato verifica","Segnalazione duplicato","Fonte registrazione","ID utente approvatore","Data approvazione","Note","ID saldo","Stato pagamento"]
@@ -156,6 +159,7 @@ def make_plan(s,backup,role,creator,archive,request,commit,now):
     return p,temp
 
 def install_one(adapter,journal,records,role,p,temp,editor_url,put):
+    require(role=="central","unexpected_role")
     require(observed_state(adapter.observe(role),p)=="original","preinstall_drift")
     require(source_digest(adapter.read_version(role,p["headBackup"]))==p["head"],"preinstall_backup_drift")
     approval_check(journal.approval,journal.request,journal.commit,int(time.time()*1000),True)
@@ -170,6 +174,7 @@ def install_one(adapter,journal,records,role,p,temp,editor_url,put):
     return records
 
 def restore_all(adapter,journal,records,put):
+    require(all(r.get("role")=="central" for r in records),"unexpected_role")
     for role in reversed(ROLES):
         prior=[r for r in records if r["role"]==role]
         if not prior:continue
@@ -238,7 +243,8 @@ def main(mode,request,commit):
         require(state["state"] in ("RUNNING_IDLE","RUNNING_ACTIVE") and state["request"] is None and not state["expired"] and not(state["active"] and state["active"]["stale"]),"maintenance_not_running")
     if mode=="RESTORE":
         restore_all(adapter,journal,records,put)
-        print("DIAG_RESTORE_COMPLETE; no deployment or archive writes",flush=True);return
+        running()
+        print("DIAG_RESTORE_COMPLETE; no deployment, pause or archive writes",flush=True);return
     require(not records,"install_already_attempted")
     m=runpy.run_path(str(ROOT/"tools/test-release-materializer.py"))
     states={r:adapter.observe(r) for r in ROLES}
@@ -259,6 +265,7 @@ def main(mode,request,commit):
         for role in ROLES:
             p,temp=plans[role]
             url="https://script.google.com/home/projects/"+ids[role]+"/edit"
+            running()
             records=install_one(adapter,journal,records,role,p,temp,url,put)
         running()
         print("DIAG_CENTRAL_OWNER_EDITOR_READY; no deployment, pause or archive writes",flush=True)
