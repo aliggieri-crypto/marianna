@@ -124,6 +124,7 @@ def plan_check(p,request,commit,role):
     require(p.get("request")==request and p.get("commit")==commit and p.get("role")==role and p.get("version")==VERSIONS[role] and p.get("headBackup")==BACKUPS[role] and p.get("unit")==UNIT,"plan_binding")
     require(all(hexstr(p.get(k),64) for k in ("project","deployment","metadata","web","head","temporaryDigest","fingerprint")),"plan_digest_format")
     require(p["head"]!=p["temporaryDigest"],"empty_diagnostic")
+    require(type(p.get("createdAt")) is int and type(p.get("expires")) is int and 0<p["expires"]-p["createdAt"]<=1800000,"plan_expiry")
     # JavaScript plan fingerprint is independently checked by the generator;
     # every private journal record also binds the exact plan via canonical hash.
     return p
@@ -215,7 +216,14 @@ def main(mode,request,commit):
         require(source_digest(files)==wanted,"write_payload_drift")
         state=observed_state(adapter.observe(role),p)
         require(state==("original" if phase=="install_intent" else "temporary"),"write_state_drift")
-        transport=b.p.stage.StageTransport(ids,project,project,deploy,write_gate=lambda r,op:r==role and op=="editor" and journal.read()[0]==current)
+        def gate(r,op):
+            if r!=role or op!="editor" or journal.read()[0]!=current:return False
+            if phase=="install_intent":
+                now=int(time.time()*1000)
+                approval_check(journal.approval,request,commit,now,True)
+                require(p["createdAt"]>=journal.approval["issued"] and now<p["expires"],"probe_expired")
+            return True
+        transport=b.p.stage.StageTransport(ids,project,project,deploy,write_gate=gate)
         payload={"files":[{"name":n,"type":t,"source":v} for (n,t),v in sorted(files.items())]}
         transport("project","PUT","https://script.googleapis.com/v1/projects/"+urllib.parse.quote(ids[role],safe="")+"/content",payload)
     if mode=="RESTORE":
