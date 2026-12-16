@@ -516,6 +516,66 @@ test('native Docs leading section break is accepted but later breaks or mixed el
  assert.deepEqual(plainParagraphs([{...b,endIndex:2},p]),[{...b,endIndex:2},p]);
 });
 
+const ForwardDocs=require('./staging-forward-docs');
+function forwardDocsFixture(){
+ const {p,gate,all}=journalFixture(),copy=x=>JSON.parse(JSON.stringify(x));
+ const documentId='stage-forward-fixture',title='Forward fixture',tabId='forward-tab',tabTitle='Forward';
+ const binding=hash(RecoveryDoc.canonical({documentId,tabId,plan:p.fingerprint,request:p.request,purpose:'TURNI_STAGE_FORWARD'}));
+ const initial=[ForwardDocs.HEADER,'STAGE '+p.fingerprint,'REQUEST '+p.request].join('\n')+'\n';
+ let text=initial,revision=1,anchored={binding,sequence:0,head:p.fingerprint},mode='',writes=0,authorizations=0;
+ const anchor={read:async key=>{assert.equal(key,binding);return copy(anchored);},compareAndSet:async(key,expected,next)=>{assert.equal(key,binding);if(JSON.stringify(expected)!==JSON.stringify(anchored)||mode==='anchorConflict')return false;anchored=copy(next);return true;}};
+ const request=async({method,url,body})=>{
+  const u=new URL(url);assert.equal(u.origin,'https://docs.googleapis.com');
+  if(method==='GET'){
+   assert.equal(u.pathname,'/v1/documents/'+documentId);
+   return {status:200,body:{documentId,title,revisionId:String(revision),tabs:[{tabProperties:{tabId,title:tabTitle},documentTab:{body:{content:[{endIndex:1,sectionBreak:{}},{paragraph:{elements:[{textRun:{content:text}}]}}]}}}]}};
+  }
+  assert.equal(method,'POST');assert.equal(u.pathname,'/v1/documents/'+documentId+':batchUpdate');writes++;
+  if(mode==='conflict'||body.writeControl.requiredRevisionId!==String(revision))return {status:400,body:{}};
+  const item=body.requests[0].insertText;assert.deepEqual(item.endOfSegmentLocation,{tabId});
+  text+=item.text;revision++;
+  if(mode==='lost')throw Error('fixture lost response');
+  return {status:200,body:{}};
+ };
+ const authorize=async()=>{authorizations++;return mode!=='denied'&&!(mode==='revoked'&&authorizations===2);};
+ const create=()=>ForwardDocs.create({documentId,title,tabId,tabTitle,plan:p,digest:hash,request,anchor,authorize});
+ return {p,gate,all,create,initial,setText:v=>{text=v;},setMode:v=>{mode=v;},writes:()=>writes};
+}
+test('forward document writer persists exact intent and verified chain in original wire format for all roles',async()=>{
+ const f=forwardDocsFixture(),writer=f.create();let j=[];
+ for(const step of f.p.steps){
+  j=await writer.appendIntent(j,f.gate,f.all);
+  simulatedStep(f.p,f.all,step);
+  j=await writer.appendVerified(j,f.gate,f.all);
+ }
+ assert.equal(j.length,32);assert.equal(f.writes(),32);
+ assert.deepEqual(await f.create().read(),j);
+ assert.equal(Journal.review(f.p,f.gate,j,f.all,hash).state,'STAGED_VERIFIED');
+ f.setText(f.initial);
+ await assert.rejects(()=>f.create().read(),/FORWARD_ANCHOR_MISMATCH/);
+});
+test('forward writer refuses expired gate, unapproved writes, stale prefix and conflicting anchor',async()=>{
+ for(const scenario of ['expired','denied','anchorConflict','revoked']){
+  const f=forwardDocsFixture(),writer=f.create();f.setMode(scenario);
+  const gate=scenario==='expired'?{...f.gate,now:f.p.expires}:f.gate;
+  await assert.rejects(()=>writer.appendIntent([],gate,f.all));assert.equal(f.writes(),0);
+  await assert.rejects(()=>writer.appendIntent([],f.gate,f.all),/FORWARD_RECONCILE_ONLY/);
+ }
+ const f=forwardDocsFixture(),writer=f.create();await writer.appendIntent([],f.gate,f.all);
+ await assert.rejects(()=>f.create().appendIntent([],f.gate,f.all),/FORWARD_CAS/);assert.equal(f.writes(),1);
+});
+test('forward writer never retries ambiguous document append and requires reconciliation of anchor mismatch',async()=>{
+ for(const mode of ['conflict','lost']){
+  const f=forwardDocsFixture(),writer=f.create();f.setMode(mode);
+  await assert.rejects(()=>writer.appendIntent([],f.gate,f.all));assert.equal(f.writes(),1);
+  f.setMode('');
+  await assert.rejects(()=>writer.appendIntent([],f.gate,f.all),/FORWARD_RECONCILE_ONLY/);
+  if(mode==='conflict')await assert.rejects(()=>f.create().read(),/FORWARD_ANCHOR_MISMATCH/);
+  else{const entries=await f.create().read();assert.equal(entries.length,1);await assert.rejects(()=>f.create().appendIntent(entries,f.gate,f.all),/STAGE_NO_NEW_INTENT/);}
+  assert.equal(f.writes(),1);
+ }
+});
+
 const Diagnostic=require('./staging-diagnostic-plan');
 function diagnosticFixture(role='central'){
  const x=stageInput(),q=probeFixture(role),a=x.initial[role];
