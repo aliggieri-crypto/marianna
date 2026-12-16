@@ -77,10 +77,13 @@ def staging_reader(adapter_class,ids,request,*,sleep=time.sleep,compact_pointer=
             return clone(cache[key])
     return Reader("TEST",ids,request,sleep=sleep)
 
-def inventory(reader,role):
+def inventory(reader,role,*,large=False):
+    require(type(large) is bool,"invalid_inventory_mode")
     items=[];seen=set();page=None
     for _ in range(100):
-        suffix="/versions"+("?" + urllib.parse.urlencode({"pageToken":page}) if page else "")
+        params={"pageSize":100} if large else {}
+        if page:params["pageToken"]=page
+        suffix="/versions"+("?" + urllib.parse.urlencode(params) if params else "")
         result=reader._get(role,"project",suffix)
         for v in result.get("versions",[]):
             require(v.get("scriptId")==reader.ids[role],"version_identity_mismatch")
@@ -118,7 +121,7 @@ def evaluate(op,**data):
     require(proc.returncode==0,"stage_validation_failed")
     return json.loads(proc.stdout)
 
-def build(reader,binding,*,review=False):
+def build(reader,binding,*,review=False,large_inventory=False):
     """Materialize exact candidate from native TEST source. No mutation.
     binding supplies the independently authenticated archive, configuration
     and paused status; this function is not a source of those observations."""
@@ -127,7 +130,7 @@ def build(reader,binding,*,review=False):
     require(binding.get("commit")==commit,"candidate_commit_drift")
     initial={};backups={};inventories={};inp={}
     for role in ROLES:
-        s=reader.observe(role);inv=inventory(reader,role)
+        s=reader.observe(role);inv=inventory(reader,role,large=large_inventory)
         backup=reader.read_version(role,BACKUPS[role])
         require(s.version==BASE[role] and backup==s.editor and reader.read_version(role,s.version)==s.published and BACKUPS[role] in inv and s.version in inv,"native_backup_drift")
         initial[role]=s;backups[role]=backup;inventories[role]=inv
@@ -138,7 +141,7 @@ def build(reader,binding,*,review=False):
     return material["plan"],initial,backups,inventories,candidates
 
 class Native:
-    def __init__(self,reader,initial,backups,inventories,candidates,plan,project_token,http,*,reuse_verified_immutable=False):
+    def __init__(self,reader,initial,backups,inventories,candidates,plan,project_token,http,*,reuse_verified_immutable=False,large_inventory=False):
         require(reader.environment=="TEST" and set(reader.ids)==set(ROLES) and len(set(reader.ids.values()))==4,"wrong_environment")
         require(plan.get("environment")=="TEST" and plan.get("operation")=="TURNI_DISABLED_STAGE" and r["hexstr"](plan.get("request"),32),"wrong_plan")
         require(plan.get("executable") is False and plan.get("releaseAllowed") is False and plan.get("writerAllowed") is False,"invalid_plan_gate")
@@ -149,6 +152,8 @@ class Native:
         require(not reuse_verified_immutable or callable(getattr(reader,"observe_pinned",None)),"pinned_reader_required")
         # Disabled by default; live entrypoint does not select this mode.
         self.reuse_verified_immutable=reuse_verified_immutable
+        require(type(large_inventory) is bool,"invalid_inventory_mode")
+        self.large_inventory=large_inventory
         for role in ROLES:
             a=plan["snapshots"][role]
             require(initial[role].version==BASE[role] and a["headBackup"]==BACKUPS[role] and a["latestVersion"]==max(inventories[role]) and BACKUPS[role] in inventories[role] and BASE[role] in inventories[role],"baseline_binding")
@@ -165,7 +170,7 @@ class Native:
            if reuse else self.reader.observe(role))
         actual=row(s)
         require(all(actual[k]==a[k] for k in ("project","deployment","metadata","version","web")) and s.published==self.initial[role].published,"pointer_or_web_drift")
-        old=self.inventories[role];current=inventory(self.reader,role)
+        old=self.inventories[role];current=inventory(self.reader,role,large=self.large_inventory)
         require(all(current.get(v)==label for v,label in old.items()),"inventory_baseline_drift")
         require(not any(label==self.marker(role) for label in old.values()),"marker_preexisting")
         extra={v:label for v,label in current.items() if v not in old}

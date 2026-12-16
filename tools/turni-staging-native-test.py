@@ -305,4 +305,46 @@ class Tests(unittest.TestCase):
             api.editor[1]["source"]="modified"
             self.assertNotEqual(compact.observe_pinned("admin",3,verified.published).editor,verified.editor)
             self.assertTrue(all(m=="GET" for _,m,_,_ in api.calls))
+    def test_large_inventory_follows_all_pages_and_preserves_every_version(self):
+        import urllib.parse
+        class Paged:
+            ids={"admin":"synthetic_admin"}
+            def __init__(self,limit):
+                self.limit=limit;self.calls=[];self.cycle=False
+            def _get(self,role,kind,suffix):
+                self.calls.append(suffix)
+                q=urllib.parse.parse_qs(urllib.parse.urlsplit(suffix).query)
+                offset=int(q.get("pageToken",["0"])[0])
+                size=min(self.limit,int(q.get("pageSize",["50"])[0]))
+                stop=min(82,offset+size)
+                out={"versions":[{"scriptId":self.ids[role],"versionNumber":i+1,"description":"v"+str(i+1)} for i in range(offset,stop)]}
+                if stop<82:out["nextPageToken"]="1" if self.cycle else str(stop)
+                return out
+        normal=Paged(100);large=Paged(100)
+        expected=N["inventory"](normal,"admin")
+        self.assertEqual(N["inventory"](large,"admin",large=True),expected)
+        self.assertEqual(len(expected),82)
+        self.assertEqual((len(normal.calls),len(large.calls)),(2,1))
+        capped=Paged(50)
+        self.assertEqual(N["inventory"](capped,"admin",large=True),expected)
+        self.assertEqual(len(capped.calls),2)
+        self.assertIn("pageSize=100",capped.calls[1])
+        self.assertIn("pageToken=50",capped.calls[1])
+        capped=Paged(20);capped.cycle=True
+        with self.assertRaisesRegex(ValueError,"pagination_cycle|invalid_version_inventory"):N["inventory"](capped,"admin",large=True)
+    def test_large_inventory_transport_is_opt_in_read_only_and_exact(self):
+        S=runpy.run_path(str(Path(__file__).with_name("promotion-stage-transport.py")))
+        ids={r:"synthetic_"+r for r in roles};calls=[]
+        def request(*args):calls.append(args);return {}
+        base=S["BASE"]+ids["admin"]
+        ordinary=S["StageTransport"](ids,"read","write","deploy",write_gate=lambda *_:False,request=request)
+        large=S["StageTransport"](ids,"read","write","deploy",write_gate=lambda *_:False,request=request,allow_large_inventory=True)
+        with self.assertRaises(ValueError):ordinary("project","GET",base+"/versions?pageSize=100",None)
+        for suffix in ("/versions?pageSize=100","/versions?pageSize=100&pageToken=next"):
+            large("project","GET",base+suffix,None)
+        self.assertEqual([x[2] for x in calls],["read","read"])
+        for suffix in ("/versions?pageSize=99","/versions?pageSize=100&other=x","/content?pageSize=100"):
+            with self.assertRaises(ValueError):large("project","GET",base+suffix,None)
+        with self.assertRaises(ValueError):large("project","POST",base+"/versions?pageSize=100",{})
+        self.assertEqual(len(calls),2)
 if __name__=="__main__":unittest.main()

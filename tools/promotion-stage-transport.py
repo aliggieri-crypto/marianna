@@ -39,7 +39,7 @@ def http(method,url,token,body):
                 raise
 
 class StageTransport:
-    def __init__(self,ids,read,write,deploy,*,write_gate,request=http):
+    def __init__(self,ids,read,write,deploy,*,write_gate,request=http,allow_large_inventory=False):
         require(type(ids) is dict and set(ids)==ROLES and len(set(ids.values()))==4,"invalid_projects")
         require(all(type(s) is str and re.fullmatch(r"[A-Za-z0-9_-]+",s) for s in ids.values()),"invalid_project_id")
         require(all(type(x) is str and x and not any(c.isspace() for c in x) for x in (read,write,deploy)),"invalid_credential")
@@ -48,6 +48,8 @@ class StageTransport:
         self.tokens={"read":read,"write":write,"deploy":deploy}
         self.write_gate=write_gate
         self.request=request
+        require(type(allow_large_inventory) is bool,"invalid_inventory_mode")
+        self.allow_large_inventory=allow_large_inventory
 
     def __call__(self,kind,method,url,body):
         parsed=urllib.parse.urlsplit(url)
@@ -68,7 +70,8 @@ class StageTransport:
             else:
                 require(kind=="project","invalid_kind")
                 allowed=(suffix=="" and not query) or (suffix=="/content" and (
-                    not query or (set(query)=={"versionNumber"} and re.fullmatch(r"[1-9][0-9]*",query["versionNumber"][0])))) or (suffix=="/versions" and (not query or set(query)=={"pageToken"}))
+                    not query or (set(query)=={"versionNumber"} and re.fullmatch(r"[1-9][0-9]*",query["versionNumber"][0])))) or (suffix=="/versions" and (not query or set(query)=={"pageToken"} or (
+                    self.allow_large_inventory and set(query) in ({"pageSize"},{"pageSize","pageToken"}) and query["pageSize"]==["100"])))
                 require(allowed,"project_read_not_allowed")
                 token="read"
         else:
