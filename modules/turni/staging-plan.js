@@ -40,10 +40,11 @@ function prepareReview(input,sources,digest){
   (m.state==='RUNNING_IDLE'&&m.active===null||m.state==='RUNNING_ACTIVE'&&m.active?.stale===false),'STAGE_NOT_RUNNING');
  return materialize(input,sources,digest);
 }
-function materialize({environment,commit,request,initial,backups,configuration,archive,expires,now},sources,digest){
+function materialize({environment,commit,request,initial,backups,configuration,archive,expires,now,stageRole},sources,digest){
  check(environment==='TEST'&&hex(commit,40)&&hex(request,32)&&Number.isSafeInteger(now),'STAGE_BINDING');
  check(initial&&equal(sorted(initial),[...roles].sort()),'STAGE_ROLES');
  check(backups&&equal(sorted(backups),[...roles].sort()),'STAGE_BACKUPS');
+ check(stageRole===undefined||roles.includes(stageRole),'STAGE_ROLE_SCOPE');
  disabled(configuration);
  // Distinguish the existing 22-column archive from the separate schema migration.
  check(archive&&archive.environment==='TEST'&&archive.width===22&&archive.headerVerified===true&&archive.backupVerified===true&&hex(archive.fingerprint,64)&&hex(archive.legacyDigest,64),'STAGE_ARCHIVE');
@@ -67,7 +68,7 @@ function materialize({environment,commit,request,initial,backups,configuration,a
   const w=result.web[role],h=result.head[role],old=snapshots[role],wd=sourceDigest(w,digest),hd=sourceDigest(h,digest);
   check(wd!==old.web&&hd!==old.head,'STAGE_EMPTY_SCOPE');
   targets[role]={web:wd,futureHead:hd,units:scope(web[role],w),editorDelta:hd!==wd};
-  steps.push({role,operation:'STAGE_WEB_IN_EDITOR',before:old.head,after:wd},
+  if(stageRole===undefined||stageRole===role)steps.push({role,operation:'STAGE_WEB_IN_EDITOR',before:old.head,after:wd},
              {role,operation:'CREATE_NATIVE_VERSION',editor:wd,readback:wd},
              {role,operation:'RESTORE_ORIGINAL_HEAD',before:wd,after:old.head,backup:old.headBackup},
              {role,operation:'VERIFY_STAGED_ROLE',published:old.web,editor:old.head,version:old.version});
@@ -75,7 +76,7 @@ function materialize({environment,commit,request,initial,backups,configuration,a
  // No deployment pointer operation, schema mutation, property change or resume.
  // A separate, authorized procedure must reconcile all observed states first.
  const plan={environment,operation:'TURNI_DISABLED_STAGE',commit,request,archive:archive.fingerprint,legacyDigest:archive.legacyDigest,
-  expires,snapshots,targets,steps,executable:false,releaseAllowed:false,writerAllowed:false,requiresSeparateAuthorization:true};
+  expires,snapshots,targets,steps,...(stageRole===undefined?{}:{stageRole}),executable:false,releaseAllowed:false,writerAllowed:false,requiresSeparateAuthorization:true};
  return {...plan,fingerprint:digest(JSON.stringify(plan))};
 }
 function validatePlan(plan,digest){

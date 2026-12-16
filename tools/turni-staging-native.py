@@ -155,7 +155,7 @@ class Native:
         return {role:self.observe_role(role) for role in ROLES}
     def mutate(self,entry,before,permit):
         role,op=entry["role"],entry["operation"]
-        require(entry["kind"]=="INTENT" and entry["plan"]==self.plan["fingerprint"] and role in ROLES,"invalid_intent")
+        require(entry["kind"]=="INTENT" and entry["plan"]==self.plan["fingerprint"] and role in ROLES and (self.plan.get("stageRole",role)==role) and any(s["role"]==role and s["operation"]==op for s in self.plan["steps"]),"invalid_intent")
         require(op in ("STAGE_WEB_IN_EDITOR","CREATE_NATIVE_VERSION","RESTORE_ORIGINAL_HEAD"),"invalid_mutation")
         require((role,op) not in self.attempted,"write_already_attempted")
         require(self.observe_role(role)==before[role],"prewrite_role_drift")

@@ -280,3 +280,7 @@ Run 49848662821 SUCCESS, 311/311. 68 osservazioni nominali invece di 84; riuso l
 
 ### T05b7zf — arresto dei benchmark ripetitivi
 Run 49849242402: primo round 37,656 s, 55 GET (4 in meno), secondo interrotto per HTTP429 sul personal; ottimizzazione insufficiente per affidabilità del percorso monolitico. Nessuna modifica TEST/PROD. Non ripetere ulteriori misurazioni invarianti. Valutare percorso operativo per blocchi indipendenti, preservando tutti i gate e recupero; proposta non ancora eseguibile né autorizzata. Priorità al risultato funzionale, non a nuovi livelli di infrastruttura.
+
+
+### T05b7zg — staging incrementale per ruolo
+Percorso esistente accetta stageRole vincolato dal fingerprint; prima finestra proposta admin, 4 passi/8 checkpoint, 3 sole scritture native, nessuna pubblicazione. Tutti i ruoli continuano a essere verificati e recupero resta limitato al ruolo attivo. Risultato STAGED_VERIFIED riguarda esclusivamente il piano specifico, non il calendario globale; verifica delle versioni precedentemente create prima di nuove finestre. Nessuna nuova infrastruttura. Restano binding live, controllo quota e consenso specifico prima della finestra; collaudo sintetico da acquisire. TEST/PROD invariati.

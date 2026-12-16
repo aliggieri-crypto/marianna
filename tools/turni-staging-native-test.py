@@ -44,13 +44,16 @@ class Journal:
     def append(self,expected,entry):
         if self.entries!=expected:return False
         self.entries.append(copy.deepcopy(entry));return True
-def fixture():
+def fixture(stage_role=None):
     r=Reader();initial={x:r.observe(x) for x in roles};inventories={x:N["inventory"](r,x) for x in roles}
     p={"environment":"TEST","operation":"TURNI_DISABLED_STAGE","commit":"a"*40,"request":"b"*32,"archive":H("archive"),"legacyDigest":H("legacy"),"expires":2000,
        "snapshots":{x:{**N["row"](initial[x]),"latestVersion":max(inventories[x]),"headBackup":backups[x]} for x in roles},
        "targets":{x:{"web":digest(r.candidates[x])} for x in roles},
        "steps":[{"role":x,"operation":op} for x in roles for op in ("STAGE_WEB_IN_EDITOR","CREATE_NATIVE_VERSION","RESTORE_ORIGINAL_HEAD","VERIFY_STAGED_ROLE")],
        "executable":False,"releaseAllowed":False,"writerAllowed":False,"requiresSeparateAuthorization":True}
+    if stage_role is not None:
+        p["stageRole"]=stage_role
+        p["steps"]=[s for s in p["steps"] if s["role"]==stage_role]
     p["fingerprint"]=H(json.dumps(p,separators=(",",":")))
     flags=["TURNI_ENABLED_TEST","TURNI_PERFORMANCE_ENABLED_TEST","TURNI_EXTENDED_WRITE_TEST","TURNI_SYNC_ENABLED_TEST","TURNI_BELL_ENABLED_TEST","TURNI_BELL_CLIENT_TEST","TURNI_JOURNAL_EMAIL_TEST","TURNI_STAFF_JOURNAL_EMAIL_TEST","TURNI_NOTICE_EMAIL_TEST","TURNI_NOTICE_STAFF_EMAIL_TEST","TURNI_NOTICE_ANOMALIES_TEST"]
     g={"environment":"TEST","request":p["request"],"fingerprint":p["fingerprint"],"archive":p["archive"],"legacyDigest":p["legacyDigest"],"configuration":{x:{f:None for f in flags} for x in roles},"guard":{"state":"PAUSED","quiescent":True,"active":None,"request":p["request"],"expired":False,"expires":2000},"now":1000}
@@ -121,6 +124,17 @@ class Tests(unittest.TestCase):
         reader.fail=False
         reader.observe("admin")
         self.assertEqual(reader.calls[-2:],[("admin",1),("admin",2)])
+    def test_single_role_native_stage(self):
+        r,n,g=fixture("admin");j=Journal()
+        self.assertEqual(N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)["state"],"STAGED_VERIFIED")
+        self.assertEqual(len(j.entries),8)
+        self.assertEqual(r.calls,[("admin","PUT","content"),("admin","POST","versions"),("admin","PUT","content")])
+        self.assertEqual(r.observations-4,23)
+        for role in roles:
+            self.assertEqual(r.snapshots[role].editor,r.sources[role])
+            self.assertEqual(r.snapshots[role].version,base[role])
+        with self.assertRaisesRegex(ValueError,"invalid_intent"):
+            n.mutate({"kind":"INTENT","plan":n.plan["fingerprint"],"role":"staff","operation":"STAGE_WEB_IN_EDITOR"},{},lambda:True)
     def test_recovery_readiness_and_permission(self):
         r,n,g=fixture();j=Journal()
         with self.assertRaises(ValueError):N["execute"](n,j,lambda:g,lambda *_:True,lambda _:False)

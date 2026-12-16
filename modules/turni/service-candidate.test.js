@@ -185,8 +185,8 @@ test('staging probe refuses unauthorized identity, wrong project, active trigger
 });
 
 const Journal=require('./staging-journal');
-function journalFixture(){
- const x=stageInput(),p=Stage.prepare(x,sources,hash);
+function journalFixture(stageRole){
+ const x=stageInput(),p=Stage.prepare({...x,stageRole},sources,hash);
  const gate={environment:'TEST',request:x.request,fingerprint:p.fingerprint,archive:p.archive,legacyDigest:p.legacyDigest,configuration:x.configuration,guard:x.guard,now:x.now};
  const all=Object.fromEntries(Object.entries(p.snapshots).map(([role,a])=>[role,{project:a.project,deployment:a.deployment,metadata:a.metadata,version:a.version,web:a.web,head:a.head,inventoryComplete:true,headBackupVerified:true,headBackup:a.headBackup,headBackupDigest:a.head,latest:a.latestVersion,matches:[]}]));
  return {p,gate,all};
@@ -803,4 +803,39 @@ test('pre-pause review binds the same exact plan without asserting a pause',()=>
  assert.throws(()=>Stage.prepare({...x,guard:running},sources,hash),/STAGE_NOT_QUIESCENT/);
  assert.throws(()=>Stage.prepareReview({...x,expires:p.expires},sources,hash),/STAGE_NOT_RUNNING/);
  assert.throws(()=>Stage.prepareReview({...x,expires:x.now+1800001,guard:running},sources,hash),/STAGE_PLANNED_EXPIRY/);
+});
+
+
+test('single-role staging keeps all four baselines guarded and only permits its own three mutations',()=>{
+ for(const role of ['central','admin','personal','staff']){
+  const {p,gate,all}=journalFixture(role);let j=[];
+  assert.equal(p.stageRole,role);assert.equal(p.steps.length,4);
+  assert.ok(p.steps.every(s=>s.role===role));
+  const other=Object.keys(all).find(r=>r!==role);
+  all[other].head=hash('unexpected');
+  assert.throws(()=>Journal.intent(p,gate,j,all,hash),/STAGE_EDITOR_DRIFT/);
+  all[other].head=p.snapshots[other].head;
+  for(const step of p.steps){
+   j=Journal.intent(p,gate,j,all,hash);
+   simulatedStep(p,all,step);j=Journal.confirm(p,gate,j,all,hash);
+  }
+  assert.equal(j.length,8);
+  assert.equal(Journal.review(p,gate,j,all,hash).state,'STAGED_VERIFIED');
+  assert.equal(Journal.recovery(p,gate,j,all,hash).state,'STAGED_VERIFIED');
+  assert.throws(()=>Journal.intent(p,gate,j,all,hash),/STAGE_NO_NEW_INTENT/);
+  for(const [r,o] of Object.entries(all)){
+   assert.equal(o.head,p.snapshots[r].head);
+   assert.equal(o.version,p.snapshots[r].version);
+   assert.equal(o.matches.length,r===role?1:0);
+  }
+ }
+ assert.throws(()=>journalFixture('PROD'),/STAGE_ROLE_SCOPE/);
+});
+test('single-role recovery recognizes candidate HEAD only inside the selected role',()=>{
+ const {p,gate,all}=journalFixture('admin');
+ const j=Journal.intent(p,gate,[],all,hash);simulatedStep(p,all,p.steps[0]);
+ assert.equal(Journal.recovery(p,gate,j,all,hash).role,'admin');
+ assert.equal(Journal.recovery(p,gate,j,all,hash).state,'RESTORE_REVIEW_REQUIRED');
+ all.staff.head=p.targets.staff.web;
+ assert.equal(Journal.recovery(p,gate,j,all,hash).state,'STOP_UNKNOWN');
 });

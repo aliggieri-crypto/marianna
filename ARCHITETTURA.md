@@ -327,3 +327,6 @@ T05b7y — prepareReview read-only da stato RUNNING, piano con fingerprint ident
 
 
 T05b7ze — staging TEST: deduplicazione limitata a contenuto immutabile di versione all'interno di una singola osservazione stabile con staging_reader; nessuna cache di HEAD, puntatori, metadati o inventario; readback backup/candidato indipendente fuori osservazione. Il passo di sola verifica del ruolo può riusare l'ultimo readback completo se <60 s, senza ridurre letture pre/post scrittura o finale. Gate e CAS invariati; risultato nominale 68 osservazioni rispetto a 84, da misurare. Nessuna modifica PROD o percorso ordinario.
+
+
+T05b7zg — il piano di staging supporta un ruolo selezionato (stageRole) o il piano storico a quattro ruoli; il fingerprint vincola il perimetro, journal/restore verificano tutti i baseline, mutatore accetta solo step del piano. In finestra singola 4 step e 8 checkpoint; non è pubblicazione né prova di completamento globale. Nessuna variazione al percorso ordinario o PROD.

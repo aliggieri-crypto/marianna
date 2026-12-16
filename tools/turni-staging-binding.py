@@ -76,7 +76,7 @@ class Journal:
             require(set(event)=={"sequence","previous","kind","value","digest"} and event["sequence"]==len(events)+1 and event["previous"]==prev and event["digest"]==r["hashtext"](r["canonical"](body)),"journal_chain")
             if event["kind"]=="phase":
                 require(len(phases)<len(PHASES) and event["value"]==PHASES[len(phases)],"journal_phase")
-                if event["value"]=="stage_verified":require(len(entries)==32,"journal_stage_incomplete")
+                if event["value"]=="stage_verified":require(len(entries)==2*len(self.plan["steps"]),"journal_stage_incomplete")
                 phases.append(event["value"])
             else:
                 require(event["kind"]=="checkpoint" and phases==list(PHASES[:3]),"journal_checkpoint_phase")
@@ -101,7 +101,7 @@ class Journal:
             if kind=="phase":
                 require(len(phases)<len(PHASES) and value==PHASES[len(phases)],"phase_order")
                 if not phases:require(not events and rev==self.initial_revision,"initial_revision_changed")
-                if value=="stage_verified":require(len(entries)==32,"stage_incomplete")
+                if value=="stage_verified":require(len(entries)==2*len(self.plan["steps"]),"stage_incomplete")
             else:
                 require(kind=="checkpoint" and phases==list(PHASES[:3]),"stage_not_authorized")
                 N["evaluate"]("chain",plan=self.plan,entries=entries+[value])

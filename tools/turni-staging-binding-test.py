@@ -30,8 +30,8 @@ class Controller:
     def resume(self,request):
         assert request==self.g["request"]
         self.actions.append("resume");self.paused=False;return self.status()
-def fixture():
-    r,n,g=F["fixture"]()
+def fixture(stage_role=None):
+    r,n,g=F["fixture"](stage_role)
     a=B["binding"](n.plan,900,2000);d=Docs(a)
     j=B["Journal"]("synthetic_doc","t.stage","Staging turni TEST synthetic","synthetic",d.http,n.plan,a,"1",clock=lambda:1000)
     ctl=Controller(g)
@@ -46,6 +46,13 @@ class Tests(unittest.TestCase):
         self.assertEqual(ctl.actions,["pause","resume"])
         self.assertEqual(len(r.calls),12);self.assertEqual(d.posts,38)
         self.assertEqual(len(j.read()),32)
+    def test_single_role_window_resumes_without_publishing(self):
+        r,n,j,d,ctl,ev=fixture("admin")
+        self.assertEqual(self.run_stage(n,j,ctl,ev)["state"],"RUNNING_IDLE")
+        self.assertEqual(ctl.actions,["pause","resume"])
+        self.assertEqual(len(j.read()),8)
+        self.assertEqual(d.posts,14)
+        self.assertEqual(r.calls,[("admin","PUT","content"),("admin","POST","versions"),("admin","PUT","content")])
     def test_no_pause_without_recovery_or_valid_evidence(self):
         r,n,j,d,ctl,ev=fixture()
         with self.assertRaises(ValueError):self.run_stage(n,j,ctl,ev,False)

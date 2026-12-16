@@ -11,11 +11,12 @@ const hex=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const marker=(p,r)=>'turni-stage:'+p.request+':'+r;
 function planBound(p,d){
  Stage.validatePlan(p,d);
- check(p.steps.length===16&&p.steps.every((s,i)=>s.role===roles[Math.floor(i/4)]&&s.operation===ops[i%4]),'STAGE_JOURNAL_PLAN');
+ const selected=p.stageRole===undefined?roles:[p.stageRole];
+ check(selected.every(r=>roles.includes(r))&&p.steps.length===selected.length*4&&p.steps.every((s,i)=>s.role===selected[Math.floor(i/4)]&&s.operation===ops[i%4]),'STAGE_JOURNAL_PLAN');
 }
 function bound(p,g,d){Stage.checkGate(p,g,d);planBound(p,d);}
 function replay(p,j,d){
- check(Array.isArray(j)&&j.length<=32,'STAGE_JOURNAL');
+ check(Array.isArray(j)&&j.length<=p.steps.length*2,'STAGE_JOURNAL');
  let prev=p.fingerprint,done=0,pending=false,versions={};
  for(let i=0;i<j.length;i++){
   const e=j[i],s=p.steps[done];
@@ -47,7 +48,7 @@ function observed(p,all,state,after=false){
  check(all&&Object.keys(all).sort().join(',')===[...roles].sort().join(','),'STAGE_OBSERVATIONS');
  const count=state.done+(after?1:0),versions={...state.versions};
  for(let i=0;i<roles.length;i++){
-  const r=roles[i],a=p.snapshots[r],b=p.targets[r],o=all[r],phase=Math.max(0,Math.min(4,count-i*4));
+  const r=roles[i],a=p.snapshots[r],b=p.targets[r],o=all[r],start=p.steps.findIndex(s=>s.role===r),phase=start<0?0:Math.max(0,Math.min(4,count-start));
   check(o&&o.project===a.project&&o.deployment===a.deployment&&o.metadata===a.metadata&&o.version===a.version&&o.web===a.web,'STAGE_POINTER_DRIFT');
   check(o.head===(phase===1||phase===2?b.web:a.head),'STAGE_EDITOR_DRIFT');
   check(o.inventoryComplete===true&&o.headBackupVerified===true&&o.headBackup===a.headBackup&&o.headBackupDigest===a.head&&Array.isArray(o.matches),'STAGE_INVENTORY_UNVERIFIED');
@@ -69,7 +70,7 @@ function review(p,g,j,all,d){
  bound(p,g,d);const s=replay(p,j,d);
  if(s.pending)return {state:'RECONCILE_ONLY',operation:p.steps[s.done].operation,role:p.steps[s.done].role,executable:false};
  observed(p,all,s);
- if(s.done===16)return {state:'STAGED_VERIFIED',executable:false,releaseAllowed:false,writerAllowed:false};
+ if(s.done===p.steps.length)return {state:'STAGED_VERIFIED',executable:false,releaseAllowed:false,writerAllowed:false};
  return {state:'NEXT_INTENT_REVIEW',role:p.steps[s.done].role,operation:p.steps[s.done].operation,executable:false};
 }
 function intent(p,g,j,all,d){
@@ -96,7 +97,7 @@ function recovery(p,g,j,all,d){
  // candidate is still in HEAD. Inspect every role, not just pending intent.
  let stagedRole=null;
  for(let i=0;i<roles.length;i++){
-  const r=roles[i],a=p.snapshots[r],b=p.targets[r],o=all[r],phase=Math.max(0,Math.min(4,s.done-i*4)),isPending=pending?.role===r;
+  const r=roles[i],a=p.snapshots[r],b=p.targets[r],o=all[r],start=p.steps.findIndex(s=>s.role===r),phase=start<0?0:Math.max(0,Math.min(4,s.done-start)),isPending=pending?.role===r;
   if(!o||o.project!==a.project||o.deployment!==a.deployment||o.metadata!==a.metadata||o.version!==a.version||o.web!==a.web||o.inventoryComplete!==true||o.headBackupVerified!==true||o.headBackup!==a.headBackup||o.headBackupDigest!==a.head||!Array.isArray(o.matches))return result('STOP_UNKNOWN',r);
   const oldHead=o.head===a.head,newHead=o.head===b.web;
   if(!oldHead&&!newHead)return result('STOP_UNKNOWN',r);
@@ -112,7 +113,7 @@ function recovery(p,g,j,all,d){
  }
  if(stagedRole!==null)return result('RESTORE_REVIEW_REQUIRED',stagedRole);
  if(pending)return result('ORIGINAL_HEAD_OBSERVED_NO_REPLAY',pending.role);
- return result(s.done===16?'STAGED_VERIFIED':'ORIGINAL_HEAD_OBSERVED_NO_REPLAY');
+ return result(s.done===p.steps.length?'STAGED_VERIFIED':'ORIGINAL_HEAD_OBSERVED_NO_REPLAY');
 }
 function validateChain(p,j,d){planBound(p,d);return replay(p,j,d);}
 module.exports={review,intent,confirm,recovery,marker,validateChain};
