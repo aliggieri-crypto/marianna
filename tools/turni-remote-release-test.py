@@ -90,6 +90,58 @@ class Tests(unittest.TestCase):
         self.assertEqual(f.entries[-1]["phase"],"version_intent")
         with self.assertRaises(ValueError):f.run()
         self.assertEqual(f.events,["pause","editor","version"])
+    def test_delayed_version_listing_no_replay(self):
+        f=Fixture();listing=f.versions;baseline=listing();seen=[]
+        def delayed():
+            if "version" in f.events and f.entries[-1]["phase"]=="version_intent":
+                seen.append(1)
+                if len(seen)<=2:return copy.deepcopy(baseline)
+            return listing()
+        f.versions=delayed
+        self.assertEqual(f.run()["version"],61)
+        self.assertEqual(len(seen),3)
+        self.assertEqual(f.events.count("version"),1)
+    def test_version_listing_timeout_is_bounded(self):
+        f=Fixture();listing=f.versions;baseline=listing();seen=[]
+        def stale():
+            if "version" in f.events:
+                seen.append(1);return copy.deepcopy(baseline)
+            return listing()
+        f.versions=stale
+        with self.assertRaisesRegex(ValueError,"candidate_version_visibility_timeout"):f.run()
+        self.assertEqual(len(seen),5)
+        self.assertEqual(f.events,["pause","editor","version"])
+        self.assertEqual(f.entries[-1]["phase"],"version_intent")
+    def test_version_listing_unexpected_drift_is_not_retried(self):
+        f=Fixture();listing=f.versions;seen=[]
+        def drift():
+            rows=listing()
+            if "version" in f.events:
+                seen.append(1);rows.append({"version":62,"description":"unexpected"})
+            return rows
+        f.versions=drift
+        with self.assertRaisesRegex(ValueError,"version_inventory_changed"):f.run()
+        self.assertEqual(len(seen),1)
+        self.assertEqual(f.events,["pause","editor","version"])
+    def test_version_visibility_does_not_override_source_verification(self):
+        f=Fixture();original=f.create_version
+        def drift(marker):
+            v=original(marker)
+            f.native[("central",v)][("Codice","SERVER_JS")]="changed"
+            return v
+        f.create_version=drift
+        with self.assertRaisesRegex(ValueError,"candidate_source_drift"):f.run()
+        self.assertEqual(f.events,["pause","editor","version"])
+    def test_version_visibility_stops_on_expired_clearance(self):
+        f=Fixture();listing=f.versions;baseline=listing()
+        def stale():
+            if "version" in f.events:
+                f.now=f.approved["expires"]
+                return copy.deepcopy(baseline)
+            return listing()
+        f.versions=stale
+        with self.assertRaisesRegex(ValueError,"clearance_expired"):f.run()
+        self.assertEqual(f.events,["pause","editor","version"])
     def test_private_delta_and_scope_cannot_change(self):
         f=Fixture()
         f.head_candidate[("PrivateOne","SERVER_JS")]="changed"
