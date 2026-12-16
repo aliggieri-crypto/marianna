@@ -44,6 +44,20 @@ class Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"invalid_diagnostic_failure"):f.read()
         f=Fixture();f.proof={"diagnosticError":"PROBE_RUNTIME"}
         with self.assertRaisesRegex(ValueError,"diagnostic_signature_invalid"):f.read(lambda r:{**f.transport(r),"signature":"d"*64})
+    def test_specific_service_failures_are_signed_and_never_readiness_proof(self):
+        for code in ("PROBE_IDENTITY_ACCESS","PROBE_SHEETS_SERVICE","PROBE_METADATA_ACCESS","PROBE_GRID_ACCESS","PROBE_TRIGGER_ACCESS"):
+            with self.subTest(code=code):
+                f=Fixture();f.proof={"diagnosticError":code}
+                with self.assertRaisesRegex(ValueError,"diagnostic_probe_"+code.lower()):
+                    f.read()
+                self.assertEqual(len(f.calls),1)
+                f=Fixture();f.proof={"diagnosticError":code}
+                with self.assertRaisesRegex(ValueError,"diagnostic_signature_invalid"):
+                    f.read(lambda req:{**f.transport(req),"signature":"d"*64})
+    def test_generic_router_rejection_is_not_authenticated_diagnostic_evidence(self):
+        f=Fixture()
+        with self.assertRaisesRegex(ValueError,"invalid_diagnostic_response"):
+            f.read(lambda req:{"ok":False,"error":"Richiesta non autorizzata o non valida."})
     def test_no_retry(self):
         f=Fixture()
         def fail(r):f.transport(r);raise TimeoutError()
