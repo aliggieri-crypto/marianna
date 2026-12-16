@@ -70,6 +70,10 @@ jobs:
           node --check modules/turni/staging-plan.js
           node --check modules/turni/staging-probe.js
           node --check modules/turni/staging-journal.js
+          node --check modules/turni/staging-recovery.js
+          node --check modules/turni/staging-recovery-journal.js
+          node --check modules/turni/staging-recovery-anchor.js
+          node --check modules/turni/staging-recovery-anchor.test.js
           node --check modules/turni/staging-diagnostic-plan.js
           node --check modules/turni/service-evidence.js
           node --check modules/turni/service-evidence.test.js
@@ -78,4 +82,4 @@ jobs:
           node --check modules/turni/service-handoff.js
           node --check modules/turni/service-handoff.test.js
       - name: Synthetic functional tests
-        run: node --test modules/turni/domain.test.js modules/turni/notifications.test.js modules/turni/planning.test.js modules/turni/repository.test.js modules/turni/sheets-port.test.js modules/turni/server.test.js modules/turni/runtime-probe.test.js modules/turni/export.test.js modules/turni/integration.test.js modules/turni/install-plan.test.js modules/turni/candidate.test.js modules/turni/portal-tools.test.js modules/turni/handoff.test.js modules/turni/legacy-adapter.test.js modules/turni/service-interval.test.js modules/turni/service-readers.test.js modules/turni/service-corrections.test.js modules/turni/service-journal.test.js modules/turni/service-reports.test.js modules/turni/service-guards.test.js modules/turni/service-candidate.test.js modules/turni/service-evidence.test.js modules/turni/service-writer.test.js modules/turni/service-handoff.test.js
+        run: node --test modules/turni/domain.test.js modules/turni/notifications.test.js modules/turni/planning.test.js modules/turni/repository.test.js modules/turni/sheets-port.test.js modules/turni/server.test.js modules/turni/runtime-probe.test.js modules/turni/export.test.js modules/turni/integration.test.js modules/turni/install-plan.test.js modules/turni/candidate.test.js modules/turni/portal-tools.test.js modules/turni/handoff.test.js modules/turni/legacy-adapter.test.js modules/turni/service-interval.test.js modules/turni/service-readers.test.js modules/turni/service-corrections.test.js modules/turni/service-journal.test.js modules/turni/service-reports.test.js modules/turni/service-guards.test.js modules/turni/service-candidate.test.js modules/turni/service-evidence.test.js modules/turni/service-writer.test.js modules/turni/service-handoff.test.js modules/turni/staging-recovery-anchor.test.js
