@@ -86,7 +86,7 @@ def confirm_forward_readback(api,p,initial,backups,web,*,permit,sleep):
             raise ValueError("unexpected_forward_readback")
     raise ValueError("forward_readback_not_converged")
 
-def execute(api,p,initial,backups,web,head,approval,journal,controller,diagnostic,*,clock=lambda:int(time.time()*1000),sleep=time.sleep):
+def execute(api,p,initial,backups,web,head,approval,journal,controller,diagnostic,*,recovery_check=None,clock=lambda:int(time.time()*1000),sleep=time.sleep):
     a=approval();clearance(p,a,clock())
     require(prepare(initial,backups,api.versions(),web,head,api.read_version("central",61),p["commit"])==p,"reviewed_pointer_plan_changed")
     require(journal.read()==[],"pointer_attempt_requires_reconciliation")
@@ -107,6 +107,12 @@ def execute(api,p,initial,backups,web,head,approval,journal,controller,diagnosti
     verify_state(api,p,initial,backups,web,BASE)
     s=controller.status()
     require(s["state"] in ("RUNNING_IDLE","RUNNING_ACTIVE") and not s["expired"] and not(s["active"] and s["active"]["stale"]),"maintenance_not_ready")
+    # A future separately reviewed runner must bind an independent recovery
+    # readiness check to this exact plan and approval. No current live
+    # runner supplies it; absence or uncertainty stops before any pause.
+    require(callable(recovery_check),"recovery_preflight_missing")
+    require(recovery_check(copy.deepcopy(p),copy.deepcopy(a)) is True,"recovery_preflight_not_verified")
+    permit()
     record("pause_intent");permit();s=controller.pause(req,expires)
     for n in range(31):
         permit()
