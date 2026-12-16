@@ -91,4 +91,4 @@ function checkGate(plan,{environment,request,fingerprint,archive,legacyDigest,co
  disabled(configuration);maintenance(guard,request,now);
  return {verified:true,executable:false};
 }
-module.exports={prepare,inspectRole,checkGate,sourceDigest,flags,versions};
+module.exports={prepare,inspectRole,checkGate,validatePlan,sourceDigest,flags,versions};
