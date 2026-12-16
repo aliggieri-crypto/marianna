@@ -75,6 +75,7 @@ jobs:
           node --check modules/turni/staging-recovery-anchor.js
           node --check modules/turni/staging-recovery-docs.js
           node --check modules/turni/staging-doc-body.js
+          node --check modules/turni/staging-forward-docs.js
           node --check modules/turni/staging-recovery-anchor.test.js
           node --check modules/turni/staging-diagnostic-plan.js
           node --check modules/turni/service-evidence.js
