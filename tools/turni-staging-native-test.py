@@ -1,0 +1,88 @@
+import copy
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import unittest
+from types import SimpleNamespace
+
+N=runpy.run_path(str(Path(__file__).with_name("turni-staging-native.py")))
+roles=N["ROLES"];base=N["BASE"];backups=N["BACKUPS"];digest=N["source_digest"]
+H=lambda s:hashlib.sha256(s.encode()).hexdigest()
+class Reader:
+    environment="TEST"
+    def __init__(self):
+        self.ids={r:"synthetic_"+r for r in roles}
+        self.sources={r:{("appsscript","JSON"):"{}",("Codice","SERVER_JS"):"original "+r} for r in roles}
+        self.candidates={r:{**self.sources[r],("Codice","SERVER_JS"):"candidate "+r} for r in roles}
+        self.snapshots={r:SimpleNamespace(project_fingerprint=H(r),deployment_fingerprint=H(r+"web"),deployment_metadata={"config":r},version=base[r],published=copy.deepcopy(self.sources[r]),editor=copy.deepcopy(self.sources[r])) for r in roles}
+        self.versions={r:{v:("native "+str(v),copy.deepcopy(self.sources[r])) for v in range(1,max(base[r],backups[r])+1)} for r in roles}
+        self.calls=[]
+    def observe(self,r):return copy.deepcopy(self.snapshots[r])
+    def read_version(self,r,v):return copy.deepcopy(self.versions[r][v][1])
+    def _base(self,r):return "https://script.googleapis.com/v1/projects/"+self.ids[r]
+    def _get(self,r,kind,suffix):
+        assert kind=="project" and suffix.startswith("/versions")
+        items=list(self.versions[r].items());offset=0 if "?" not in suffix else int(suffix.split("=")[1])
+        result={"versions":[{"scriptId":self.ids[r],"versionNumber":v,"description":x[0]} for v,x in items[offset:25+offset]]}
+        if offset+25<len(items):result["nextPageToken"]=str(offset+25)
+        return result
+    def http(self,method,url,token,body):
+        r=next(r for r in roles if url.startswith(self._base(r)+"/"))
+        self.calls.append((r,method,url.split("/")[-1]))
+        if method=="PUT":
+            self.snapshots[r].editor={(f["name"],f["type"]):f["source"] for f in body["files"]}
+        elif method=="POST":
+            self.versions[r][max(self.versions[r])+1]=(body["description"],copy.deepcopy(self.snapshots[r].editor))
+        else:raise AssertionError(method)
+class Journal:
+    def __init__(self):self.entries=[]
+    def read(self):return copy.deepcopy(self.entries)
+    def append(self,expected,entry):
+        if self.entries!=expected:return False
+        self.entries.append(copy.deepcopy(entry));return True
+def fixture():
+    r=Reader();initial={x:r.observe(x) for x in roles};inventories={x:N["inventory"](r,x) for x in roles}
+    p={"environment":"TEST","operation":"TURNI_DISABLED_STAGE","commit":"a"*40,"request":"b"*32,"archive":H("archive"),"legacyDigest":H("legacy"),"expires":2000,
+       "snapshots":{x:{**N["row"](initial[x]),"latestVersion":max(inventories[x]),"headBackup":backups[x]} for x in roles},
+       "targets":{x:{"web":digest(r.candidates[x])} for x in roles},
+       "steps":[{"role":x,"operation":op} for x in roles for op in ("STAGE_WEB_IN_EDITOR","CREATE_NATIVE_VERSION","RESTORE_ORIGINAL_HEAD","VERIFY_STAGED_ROLE")],
+       "executable":False,"releaseAllowed":False,"writerAllowed":False,"requiresSeparateAuthorization":True}
+    p["fingerprint"]=H(json.dumps(p,separators=(",",":")))
+    flags=["TURNI_ENABLED_TEST","TURNI_PERFORMANCE_ENABLED_TEST","TURNI_EXTENDED_WRITE_TEST","TURNI_SYNC_ENABLED_TEST","TURNI_BELL_ENABLED_TEST","TURNI_BELL_CLIENT_TEST","TURNI_JOURNAL_EMAIL_TEST","TURNI_STAFF_JOURNAL_EMAIL_TEST","TURNI_NOTICE_EMAIL_TEST","TURNI_NOTICE_STAFF_EMAIL_TEST","TURNI_NOTICE_ANOMALIES_TEST"]
+    g={"environment":"TEST","request":p["request"],"fingerprint":p["fingerprint"],"archive":p["archive"],"legacyDigest":p["legacyDigest"],"configuration":{x:{f:None for f in flags} for x in roles},"guard":{"state":"PAUSED","quiescent":True,"active":None,"request":p["request"],"expired":False,"expires":2000},"now":1000}
+    native=N["Native"](r,initial,r.sources,inventories,r.candidates,p,"synthetic",r.http)
+    return r,native,g
+class Tests(unittest.TestCase):
+    def test_complete_native_stage(self):
+        r,n,g=fixture();j=Journal()
+        result=N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)
+        self.assertEqual(result["state"],"STAGED_VERIFIED")
+        self.assertEqual(len(j.entries),32);self.assertEqual(len(r.calls),12)
+        for role in roles:
+            self.assertEqual(r.snapshots[role].editor,r.sources[role])
+            self.assertEqual(r.snapshots[role].version,base[role])
+        self.assertEqual([x[1:] for x in r.calls],[("PUT","content"),("POST","versions"),("PUT","content")]*4)
+    def test_recovery_readiness_and_permission(self):
+        r,n,g=fixture();j=Journal()
+        with self.assertRaises(ValueError):N["execute"](n,j,lambda:g,lambda *_:True,lambda _:False)
+        self.assertEqual(r.calls,[]);self.assertEqual(j.entries,[])
+        with self.assertRaises(ValueError):N["execute"](n,j,lambda:g,lambda p,e:not e,lambda _:True)
+        self.assertEqual(r.calls,[]);self.assertEqual(len(j.entries),1)
+    def test_uncertain_write_never_replayed(self):
+        r,n,g=fixture();j=Journal();original=n.http
+        def uncertain(*args):
+            original(*args);raise OSError("uncertain")
+        n.http=uncertain
+        with self.assertRaises(OSError):N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)
+        self.assertEqual(len(r.calls),1);self.assertEqual(len(j.entries),1)
+        with self.assertRaises(ValueError):N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)
+        self.assertEqual(len(r.calls),1)
+        result=N["evaluate"]("recovery",plan=n.plan,gate=g,entries=j.entries,all=n.observe())
+        self.assertEqual(result["state"],"RESTORE_REVIEW_REQUIRED")
+    def test_inventory_drift_blocks_before_write(self):
+        r,n,g=fixture();j=Journal()
+        r.versions["staff"][1]=("changed",r.sources["staff"])
+        with self.assertRaises(ValueError):N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)
+        self.assertEqual(r.calls,[])
+if __name__=="__main__":unittest.main()

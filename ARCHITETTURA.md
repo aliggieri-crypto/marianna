@@ -315,3 +315,6 @@ Il writer `staging-forward-docs.js` produce checkpoint V1 con catena originale, 
 
 
 T05b7u — binding recovery DEV opzionale createAnchored: fonte forward e suo progress separati da recovery e anchor recovery, verificati GET-only durante il recupero. Factory a tre documenti conservata per fixture, non equivale a binding operativo con verifica forward progress. Confronto canonico del tail, ordine della catena forward invariato. Verifica sintetica 295/295; nessun nuovo documento o privilegio reale, nessuna attestazione live. Prima di ulteriori infrastrutture valutare riuso dei percorsi nativi e ripristino controllato secondo AGENTS.md.
+
+
+T05b7w — orchestrazione nativa staging DEV: riuso reader GoogleAdapter TEST e trasporto HTTP single-attempt iniettato, materializzazione e transizioni Node esistenti, inventario baseline completo e marker unico, readback versione/backup, compare-and-append privato iniettato. Nessuna route deployment o schema, nessun entrypoint live. Il chiamante deve fornire gate e clearance autentici, journal durevole e readiness recupero; il solo callback sintetico non li certifica. Esecuzione reale subordinata anche a sostenibilità delle letture. CI da verificare.
