@@ -1,0 +1,100 @@
+# Independent reconciliation; GET only, no application writes.
+name: Marianna TEST - inventario percorsi diagnostica privata
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-runtime-path-review.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: eb77da50120a9a2091f0e87b3c44158bea7f6e85
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Inventory API executable deployments, no invocation or write
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, urllib.parse, urllib.error
+          step='preflight'
+          try:
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              def classify(items, sid):
+                  require(type(items) is list,'deployment_inventory_invalid')
+                  counts={'web_versioned':0,'api_versioned':0,'api_head':0,'api_owner_only_versioned':0,'unknown_entrypoints':0}
+                  for item in items:
+                      cfg=item.get('deploymentConfig',{})
+                      require(cfg.get('scriptId')==sid,'deployment_identity_mismatch')
+                      version=cfg.get('versionNumber')
+                      require(version is None or type(version) is int and version>=0,'deployment_version_invalid')
+                      entries=item.get('entryPoints',[])
+                      require(type(entries) is list,'entrypoint_inventory_invalid')
+                      for e in entries:
+                          kind=e.get('entryPointType')
+                          if kind=='WEB_APP' and version:counts['web_versioned']+=1
+                          elif kind=='EXECUTION_API':
+                              counts['api_versioned' if version else 'api_head']+=1
+                              if version and e.get('executionApi',{}).get('entryPointConfig',{}).get('access')=='MYSELF':
+                                  counts['api_owner_only_versioned']+=1
+                          elif kind not in ('WEB_APP','ADD_ON'):counts['unknown_entrypoints']+=1
+                  return counts
+              fixture=[{'deploymentConfig':{'scriptId':'fixture','versionNumber':1},'entryPoints':[{'entryPointType':'EXECUTION_API','executionApi':{'entryPointConfig':{'access':'MYSELF'}}}]}]
+              require(classify(fixture,'fixture')['api_owner_only_versioned']==1,'classifier_fixture_failed')
+              expected={'central':59,'admin':82,'personal':75,'staff':35}
+              for role in sorted(a.ROLES):
+                  step='inventory_'+role
+                  adapter._identity(role)
+                  target=adapter._target(role)
+                  require(target['deploymentConfig']['versionNumber']==expected[role],'baseline_drift')
+                  page=None;seen=set();items=[];deployments=set()
+                  for _ in range(100):
+                      suffix='/deployments'+('?' + urllib.parse.urlencode({'pageToken':page}) if page else '')
+                      doc=adapter._get(role,'deployment',suffix)
+                      for item in doc.get('deployments',[]):
+                          did=item.get('deploymentId')
+                          require(isinstance(did,str) and did and did not in deployments,'deployment_inventory_invalid')
+                          deployments.add(did);items.append(item)
+                      page=doc.get('nextPageToken')
+                      if not page:break
+                      require(page not in seen,'pagination_cycle')
+                      seen.add(page)
+                  else:raise ValueError('pagination_limit')
+                  require(target in items,'deployment_inventory_changed')
+                  counts=classify(items,ids[role])
+                  require(adapter._target(role)==target,'deployment_changed')
+                  print('RUNTIME_PATH',role,__import__('json').dumps(counts,sort_keys=True),flush=True)
+              print('RUNTIME_PATH_REVIEW_COMPLETE GET only; inventory is not runtime execution or authorization',flush=True)
+          except urllib.error.HTTPError as e:
+              print('RUNTIME_PATH_STOP',step,'HTTP',e.code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('RUNTIME_PATH_STOP',step,code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          PY
