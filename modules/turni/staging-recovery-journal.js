@@ -1,4 +1,5 @@
 'use strict';
+const {plainParagraphs}=require('./staging-doc-body');
 // Private Google Docs journal protocol for staging recovery. Transport is
 // injected: no credentials, live entry point, permission grant or Google call.
 // The supplied transport must be bound to the approved private document.
@@ -45,7 +46,7 @@ function create({documentId,title,tabId,tabTitle,plan,approval,forward,digest,tr
   check(raw?.documentId===documentId&&raw.title===title&&typeof raw.revisionId==='string'&&raw.revisionId.length>0,'RECOVERY_DOC_IDENTITY');
   const matches=flatten(raw.tabs).filter(t=>t.tabProperties?.title===tabTitle||t.tabProperties?.tabId===tabId);
   check(matches.length===1&&matches[0].tabProperties.tabId===tabId&&matches[0].tabProperties.title===tabTitle,'RECOVERY_DOC_TAB');
-  const content=matches[0].documentTab?.body?.content;
+  const content=plainParagraphs(matches[0].documentTab?.body?.content);
   check(Array.isArray(content)&&content.length>0&&content.every(p=>Array.isArray(p.paragraph?.elements)&&p.paragraph.elements.every(e=>typeof e.textRun?.content==='string')),'RECOVERY_DOC_TEXT');
   const lines=content.flatMap(p=>p.paragraph.elements).map(e=>e.textRun.content).join('').split('\n').filter(l=>l.trim());
   check(lines.length>=4&&equal(lines.slice(0,4),initial),'RECOVERY_DOC_HEADER');
