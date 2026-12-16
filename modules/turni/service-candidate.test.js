@@ -344,3 +344,12 @@ test('remote diagnostic fails closed before reading the archive for invalid HMAC
  assert.throws(()=>RemoteDiagnostic.prepare(f.old,f.head,{...f.q.binding,environment:'PROD'},hash),/REMOTE_DIAG_BINDING/);
  assert.throws(()=>RemoteDiagnostic.prepare(f.old,{...f.head,[RemoteDiagnostic.key]:'drift'},f.q.binding,hash),/REMOTE_DIAG_BASELINE/);
 });
+
+test('role inventory for the candidate shows centralized flags and the one staff client flag, without inferring actual property values',()=>{
+ const {web,head}=fixture(),r=C.prepare(web,head,sources);
+ const names=units=>[...new Set(Object.values(units).flatMap(s=>s.match(/\bTURNI_[A-Z_]+_TEST\b/g)||[]))].sort();
+ assert.deepEqual(names(r.web.admin),[]);
+ assert.deepEqual(names(r.web.personal),[]);
+ assert.deepEqual(names(r.web.staff),['TURNI_BELL_CLIENT_TEST']);
+ assert.ok(Stage.flags.filter(k=>k!=='TURNI_BELL_CLIENT_TEST').every(k=>names(r.web.central).includes(k)));
+});
