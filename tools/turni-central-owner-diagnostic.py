@@ -19,7 +19,7 @@ import urllib.parse
 ROOT=Path(__file__).resolve().parents[1]
 TITLE="Marianna - registro tecnico rilascio TEST"
 HEADER="MARIANNA TURNI CENTRAL TEST DIAGNOSTIC V1"
-TAB="Diagnostica solo ponte TEST 16-12-2026"
+TAB="Diagnostica corretta solo ponte TEST 16-12-2026"
 UNIT="TurniStageOwnerProbePrivateTest|SERVER_JS"
 ROLES=("central",)
 READ_ROLES=("central","admin","personal","staff")
