@@ -16,11 +16,12 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 42638690012d890c0a91f4bb97e5943d1404e34d
+          ref: 03bbee91bc727410e8265cbc6f4951c83e2ac140
           persist-credentials: false
       - run: |
           python3 -m py_compile tools/turni-remote-pointer*.py
           python3 tools/turni-remote-pointer-test.py
+          python3 tools/turni-remote-pointer-adapter-test.py
   preflight:
     needs: tests
     if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
@@ -30,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
-          ref: 42638690012d890c0a91f4bb97e5943d1404e34d
+          ref: 03bbee91bc727410e8265cbc6f4951c83e2ac140
           fetch-depth: 0
           persist-credentials: false
       - name: Confirm exact native version 61 and signed status without mutations
