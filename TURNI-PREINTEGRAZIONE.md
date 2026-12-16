@@ -249,3 +249,7 @@ Run 49837448283, 302/302 test. Percorso nominale simulato 84 osservazioni ruolo 
 
 ### T05b7y — collegamento controllato verificato in simulazione
 Run 49840430747 SUCCESS, 308/308. Il piano può essere preparato in sola lettura da RUNNING, poi verificato contro pausa reale; il binding riusa il registro tecnico privato e il controller di manutenzione. Rimangono da verificare fonti effettive di autorizzazione, evidenza archivio e configurazione, recupero controllato e budget temporale/quota. Nessuna nuova tab o clearance effettiva; nessun consenso a mutazioni dedotto dal collaudo. Proseguire con verifica operativa concreta, non altra infrastruttura. TEST/PROD invariati.
+
+
+### T05b7z — registro operativo predisposto
+Tab privata dedicata creata con consenso specifico e rilettura owner; accesso tecnico runner in sola lettura verificato nel run 49843991579 (555 ms singolo GET, tab unica vuota e revisione presente). Nessun append o nuova clearance. Prima della finestra occorre chiudere evidenza archivio/flag e recupero controllato, budget operativo e consenso specifico. Riutilizzare le prove acquisite senza ripetizioni. Nessun intervento TEST/PROD.
