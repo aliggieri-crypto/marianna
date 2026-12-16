@@ -1,0 +1,21 @@
+name: Marianna turni - collaudo offline template backup centrale
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths:
+      - '.github/workflows/marianna-turni-backup-template-check.yml'
+      - 'tools/turni-central-backup.template.yml'
+      - 'tools/turni-central-backup-template-test.py'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - run: python3 -m pip install PyYAML==6.0.2
+      - name: Parse inactive template and run synthetic tests
+        run: python3 tools/turni-central-backup-template-test.py -v
