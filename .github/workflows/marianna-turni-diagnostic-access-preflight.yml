@@ -1,0 +1,83 @@
+# Independent reconciliation; GET only, no application writes.
+name: Marianna TEST - preflight accesso diagnostica owner
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-diagnostic-access-preflight.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: eb77da50120a9a2091f0e87b3c44158bea7f6e85
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact backups and narrow OAuth capability without runtime invocation
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, urllib.parse, urllib.error
+          step='preflight'
+          try:
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              import json
+              # oauth() above proves the exact narrow grants; neither credential
+              # is accepted as a general Apps Script execution credential.
+              granted={i.SCOPES['TEST'],i.DEPLOY_SCOPE}
+              expected={'central':(59,60),'admin':(82,82),'personal':(75,75),'staff':(35,37)}
+              m=runpy.run_path('tools/test-release-materializer.py')
+              for role,(version,backup) in expected.items():
+                  step='access_'+role
+                  snapshot=adapter.observe(role)
+                  require(snapshot.version==version,'baseline_drift')
+                  require(adapter.read_version(role,backup)==snapshot.editor,'backup_drift')
+                  if role=='central':
+                      require(i.digest(snapshot.published)==m['boot'].WEB_DIGEST and i.digest(snapshot.editor)==m['boot'].NEXT_HEAD_DIGEST,'central_source_drift')
+                  elif role=='staff':
+                      require(i.digest(snapshot.published)==a.TEST_DIGESTS[role],'staff_source_drift')
+                  else:
+                      # Prior approved hotfix baseline is the exact native
+                      # backup verified by the earlier full reconstruction.
+                      require(snapshot.editor==snapshot.published,'unexpected_editor_delta')
+                  manifest=json.loads(snapshot.editor[('appsscript','JSON')])
+                  scopes=manifest.get('oauthScopes')
+                  require(scopes is None or type(scopes) is list and all(type(v) is str for v in scopes),'invalid_manifest_scopes')
+                  # Never print scopes, emails, script IDs, content or tokens.
+                  missing=None if scopes is None else len(set(scopes)-granted)
+                  meta=adapter._identity(role)
+                  creator=meta.get('creator',{}).get('email')
+                  print('DIAG_ACCESS',role,'active',version,'backup_exact',backup,'manifest_scopes_explicit',scopes is not None,'missing_from_management_grants',missing if missing is not None else 'AUTO_DETECTED_NOT_VERIFIED','creator_metadata_present',bool(creator),flush=True)
+              print('DIAG_ACCESS_PREFLIGHT_COMPLETE management grants only; no scripts.run, editor change, deployment or new permissions',flush=True)
+          except urllib.error.HTTPError as e:
+              print('DIAG_ACCESS_STOP',step,'HTTP',e.code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('DIAG_ACCESS_STOP',step,code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          PY
