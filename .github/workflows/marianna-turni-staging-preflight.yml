@@ -1,0 +1,172 @@
+name: Marianna TEST - preflight backup e lettori staging
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-staging-preflight.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: eb77da50120a9a2091f0e87b3c44158bea7f6e85
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify existing native backups and classify residual readers without writes
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, json, subprocess
+          try:
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              m=runpy.run_path('tools/test-release-materializer.py')
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              expected={'central':59,'admin':82,'personal':75,'staff':35}
+              web={}; head={}; before={}
+              for role in sorted(a.ROLES):
+                  s=adapter.observe(role)
+                  digest=m['boot'].WEB_DIGEST if role=='central' else a.TEST_DIGESTS[role]
+                  require(s.version==expected[role],'baseline_version_drift')
+                  if role in ('admin','personal'):
+                      previous=adapter.read_version(role,81 if role=='admin' else 74)
+                      require(i.digest(previous)==digest,'approval_native_backup_drift')
+                      before[role]={'|'.join(k):v for k,v in previous.items()}
+                  else:
+                      require(i.digest(s.published)==digest,'baseline_drift')
+                  if role=='central':
+                      m['reconciliation'](adapter.read_version(role,55),adapter.read_version(role,58),s.published,s.editor)
+                  elif role=='staff':
+                      require(adapter.read_version(role,37)==s.editor,'staff_backup_drift')
+                  else:
+                      require(s.editor==s.published,'unexpected_editor_delta')
+                  # Read native version metadata only; do not create a backup.
+                  versions=[]; token=None; seen=set()
+                  for _ in range(10):
+                      suffix='/versions'+('?' + __import__('urllib.parse',fromlist=['urlencode']).urlencode({'pageToken':token}) if token else '')
+                      page=adapter._get(role,'project',suffix)
+                      for v in page.get('versions',[]):
+                          require(v.get('scriptId')==ids[role] and type(v.get('versionNumber')) is int and v['versionNumber']>0,'version_metadata_invalid')
+                          versions.append(v['versionNumber'])
+                      token=page.get('nextPageToken')
+                      if not token: break
+                      require(token not in seen,'version_page_cycle')
+                      seen.add(token)
+                  else: raise ValueError('version_inventory_limit')
+                  require(len(set(versions))==len(versions) and s.version in versions,'version_inventory_invalid')
+                  exact=s.version if s.editor==s.published else None
+                  if exact is None:
+                      known=37 if role=='staff' else 58
+                      candidates=sorted({v for v in versions if v>=s.version and v!=s.version}|({known} if known in versions else set()),reverse=True)
+                      require(len(candidates)<=12,'head_backup_review_required')
+                      for v in candidates:
+                          if adapter.read_version(role,v)==s.editor:
+                              exact=v;break
+                  print('STAGING_NATIVE_BACKUP',role,'active',s.version,'latest',max(versions),'head_exact',exact if exact is not None else 'MISSING',flush=True)
+                  web[role]={'|'.join(k):v for k,v in s.published.items()}
+                  head[role]={'|'.join(k):v for k,v in s.editor.items()}
+              # No credentials passed to Node, no native sources written to disk,
+              # artifacts, logs or repository. Suppress compiler source snippets.
+              js=r"""
+          const fs=require('node:fs'),vm=require('node:vm');
+          const C=require('./modules/turni/service-candidate');
+          try{
+            const input=JSON.parse(fs.readFileSync(0,'utf8'));
+            const sources=Object.fromEntries(C.files.map(n=>[n,fs.readFileSync('modules/turni/'+n,'utf8')]));
+            const A=require('./tools/approval-hotfix-candidate.cjs');
+            for(const role of ['admin','personal']){
+              const prior=input.before[role],current=input.web[role],key=role==='admin'?'Admin|HTML':'PonteMarianna|HTML';
+              const template=fs.readFileSync(role==='admin'?'backend/Admin.html':'backend/PonteMarianna.html','utf8');
+              const updated={...prior,[key]:(role==='admin'?A.patchAdmin:A.patchPersonal)(prior[key],template)};
+              if(JSON.stringify(Object.keys(updated).sort())!==JSON.stringify(Object.keys(current).sort())||Object.keys(updated).some(k=>updated[k]!==current[k]))throw Error('approval_baseline_mismatch');
+              console.log('APPROVAL_BASELINE_EXACT',role);
+            }
+            const anchors=[
+              ['central','Codice|SERVER_JS','maintenance',"if(req&&req.action==='maintenanceNotificationsV1')return rispostaPonte_(notifRemoteCommandTest_(req));"],
+              ['central','Codice|SERVER_JS','manager_allowlist',"'auditLeggiTest','homeMariannaTest'"],
+              ['central','Codice|SERVER_JS','staff_guard',"!['staffRegistraPrestazioneTest','staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'].includes(req.action)"],
+              ['admin','PonteAdminClientTest|SERVER_JS','admin_allowlist',"'adminAuditLeggiTest','adminNotificheTest'"],
+              ['personal','Codice|SERVER_JS','owner_allowlist',"'auditLeggiTest','homeMariannaTest'"],
+              ['staff','Codice|SERVER_JS','staff_allowlist',"'staffAnteprimaSegnalazioneTest','staffSalvaSegnalazioneTest'"]
+            ];
+            for(const [role,key,label,anchor] of anchors)for(const variant of ['web','head']){
+              const s=input[variant][role][key];
+              console.log('ANCHOR_CHECK',role,variant,label,typeof s==='string'?s.split(anchor).length-1:-1);
+            }
+            for(const role of Object.keys(input.web))for(const variant of ['web','head']){
+              const units=Object.entries(input[variant][role]).filter(([k])=>k.endsWith('|SERVER_JS'));
+              const legacy=units.filter(([k,v])=>/function\s+(?:aggiornaTurnoMariannaTest|confermaPagamentoMariannaTest|calcolaPagamentiMarianna_)\s*\(/.test(v));
+              console.log('LEGACY_LOCAL_PATHS',role,variant,legacy.length);
+            }
+            const r=C.prepare(input.web,input.head,sources);
+            // Classify residual width-specific access; private source and
+            // private function names never leave the process.
+            const known=new Set(['backend','modules/turni'].flatMap(dir=>fs.readdirSync(dir).filter(n=>/\.(gs|js)$/.test(n)).flatMap(n=>[...fs.readFileSync(dir+'/'+n,'utf8').matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g)].map(m=>m[1]))));
+            for(const role of Object.keys(r.web))for(const variant of ['web','head']){
+              const counts=new Map();
+              for(const [key,src] of Object.entries(r[variant][role])){
+                if(!key.endsWith('|SERVER_JS'))continue;
+                const origin=!Object.hasOwn(input.web[role],key)?(Object.hasOwn(input.head[role],key)?'editor_delta':'generated'):'existing';
+                let fn='';
+                for(const line of src.split('\n')){
+                  const decl=/^\s*function\s+([A-Za-z_$][\w$]*)\s*\(/.exec(line);
+                  if(decl)fn=decl[1];
+                  const types=[];
+                  if(/getRange\s*\([^\n]{0,180},\s*22\s*\)/.test(line)||/getRange\s*\([^\n]{0,180}\bA\d*:V\d*\b/.test(line)){
+                    types.push(/getRange\s*\(\s*1\s*,\s*1\s*,\s*1\s*,\s*22\s*\)\.getDisplayValues\s*\(/.test(line)?'header':/\.getFormulas\s*\(/.test(line)?'formula':/\.getValues\s*\(/.test(line)?'data':'range_other');
+                  }
+                  if(/getLastColumn\s*\(\s*\)[^\n]{0,40}\b22\b/.test(line))types.push('width');
+                  if(/getDataRange\s*\(/.test(line))types.push('wholegrid');
+                  for(const type of types){
+                    const label=origin+' '+(origin!=='editor_delta'&&known.has(fn)?fn:'UNMAPPED')+' '+type;
+                    counts.set(label,(counts.get(label)||0)+1);
+                  }
+                }
+              }
+              for(const [label,count] of [...counts].sort())console.log('STAGING_CONSUMER',role,variant,label,count);
+            }
+            for(const role of Object.keys(r.web)){
+              for(const candidate of [r.web[role],r.head[role]]){
+                const units=Object.entries(candidate).filter(([k])=>k.endsWith('|SERVER_JS'));
+                for(const [k,v] of units)new vm.Script(v);
+                new vm.Script(units.map(([k,v])=>v).join('\n;\n'));
+                for(const k of r.changes[role].filter(k=>k.endsWith('|HTML'))){const html=candidate[k],src=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'));new vm.Script(src);}
+              }
+              console.log('CANDIDATE_SCOPE',role,r.changes[role].length);
+            }
+            if(r.executable||r.releaseAllowed||r.writerAllowed)throw Error('gate');
+            console.log('CANDIDATE_REVIEW_OK protected central unit; editor deltas preserved; release blocked');
+          }catch(e){console.log('CANDIDATE_REVIEW_STOP',typeof e.code==='string'&&/^(CANDIDATE|PORTAL|SERVICE_CANDIDATE)_[A-Z_]+$/.test(e.code)?e.code:e.name==='SyntaxError'?'SYNTAX_ERROR':'REVIEW_ERROR');process.exitCode=1;}
+          """
+              p=subprocess.run(['node','-e',js],input=json.dumps({'web':web,'head':head,'before':before}),text=True,capture_output=True,env={'PATH':os.environ['PATH']},timeout=30)
+              for line in p.stdout.splitlines():
+                  if re.fullmatch(r'STAGING_CONSUMER (admin|central|personal|staff) (web|head) (existing|generated|editor_delta) [A-Za-z_$][\w$]* (header|formula|data|range_other|width|wholegrid) [0-9]+',line) or re.fullmatch(r'APPROVAL_BASELINE_EXACT (admin|personal)',line) or re.fullmatch(r'LEGACY_LOCAL_PATHS (admin|central|personal|staff) (web|head) [0-9]+',line) or re.fullmatch(r'ANCHOR_CHECK (admin|central|personal|staff) (web|head) [a-z_]+ -?[0-9]+',line) or re.fullmatch(r'CANDIDATE_SCOPE (admin|central|personal|staff) [0-9]+',line) or line=='CANDIDATE_REVIEW_OK protected central unit; editor deltas preserved; release blocked' or re.fullmatch(r'CANDIDATE_REVIEW_STOP [A-Z_]+',line):print(line,flush=True)
+              require(p.returncode==0,'candidate_review_failed')
+              print('READ_ONLY_REVIEW_COMPLETE; no publication or mutation',flush=True)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('READ_ONLY_REVIEW_STOP',code,flush=True)
+              raise SystemExit(1)
+          PY
