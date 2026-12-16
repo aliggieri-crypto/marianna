@@ -1,4 +1,4 @@
-name: Marianna TEST - verifica salvataggio manifest originale
+name: Marianna TEST - verifica conclusiva ripristino notifiche
 on:
   push:
     branches: [dev-ottimizzazione]
@@ -70,6 +70,7 @@ jobs:
               print('ROLLBACK_MAINTENANCE',state['state'],'expired',state['expired'],'request_matches',state['request']==request,'quiescent',state['quiescent'],flush=True)
               require(reader._once('central')[0]==c,'central_changed_during_review')
               require(c.editor==original,'editor_backup_not_exact')
+              require(state['state'] in ('RUNNING_IDLE','RUNNING_ACTIVE') and state['request'] is None and not state['expired'] and (state['active'] is None or not state['active']['stale']),'maintenance_not_running')
               print('EDITOR_RECONCILIATION_COMPLETE exact native backup and publication verified; no edits, publication or resume',flush=True)
           except Exception as e:
               code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
