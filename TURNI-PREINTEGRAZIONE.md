@@ -272,3 +272,7 @@ Backup privato del 16/12 autorizzato e creato, 25 schede, confronto 22000 celle 
 
 ### T05b7zd — limite quota rilevato nel benchmark reale
 Run 49847111685 FAILURE: due round completi stabili da 56,092 e 54,786 s, 59 GET ciascuno, candidato verificato; controllo finale HTTP 429. Proiezione nominale 21 round ~19,6 min prima di gate/scritture/letture candidate, non benchmark end-to-end. Nessuna pausa o scrittura. Non ripetere il benchmark invariato; intervenire sul volume di lettura esistente, mantenere guardie e ripristino, verificare modalità operativa sostenibile e fonte fresca. Nessuna autorizzazione staging o PROD.
+
+
+### T05b7ze — ottimizzazione verificata in simulazione
+Run 49848662821 SUCCESS, 311/311. 68 osservazioni nominali invece di 84; riuso limitato al passo journal-only VERIFY con età <60 s, cache versione immutabile esclusivamente intra-observe; guardie e readback scritture conservati. Test refresh/deriva/cache/errori superati. Non equiparare ai tempi reali o a risoluzione quota: prossimo controllo mirato sul percorso modificato; restano evidenza fresca e consenso specifico staging. TEST/PROD invariati.
