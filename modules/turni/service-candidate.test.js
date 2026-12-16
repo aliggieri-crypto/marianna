@@ -171,3 +171,63 @@ test('staging probe refuses unauthorized identity, wrong project, active trigger
  assert.throws(()=>Probe.source({...probeFixture().binding,environment:'PROD'}),/PROBE_BINDING/);
  assert.throws(()=>Probe.source({...probeFixture().binding,headers:[]}),/PROBE_HEADERS/);
 });
+
+const Journal=require('./staging-journal');
+function journalFixture(){
+ const x=stageInput(),p=Stage.prepare(x,sources,hash);
+ const gate={environment:'TEST',request:x.request,fingerprint:p.fingerprint,archive:p.archive,legacyDigest:p.legacyDigest,configuration:x.configuration,guard:x.guard,now:x.now};
+ const all=Object.fromEntries(Object.entries(p.snapshots).map(([role,a])=>[role,{project:a.project,deployment:a.deployment,metadata:a.metadata,version:a.version,web:a.web,head:a.head,inventoryComplete:true,headBackupVerified:true,headBackup:a.headBackup,headBackupDigest:a.head,latest:a.latestVersion,matches:[]}]));
+ return {p,gate,all};
+}
+function simulatedStep(p,all,step){
+ const a=p.snapshots[step.role],b=p.targets[step.role],o=all[step.role];
+ switch(step.operation){
+  case 'STAGE_WEB_IN_EDITOR':o.head=b.web;break;
+  case 'CREATE_NATIVE_VERSION':o.latest=a.latestVersion+1;o.matches=[{marker:Journal.marker(p,step.role),version:o.latest,digest:b.web,independentReadback:true}];break;
+  case 'RESTORE_ORIGINAL_HEAD':o.head=a.head;break;
+  case 'VERIFY_STAGED_ROLE':break;
+  default:throw Error('fixture operation');
+ }
+}
+test('protected staging journal simulates all sixteen steps with four exact HEAD restorations, no deployment operation',()=>{
+ const {p,gate,all}=journalFixture();let j=[];
+ for(const step of p.steps){
+  const r=Journal.review(p,gate,j,all,hash);
+  assert.deepEqual(r,{state:'NEXT_INTENT_REVIEW',role:step.role,operation:step.operation,executable:false});
+  const old=j;j=Journal.intent(p,gate,j,all,hash);assert.equal(j.length,old.length+1);
+  assert.equal(Journal.review(p,gate,j,all,hash).state,'RECONCILE_ONLY');
+  assert.throws(()=>Journal.intent(p,gate,j,all,hash),/STAGE_NO_NEW_INTENT/);
+  simulatedStep(p,all,step);j=Journal.confirm(p,gate,j,all,hash);
+ }
+ assert.equal(j.length,32);assert.equal(Journal.review(p,gate,j,all,hash).state,'STAGED_VERIFIED');
+ assert.equal(j.filter(e=>e.kind==='VERIFIED'&&e.operation==='RESTORE_ORIGINAL_HEAD').length,4);
+ for(const [role,o] of Object.entries(all)){assert.equal(o.head,p.snapshots[role].head);assert.equal(o.version,p.snapshots[role].version);}
+ assert.throws(()=>Journal.intent(p,gate,j,all,hash),/STAGE_NO_NEW_INTENT/);
+});
+test('staging journal reconciles a lost version response only from independent unique inventory, never retries',()=>{
+ const {p,gate,all}=journalFixture();let j=Journal.intent(p,gate,[],all,hash);
+ assert.throws(()=>Journal.confirm(p,gate,j,all,hash),/STAGE_EDITOR_DRIFT/);
+ assert.equal(Journal.recovery(p,gate,j,all,hash).state,'ORIGINAL_HEAD_OBSERVED_NO_REPLAY');
+ simulatedStep(p,all,p.steps[0]);j=Journal.confirm(p,gate,j,all,hash);
+ j=Journal.intent(p,gate,j,all,hash);
+ assert.equal(Journal.recovery(p,gate,j,all,hash).state,'RESTORE_REVIEW_REQUIRED');
+ assert.throws(()=>Journal.confirm(p,gate,j,all,hash),/STAGE_VERSION_UNCERTAIN/);
+ simulatedStep(p,all,p.steps[1]);const o=all.central;
+ o.matches[0].independentReadback=false;assert.throws(()=>Journal.confirm(p,gate,j,all,hash),/STAGE_VERSION_UNCERTAIN/);
+ o.matches[0].independentReadback=true;o.matches.push({...o.matches[0]});assert.throws(()=>Journal.confirm(p,gate,j,all,hash),/STAGE_VERSION_UNCERTAIN/);
+ o.matches.pop();const verified=Journal.confirm(p,gate,j,all,hash);
+ assert.equal(verified.at(-1).version,o.latest);assert.equal(Journal.review(p,gate,verified,all,hash).operation,'RESTORE_ORIGINAL_HEAD');
+});
+test('staging journal blocks drift in other roles, corrupted checkpoints, backup mismatch, expiry and changed configuration',()=>{
+ const {p,gate,all}=journalFixture();
+ all.staff.web=hash('changed');assert.throws(()=>Journal.intent(p,gate,[],all,hash),/STAGE_POINTER_DRIFT/);all.staff.web=p.snapshots.staff.web;
+ all.staff.headBackupDigest=hash('bad');assert.throws(()=>Journal.intent(p,gate,[],all,hash),/STAGE_INVENTORY_UNVERIFIED/);all.staff.headBackupDigest=p.snapshots.staff.head;
+ let j=Journal.intent(p,gate,[],all,hash);
+ const tampered=JSON.parse(JSON.stringify(j));tampered[0].role='staff';assert.throws(()=>Journal.review(p,gate,tampered,all,hash),/STAGE_JOURNAL_ORDER/);
+ const broken=JSON.parse(JSON.stringify(j));broken[0].digest=hash('bad');assert.throws(()=>Journal.review(p,gate,broken,all,hash),/STAGE_JOURNAL_DIGEST/);
+ simulatedStep(p,all,p.steps[0]);
+ assert.throws(()=>Journal.confirm(p,{...gate,now:p.expires},j,all,hash),/STAGE_NOT_QUIESCENT/);
+ assert.throws(()=>Journal.confirm(p,{...gate,configuration:{...gate.configuration,staff:{...gate.configuration.staff,TURNI_ENABLED_TEST:'true'}}},j,all,hash),/STAGE_FLAG_NOT_OFF/);
+ all.central.head=hash('unknown');assert.equal(Journal.recovery(p,gate,j,all,hash).state,'STOP_UNKNOWN');
+ all.central.head=p.targets.central.web;all.personal.latest++;assert.throws(()=>Journal.confirm(p,gate,j,all,hash),/STAGE_VERSION_DRIFT/);
+});
