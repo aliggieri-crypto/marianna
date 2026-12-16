@@ -1,4 +1,4 @@
-name: Marianna TEST - confronto editor con backup nativo 60
+name: Marianna TEST - verifica salvataggio manifest originale
 on:
   push:
     branches: [dev-ottimizzazione]
@@ -61,19 +61,16 @@ jobs:
               if manifest in original and manifest in c.editor:
                   a0=json.loads(original[manifest]);a1=json.loads(c.editor[manifest])
                   print('EDITOR_MANIFEST', 'changed_top_level_keys',len({k for k in a0.keys()|a1.keys() if a0.get(k)!=a1.get(k)}),'oauth_scopes_equal',a0.get('oauthScopes')==a1.get('oauthScopes'),'webapp_equal',a0.get('webapp')==a1.get('webapp'),'execution_api_equal',a0.get('executionApi')==a1.get('executionApi'),flush=True)
-              for role in r['ROLES']:
-                  if role!='central':
-                      s=reader._once(role)[0]
-                      native=reader.read_version(role,r['BASE'][role])
-                      backup=reader.read_version(role,r['BACKUPS'][role])
-                      print('ROLE_NATIVE',role,'version',s.version,'expected',s.version==r['BASE'][role],'published_exact',s.published==native,'editor_exact',s.editor==backup,flush=True)
+              print('EDITOR_EXACT_RESTORATION',c.editor==original,flush=True)
+              print('EDITOR_SEMANTIC_MANIFEST_EQUAL',json.loads(c.editor[manifest])==json.loads(original[manifest]),flush=True)
               step='maintenance'
               ctl=m['q'].m.Controller(os.environ['MAINT_KEY'],boot.mt.Transport(reader._target('central'),ids['central'],59))
               state=ctl.status()
               request='21c3e03c190bdea997fbac3e11e515233fbe6e9f'[:32]
               print('ROLLBACK_MAINTENANCE',state['state'],'expired',state['expired'],'request_matches',state['request']==request,'quiescent',state['quiescent'],flush=True)
               require(reader._once('central')[0]==c,'central_changed_during_review')
-              print('EDITOR_RECONCILIATION_COMPLETE observation only; no edits, publication or resume',flush=True)
+              require(c.editor==original,'editor_backup_not_exact')
+              print('EDITOR_RECONCILIATION_COMPLETE exact native backup and publication verified; no edits, publication or resume',flush=True)
           except Exception as e:
               code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
               print('REMOTE_READBACK_STOP',step,code,getattr(e,'code',None) if isinstance(getattr(e,'code',None),int) else '', 'no mutation',flush=True)
