@@ -358,9 +358,45 @@ test('authenticated diagnostic failure returns a signed allowlisted code without
  const f=remoteDiagnosticFixture(),req=f.request();
  f.q.ctx.Sheets=undefined;
  const response=f.run(req);
- assert.deepEqual(JSON.parse(response.payload),{diagnosticError:'PROBE_RUNTIME'});
+ assert.deepEqual(JSON.parse(response.payload),{diagnosticError:'PROBE_SHEETS_SERVICE'});
  assert.equal(response.signature,f.mac([req.protocol,req.environment,req.nonce,req.timestamp,response.payload]));
  assert.equal(f.writes(),0);
  assert.equal(f.q.held(),false);
  assert.doesNotMatch(response.payload,/TypeError|undefined|fixture-only/);
+});
+
+test('real bridge router preserves authenticated diagnostic classifications and rejects invalid authentication',()=>{
+ const f=remoteDiagnosticFixture(),{q}=f;
+ q.ctx.ContentService={MimeType:{JSON:'json'},createTextOutput:s=>({setMimeType(){return this;},getContent:()=>s})};
+ q.ctx.console={error:()=>{}};
+ // Load the actual router, retaining the synthetic archive boundary.
+ const archive=q.ctx.archivioPonte_;
+ vm.runInContext(backend('PonteArchivioPrivatoTest'),q.ctx);
+ q.ctx.archivioPonte_=archive;
+ const run=req=>{q.ctx.req=req;return JSON.parse(vm.runInContext('doPost({postData:{contents:JSON.stringify(req)}}).getContent()',q.ctx));};
+ const req=f.request();
+ const result=run(req);
+ assert.equal(JSON.parse(result.payload).archive.width,22);
+ assert.equal(result.signature,f.mac([req.protocol,req.environment,req.nonce,req.timestamp,result.payload]));
+ q.ctx.Sheets=undefined;
+ const failed=run(req);
+ assert.deepEqual(JSON.parse(failed.payload),{diagnosticError:'PROBE_SHEETS_SERVICE'});
+ assert.equal(failed.signature,f.mac([req.protocol,req.environment,req.nonce,req.timestamp,failed.payload]));
+ const bad=run({...req,signature:'0'.repeat(64)});
+ assert.equal(bad.ok,false);assert.equal(bad.payload,undefined);
+ assert.equal(f.writes(),0);assert.equal(q.held(),false);
+});
+test('remote probe separates identity, metadata, grid and trigger access failures without leaking messages',()=>{
+ for(const [code,modify] of [
+  ['PROBE_IDENTITY_ACCESS',q=>{q.ctx.ScriptApp.getScriptId=()=>{throw Error('private-detail');};}],
+  ['PROBE_METADATA_ACCESS',q=>{q.ctx.Sheets.Spreadsheets.get=()=>{throw Error('private-detail');};}],
+  ['PROBE_GRID_ACCESS',q=>{const get=q.ctx.Sheets.Spreadsheets.get;let n=0;q.ctx.Sheets.Spreadsheets.get=(...a)=>{if(++n===2)throw Error('private-detail');return get(...a);};}],
+  ['PROBE_TRIGGER_ACCESS',q=>{q.ctx.ScriptApp.getProjectTriggers=()=>{throw Error('private-detail');};}]
+ ]){
+  const f=remoteDiagnosticFixture(),req=f.request();modify(f.q);
+  const out=f.run(req);
+  assert.deepEqual(JSON.parse(out.payload),{diagnosticError:code});
+  assert.equal(out.signature,f.mac([req.protocol,req.environment,req.nonce,req.timestamp,out.payload]));
+  assert.doesNotMatch(out.payload,/private-detail/);assert.equal(f.writes(),0);assert.equal(f.q.held(),false);
+ }
 });
