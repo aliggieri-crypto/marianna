@@ -56,6 +56,36 @@ def verify_state(api,p,initial,backups,web,version,*,full=True):
         require(api.observe(role)==initial[role] and api.read_version(role,r["BACKUPS"][role])==backups[role],"other_role_drift")
     return True
 
+def confirm_forward_readback(api,p,initial,backups,web,*,permit,sleep):
+    """Bounded read-only observation after a confirmed forward PUT.
+    No retry of a write, no new authority, no recovery action. Only the exact
+    reviewed old or new snapshot may be observed while Google propagates.
+    Require two consecutive exact new observations, stop on any other drift.
+    """
+    base=r["digest"](initial["central"].published)
+    target=r["digest"](web)
+    head=r["digest"](backups["central"])
+    expected=p["roles"]["central"]
+    seen=False;consecutive=0
+    for delay in (0,2,5,10,20):
+        permit()
+        if delay:sleep(delay)
+        permit()
+        try:
+            c=api.observe("central")
+        except ValueError as exc:
+            if str(exc) not in ("deployment_read_disagreement","deployment_changed_during_read"):raise
+            consecutive=0
+            continue
+        if r["same"](c,expected,CANDIDATE,target,head):
+            seen=True;consecutive+=1
+            if consecutive==2:return True
+        elif r["same"](c,expected,BASE,base,head) and not seen:
+            consecutive=0
+        else:
+            raise ValueError("unexpected_forward_readback")
+    raise ValueError("forward_readback_not_converged")
+
 def execute(api,p,initial,backups,web,head,approval,journal,controller,diagnostic,*,clock=lambda:int(time.time()*1000),sleep=time.sleep):
     a=approval();clearance(p,a,clock())
     require(prepare(initial,backups,api.versions(),web,head,api.read_version("central",61),p["commit"])==p,"reviewed_pointer_plan_changed")
@@ -89,7 +119,7 @@ def execute(api,p,initial,backups,web,head,approval,journal,controller,diagnosti
     # The adapter rechecks the exact central snapshot and durable intent.
     # This is the ONLY Script mutation. No automatic replay.
     api.point(BASE,CANDIDATE)
-    verify_state(api,p,initial,backups,web,CANDIDATE,full=False)
+    confirm_forward_readback(api,p,initial,backups,web,permit=permit,sleep=sleep)
     record("pointer_verified");guard()
     proof=diagnostic(CANDIDATE)
     require(proof.get("environment")=="TEST" and proof.get("role")=="central" and proof.get("off") is True and proof.get("archive",{}).get("width")==22 and proof.get("archive",{}).get("headerVerified") is True and proof.get("maintenance")=={"idle":True,"paused":True} and proof.get("triggerCount")==1 and proof.get("runtime") is None,"diagnostic_not_ready")

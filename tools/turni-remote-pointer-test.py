@@ -52,6 +52,58 @@ class Tests(unittest.TestCase):
             else:f.listing.append({"version":62,"description":"unexpected"})
             with self.assertRaises(ValueError):f.run()
             self.assertEqual(f.events,[])
+    def test_delayed_forward_readback_does_not_repeat_write(self):
+        f=Fixture();observe=f.observe;seen=[]
+        def delayed(role):
+            if role=="central" and "point_61" in f.events and f.entries[-1]["phase"]=="pointer_intent":
+                seen.append(1)
+                if len(seen)==1:return copy.deepcopy(f.initial["central"])
+                if len(seen)==2:raise ValueError("deployment_read_disagreement")
+            return observe(role)
+        f.observe=delayed
+        self.assertEqual(f.run()["version"],61)
+        self.assertEqual(len(seen),4)
+        self.assertEqual(f.events.count("point_61"),1)
+    def test_forward_readback_stops_on_drift(self):
+        f=Fixture();observe=f.observe
+        def drift(role):
+            s=observe(role)
+            if role=="central" and "point_61" in f.events:s.editor[("Codice","SERVER_JS")]="drift"
+            return s
+        f.observe=drift
+        with self.assertRaisesRegex(ValueError,"unexpected_forward_readback"):f.run()
+        self.assertEqual(f.events,["pause","point_61"])
+        self.assertEqual(f.entries[-1]["phase"],"pointer_intent")
+    def test_forward_readback_is_bounded(self):
+        f=Fixture();observe=f.observe;seen=[]
+        def stale(role):
+            if role=="central" and "point_61" in f.events:
+                seen.append(1);return copy.deepcopy(f.initial["central"])
+            return observe(role)
+        f.observe=stale
+        with self.assertRaisesRegex(ValueError,"forward_readback_not_converged"):f.run()
+        self.assertEqual(len(seen),5)
+        self.assertEqual(f.events,["pause","point_61"])
+    def test_forward_readback_stops_if_authorization_expires(self):
+        f=Fixture();observe=f.observe
+        def stale(role):
+            if role=="central" and "point_61" in f.events:
+                f.now=f.approved["expires"]
+                return copy.deepcopy(f.initial["central"])
+            return observe(role)
+        f.observe=stale
+        with self.assertRaisesRegex(ValueError,"pointer_clearance_expired"):f.run()
+        self.assertEqual(f.events,["pause","point_61"])
+    def test_forward_readback_rejects_reversion(self):
+        f=Fixture();observe=f.observe;seen=[]
+        def revert(role):
+            if role=="central" and "point_61" in f.events:
+                seen.append(1)
+                if len(seen)==2:return copy.deepcopy(f.initial["central"])
+            return observe(role)
+        f.observe=revert
+        with self.assertRaisesRegex(ValueError,"unexpected_forward_readback"):f.run()
+        self.assertEqual(f.events,["pause","point_61"])
     def test_wrong_approval(self):
         for x in ({"environment":"PROD"},{"expires":1},{"request":"b"*33},{"operation":"old_release"}):
             f=Fixture();f.approved.update(x)
