@@ -7,6 +7,7 @@ import hashlib,hmac,json,re,secrets,time
 PROTOCOL="MARIANNA_NOTIF_MAINT_V1"
 FLAGS={"TURNI_ENABLED_TEST","TURNI_PERFORMANCE_ENABLED_TEST","TURNI_EXTENDED_WRITE_TEST","TURNI_SYNC_ENABLED_TEST","TURNI_BELL_ENABLED_TEST","TURNI_BELL_CLIENT_TEST","TURNI_JOURNAL_EMAIL_TEST","TURNI_STAFF_JOURNAL_EMAIL_TEST","TURNI_NOTICE_EMAIL_TEST","TURNI_NOTICE_STAFF_EMAIL_TEST","TURNI_NOTICE_ANOMALIES_TEST"}
 STRUCTURE={"merges","protections","charts","conditionalFormats","namedRanges"}
+DIAGNOSTIC_ERRORS={"PROBE_BINDING","PROBE_DIGEST","PROBE_OWNER_OR_PROJECT","PROBE_ENVIRONMENT","PROBE_ARCHIVE","PROBE_BUSY","PROBE_ACTIVE","PROBE_SCHEMA","PROBE_HEADERS","PROBE_METADATA","PROBE_GRID","PROBE_DRIFT","PROBE_RUNTIME","PROBE_PAYLOAD_LIMIT"}
 
 def require(ok,code):
     if not ok: raise ValueError(code)
@@ -60,4 +61,8 @@ class Diagnostic:
         require(0<=self.clock()-ts<=120000,"diagnostic_response_stale")
         try:proof=json.loads(payload)
         except (ValueError,TypeError):raise ValueError("invalid_diagnostic_json") from None
+        if exact(proof,{"diagnosticError"}):
+            code=proof["diagnosticError"]
+            require(type(code) is str and code in DIAGNOSTIC_ERRORS,"invalid_diagnostic_failure")
+            raise ValueError("diagnostic_probe_"+code.lower())
         return validate(proof)

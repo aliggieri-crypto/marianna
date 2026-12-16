@@ -340,7 +340,7 @@ test('remote diagnostic fails closed before reading the archive for invalid HMAC
  }
  assert.equal(f.opens(),0);assert.equal(f.q.gridReads(),0);assert.equal(f.writes(),0);
  f.q.ctx.Session.getEffectiveUser=()=>({getEmail:()=>'other@example.invalid'});
- assert.throws(()=>f.run(),/PROBE_OWNER_OR_PROJECT/);assert.equal(f.opens(),0);
+ const rejected=f.run();assert.deepEqual(JSON.parse(rejected.payload),{diagnosticError:'PROBE_OWNER_OR_PROJECT'});assert.equal(f.opens(),0);assert.equal(f.writes(),0);
  assert.throws(()=>RemoteDiagnostic.prepare(f.old,f.head,{...f.q.binding,environment:'PROD'},hash),/REMOTE_DIAG_BINDING/);
  assert.throws(()=>RemoteDiagnostic.prepare(f.old,{...f.head,[RemoteDiagnostic.key]:'drift'},f.q.binding,hash),/REMOTE_DIAG_BASELINE/);
 });
@@ -352,4 +352,15 @@ test('role inventory for the candidate shows centralized flags and the one staff
  assert.deepEqual(names(r.web.personal),[]);
  assert.deepEqual(names(r.web.staff),['TURNI_BELL_CLIENT_TEST']);
  assert.ok(Stage.flags.filter(k=>k!=='TURNI_BELL_CLIENT_TEST').every(k=>names(r.web.central).includes(k)));
+});
+
+test('authenticated diagnostic failure returns a signed allowlisted code without leaking internal details or writing state',()=>{
+ const f=remoteDiagnosticFixture(),req=f.request();
+ f.q.ctx.Sheets=undefined;
+ const response=f.run(req);
+ assert.deepEqual(JSON.parse(response.payload),{diagnosticError:'PROBE_RUNTIME'});
+ assert.equal(response.signature,f.mac([req.protocol,req.environment,req.nonce,req.timestamp,response.payload]));
+ assert.equal(f.writes(),0);
+ assert.equal(f.q.held(),false);
+ assert.doesNotMatch(response.payload,/TypeError|undefined|fixture-only/);
 });

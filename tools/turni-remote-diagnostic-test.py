@@ -37,6 +37,13 @@ class Tests(unittest.TestCase):
         f.proof["off"]=False;self.assertEqual(m["readiness"](f.read())["blockers"],["FLAGS_NOT_OFF"])
         f=Fixture();f.proof["archive"]["width"]=24
         with self.assertRaisesRegex(ValueError,"invalid_archive_proof"):f.read()
+    def test_signed_failure_is_not_proof(self):
+        f=Fixture();f.proof={"diagnosticError":"PROBE_METADATA"}
+        with self.assertRaisesRegex(ValueError,"diagnostic_probe_probe_metadata"):f.read()
+        f=Fixture();f.proof={"diagnosticError":"private-value"}
+        with self.assertRaisesRegex(ValueError,"invalid_diagnostic_failure"):f.read()
+        f=Fixture();f.proof={"diagnosticError":"PROBE_RUNTIME"}
+        with self.assertRaisesRegex(ValueError,"diagnostic_signature_invalid"):f.read(lambda r:{**f.transport(r),"signature":"d"*64})
     def test_no_retry(self):
         f=Fixture()
         def fail(r):f.transport(r);raise TimeoutError()
