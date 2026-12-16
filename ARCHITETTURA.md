@@ -318,3 +318,6 @@ T05b7u — binding recovery DEV opzionale createAnchored: fonte forward e suo pr
 
 
 T05b7w — orchestrazione nativa staging DEV: riuso reader GoogleAdapter TEST e trasporto HTTP single-attempt iniettato, materializzazione e transizioni Node esistenti, inventario baseline completo e marker unico, readback versione/backup, compare-and-append privato iniettato. Nessuna route deployment o schema, nessun entrypoint live. Il chiamante deve fornire gate e clearance autentici, journal durevole e readiness recupero; il solo callback sintetico non li certifica. Esecuzione reale subordinata anche a sostenibilità delle letture. CI da verificare.
+
+
+T05b7x — ottimizzazione nativa: riuso in memoria del readback cross-role appena verificato per il successivo intent, soglia 60 s dall'inizio della lettura, nuova osservazione se superata; rilettura esatta ruolo corrente e gate/clearance/journal prima della scrittura, limite 120 s per osservazione cross-role, stop con intent pendente se scaduto. Readback cross-role completo dopo ogni passo e finale. Non costituisce snapshot atomico multi-progetto; deriva esterna fra letture può essere rilevata solo alla successiva osservazione. Conservare esclusività operativa e blocco su deriva; nessuna mutazione reale o certificazione quota. CI da acquisire.

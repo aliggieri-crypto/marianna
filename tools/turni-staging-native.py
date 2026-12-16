@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import runpy
 import subprocess
+import time
 import urllib.parse
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -151,7 +152,7 @@ class Native:
             self.http("PUT",self.reader._base(role)+"/content",self.token,{"files":[{"name":n,"type":t,"source":v} for (n,t),v in sorted(files.items())]})
         # The response is never proof; execute() verifies native readback.
 
-def execute(native,journal,gate,authorize,recovery_ready):
+def execute(native,journal,gate,authorize,recovery_ready,*,clock=time.monotonic):
     """Fresh, empty journal only. All steps use the existing JS transition
     evaluator. Callbacks are mandatory; no autonomous retry, recovery or
     resume. On failure retain the journal for separate authorized recovery."""
@@ -159,11 +160,23 @@ def execute(native,journal,gate,authorize,recovery_ready):
     require(journal.read()==[],"previous_attempt_no_replay")
     require(recovery_ready(clone(p)) is True,"recovery_not_ready")
     entries=[]
+    # Reuse the immediately preceding complete readback only within this
+    # invocation and a bounded age measured from the START of observation.
+    # The current role still receives a fresh native read before every write.
+    # If the budget is exhausted after intent, stop; never replay.
+    reuse_limit=60
+    mutation_limit=120
+    def observe():
+        start=clock()
+        result=native.observe()
+        require(0<=clock()-start<mutation_limit,"observation_budget_exhausted")
+        return result,start
     def permit():
         require(journal.read()==entries and authorize(clone(p),clone(entries)) is True,"clearance_or_journal_changed")
         fresh=gate()
         # Validate even with a pending intent; review verifies the live gate.
         evaluate("review",plan=p,gate=fresh,entries=entries,all={})
+        require(0<=clock()-before_started<mutation_limit,"prewrite_observation_expired")
         return True
     # review with an empty observation is only valid for a pending intent.
     def verified_gate(all_):
@@ -175,18 +188,21 @@ def execute(native,journal,gate,authorize,recovery_ready):
         require(journal.append(clone(entries),clone(next_[-1])) is True,"intent_not_durable")
         require(journal.read()==next_,"journal_readback")
         entries[:]=next_
+    before,before_started=observe()
     for _ in p["steps"]:
-        before=native.observe()
+        if not 0<=clock()-before_started<reuse_limit:
+            before,before_started=observe()
         g=verified_gate(before)
         next_=evaluate("intent",plan=p,gate=g,entries=entries,all=before)
         append(next_)
         entry=entries[-1]
         if entry["operation"]!="VERIFY_STAGED_ROLE":
             native.mutate(entry,before,permit)
-        after=native.observe()
+        after,after_started=observe()
         g=verified_gate(after)
         append(evaluate("confirm",plan=p,gate=g,entries=entries,all=after))
-    final=native.observe()
+        before,before_started=after,after_started
+    final,_=observe()
     g=verified_gate(final)
     result=evaluate("review",plan=p,gate=g,entries=entries,all=final)
     require(result["state"]=="STAGED_VERIFIED","stage_not_verified")

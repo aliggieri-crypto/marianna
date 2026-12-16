@@ -18,7 +18,10 @@ class Reader:
         self.snapshots={r:SimpleNamespace(project_fingerprint=H(r),deployment_fingerprint=H(r+"web"),deployment_metadata={"config":r},version=base[r],published=copy.deepcopy(self.sources[r]),editor=copy.deepcopy(self.sources[r])) for r in roles}
         self.versions={r:{v:("native "+str(v),copy.deepcopy(self.sources[r])) for v in range(1,max(base[r],backups[r])+1)} for r in roles}
         self.calls=[]
-    def observe(self,r):return copy.deepcopy(self.snapshots[r])
+        self.observations=0
+    def observe(self,r):
+        self.observations+=1
+        return copy.deepcopy(self.snapshots[r])
     def read_version(self,r,v):return copy.deepcopy(self.versions[r][v][1])
     def _base(self,r):return "https://script.googleapis.com/v1/projects/"+self.ids[r]
     def _get(self,r,kind,suffix):
@@ -59,6 +62,7 @@ class Tests(unittest.TestCase):
         result=N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)
         self.assertEqual(result["state"],"STAGED_VERIFIED")
         self.assertEqual(len(j.entries),32);self.assertEqual(len(r.calls),12)
+        self.assertEqual(r.observations-4,84) # 4 fixture observations excluded
         for role in roles:
             self.assertEqual(r.snapshots[role].editor,r.sources[role])
             self.assertEqual(r.snapshots[role].version,base[role])
@@ -85,4 +89,38 @@ class Tests(unittest.TestCase):
         r.versions["staff"][1]=("changed",r.sources["staff"])
         with self.assertRaises(ValueError):N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)
         self.assertEqual(r.calls,[])
+    def test_expired_reuse_refreshes_before_next_intent(self):
+        r,n,g=fixture()
+        now=[0];j=Journal();original=j.append
+        def append(expected,entry):
+            result=original(expected,entry)
+            if entry["kind"]=="VERIFIED" and entry["seq"]==2:
+                now[0]+=61
+                # Drift in a different role after a previously valid readback.
+                r.snapshots["staff"].editor[("Codice","SERVER_JS")]="drift"
+            return result
+        j.append=append
+        with self.assertRaises(ValueError):
+            N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True,clock=lambda:now[0])
+        self.assertEqual(len(r.calls),1)
+        self.assertEqual(len(j.entries),2)
+    def test_expired_pending_intent_stops_before_mutation(self):
+        r,n,g=fixture();j=Journal();now=[0];original=j.append
+        def append(expected,entry):
+            result=original(expected,entry)
+            now[0]+=121
+            return result
+        j.append=append
+        with self.assertRaisesRegex(ValueError,"prewrite_observation_expired"):
+            N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True,clock=lambda:now[0])
+        self.assertEqual(len(j.entries),1);self.assertEqual(r.calls,[])
+    def test_postwrite_cross_role_drift_stops_before_next_write(self):
+        r,n,g=fixture();j=Journal();original=n.http
+        def drift(*args):
+            original(*args)
+            r.snapshots["staff"].editor[("Codice","SERVER_JS")]="unexpected"
+        n.http=drift
+        with self.assertRaises(ValueError):
+            N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True)
+        self.assertEqual(len(r.calls),1);self.assertEqual(len(j.entries),1)
 if __name__=="__main__":unittest.main()
