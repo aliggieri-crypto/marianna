@@ -55,7 +55,7 @@ jobs:
               meta=reader._identity('central');staff=reader._identity('staff')
               owner=str(meta.get('creator',{}).get('email','')).strip().lower()
               web,head=r['materialize'](initial['central'],owner,staff.get('parentId'))
-              req='84e06926550bc2708fc14d010d61889d4'
+              req='84e06926550bc2708fc14d010d61889d'
               api=runner['Native'](reader,ids,project,deploy,initial,backups,web,lambda _:False,req,lambda *_:None)
               versions=api.versions();marker='Marianna TEST diagnostic '+req
               matches=[x for x in versions if x['description']==marker]
