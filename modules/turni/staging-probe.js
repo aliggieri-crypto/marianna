@@ -48,7 +48,7 @@ function probe(binding,flags,api){
    // Hash user-entered values, notes and validations, rather than display
    // values. No row contents are returned or logged.
    const range="'Prestazioni'!A1:V"+rows;
-   const data=api.Sheets.Spreadsheets.get(book.getId(),{ranges:[range],includeGridData:true,fields:'spreadsheetId,sheets(properties(sheetId),data(startRow,startColumn,rowData(values(userEnteredValue,note,dataValidation)))'});
+   const data=api.Sheets.Spreadsheets.get(book.getId(),{ranges:[range],includeGridData:true,fields:'spreadsheetId,sheets(properties(sheetId),data(startRow,startColumn,rowData(values(userEnteredValue,note,dataValidation))))'});
    check(data?.spreadsheetId===book.getId()&&data.sheets?.length===1&&data.sheets[0].properties?.sheetId===sh.getSheetId()&&data.sheets[0].data?.length===1,'PROBE_GRID');
    const grid=data.sheets[0].data[0],rr=grid.rowData;
    check((grid.startRow??0)===0&&(grid.startColumn??0)===0&&Array.isArray(rr)&&rr.length>=1&&rr.length<=rows&&rr.every(r=>!r.values||Array.isArray(r.values)&&r.values.length<=22),'PROBE_GRID');
