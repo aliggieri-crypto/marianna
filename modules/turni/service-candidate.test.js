@@ -288,6 +288,65 @@ test('staging recovery review recognizes complete or untouched snapshots without
  assert.throws(()=>Journal.intent(p,expired,j,all,hash),/STAGE_NOT_QUIESCENT/);
 });
 
+
+const Recovery=require('./staging-recovery');
+function recoveryFixture(staged=true,options={}){
+ const {p,gate,all}=journalFixture(),copy=x=>JSON.parse(JSON.stringify(x));
+ let j=[];
+ if(staged){j=Journal.intent(p,gate,j,all,hash);simulatedStep(p,all,p.steps[0]);j=Journal.confirm(p,gate,j,all,hash);}
+ const g={...gate,now:p.expires,guard:{...gate.guard,expired:true}};
+ let status={...g.guard},observations=copy(all),entries=[],calls=[],now=p.expires+1;
+ const q=Recovery.prepare(p,g,j,observations,status,hash);
+ let approval={environment:'TEST',operation:q.operation,fingerprint:q.fingerprint,request:q.request,recoveryRequest:'c'.repeat(32),issued:now,expires:now+1000};
+ const backups=fixture().head;
+ const port={
+  approval:async()=>copy(approval),forwardJournal:async()=>copy(j),recoveryJournal:async()=>copy(entries),
+  observe:async()=>copy(observations),status:async()=>copy(status),
+  appendRecovery:async(expected,entry)=>{if(JSON.stringify(expected)!==JSON.stringify(entries)||options.rejectAppend===entry.phase)return false;entries.push(copy(entry));return true;},
+  readBackup:async(role,version)=>{assert.equal(version,p.snapshots[role].headBackup);return options.badBackup?{}:copy(backups[role]);},
+  restore:async(role,files)=>{calls.push('restore:'+role);assert.equal(Stage.sourceDigest(files,hash),p.snapshots[role].head);
+   if(!options.restoreNotApplied)observations[role].head=p.snapshots[role].head;
+   if(options.restoreLost||options.restoreNotApplied)throw Error('uncertain');},
+  resume:async(request)=>{calls.push('resume');assert.equal(request,p.request);
+   if(!options.resumeNotApplied)status={state:'RUNNING_IDLE',request:null,expires:null,expired:false,active:null,quiescent:false};
+   if(options.resumeLost||options.resumeNotApplied)throw Error('uncertain');}
+ };
+ return {p,g,q,port,calls,entries:()=>copy(entries),observations:()=>copy(observations),
+  changeApproval:v=>{approval={...approval,...v};},changeStatus:v=>{status={...status,...v};},
+  changeHead:()=>{observations.staff.head=hash('drift');},expire:()=>{now=approval.expires;},
+  run:()=>Recovery.execute(p,g,q,port,hash,()=>now)};
+}
+test('staging recovery coordinator restores exact HEAD and resumes a matching expired pause after lost responses',async()=>{
+ const x=recoveryFixture(true,{restoreLost:true,resumeLost:true});
+ assert.deepEqual(await x.run(),{state:'RECOVERED',releaseAllowed:false,writerAllowed:false,executable:false});
+ assert.deepEqual(x.calls,['restore:central','resume']);
+ assert.deepEqual(x.entries().map(e=>e.phase),['restore_intent','restore_verified','resume_intent','resume_verified','recovery_complete']);
+ assert.deepEqual(x.observations(),x.q.after);
+ await assert.rejects(x.run,/RECOVERY_JOURNAL_OR_CLEARANCE_CHANGED/);assert.equal(x.calls.length,2);
+});
+test('staging recovery coordinator resumes baseline without touching editor',async()=>{
+ const x=recoveryFixture(false);assert.equal((await x.run()).state,'RECOVERED');
+ assert.deepEqual(x.calls,['resume']);assert.deepEqual(x.entries().map(e=>e.phase),['baseline_verified','resume_intent','resume_verified','recovery_complete']);
+});
+test('staging recovery coordinator stops before any mutation on expired distinct clearance, drift, wrong pause, missing backup or rejected intent',async()=>{
+ for(const scenario of ['expired','drift','pause','backup','intent','scope']){
+  const x=recoveryFixture(true,{badBackup:scenario==='backup',rejectAppend:scenario==='intent'?'restore_intent':null});
+  if(scenario==='expired')x.expire();if(scenario==='drift')x.changeHead();
+  if(scenario==='pause')x.changeStatus({request:'d'.repeat(32)});
+  if(scenario==='scope')x.changeApproval({environment:'PROD'});
+  await assert.rejects(x.run,/RECOVERY_|STAGE_/);assert.deepEqual(x.calls,[],scenario);
+ }
+});
+test('staging recovery coordinator never replays an unconfirmed restore or resume, and never resumes with unresolved HEAD',async()=>{
+ for(const options of [{restoreNotApplied:true},{resumeNotApplied:true}]){
+  const x=recoveryFixture(true,options);
+  await assert.rejects(x.run,/RECOVERY_SNAPSHOT_DRIFT|RECOVERY_MAINTENANCE_MISMATCH/);
+  const expected=options.restoreNotApplied?['restore:central']:['restore:central','resume'];
+  assert.deepEqual(x.calls,expected);
+  await assert.rejects(x.run,/RECOVERY_JOURNAL_OR_CLEARANCE_CHANGED/);assert.deepEqual(x.calls,expected);
+ }
+});
+
 const Diagnostic=require('./staging-diagnostic-plan');
 function diagnosticFixture(role='central'){
  const x=stageInput(),q=probeFixture(role),a=x.initial[role];
