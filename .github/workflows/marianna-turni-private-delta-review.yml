@@ -1,0 +1,93 @@
+# Independent reconciliation; GET only, no application writes.
+name: Marianna TEST - classificazione privata lettori residui
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-turni-private-delta-review.yml']
+permissions:
+  contents: read
+concurrency:
+  group: marianna-test-backup
+  cancel-in-progress: false
+jobs:
+  snapshot:
+    if: github.ref == 'refs/heads/dev-ottimizzazione' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    environment: marianna-dev
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: eb77da50120a9a2091f0e87b3c44158bea7f6e85
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Private static review and execution manifest, GET only
+        env:
+          CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          PROJECT_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_WRITE }}
+          DEPLOY_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN_DEPLOY }}
+          ID_CENTRAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PONTE }}
+          ID_ADMIN: ${{ secrets.GOOGLE_SCRIPT_ID_TEST }}
+          ID_PERSONAL: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_PORTALE }}
+          ID_STAFF: ${{ secrets.GOOGLE_SCRIPT_ID_TEST_ASSISTENTI }}
+        run: |
+          python3 - <<'PY'
+          import runpy, os, re, urllib.parse, urllib.error
+          step='preflight'
+          try:
+              b=runpy.run_path('tools/test-editor-delta-review.py')
+              a=b['a']; i=b['i']; require=b['require']
+              project=i.oauth('PROJECT_TOKEN',i.SCOPES['TEST'])
+              deploy=i.oauth('DEPLOY_TOKEN',i.DEPLOY_SCOPE)
+              def request(kind,method,url,body):
+                  require(kind in ('project','deployment') and method=='GET' and body is None,'read_only_transport')
+                  return i.api_get(url,project if kind=='project' else deploy)
+              ids={role:os.environ['ID_'+role.upper()].strip() for role in a.ROLES}
+              adapter=a.GoogleAdapter('TEST',ids,request)
+              def scan(source,other):
+                  # Static only. Do not output private names, sources, cell data or IDs.
+                  declarations=list(re.finditer(r'(?m)^\s*function\s+([A-Za-z_$][\w$]*)\s*\(',source))
+                  out={'functions':len(declarations),'fixed_data':0,'fixed_header':0,'width_guard':0,'unclassified_range':0,'outside_references':0,'possible_write':0,'dynamic_dispatch':0}
+                  for n,d in enumerate(declarations):
+                      chunk=source[d.start():declarations[n+1].start() if n+1<len(declarations) else len(source)]
+                      name=d.group(1)
+                      out['outside_references']+=int(bool(re.search(r'(?<![\w$])'+re.escape(name)+r'(?![\w$])',other)))
+                      out['possible_write']+=int(bool(re.search(r'\b(?:setValue|setValues|appendRow|deleteRow|setProperty|deleteProperty|sendEmail|newTrigger|deleteTrigger|batchUpdate|clearContent|clear|setFormula|setFormulas|createFile)\s*\(',chunk)))
+                      out['dynamic_dispatch']+=int(bool(re.search(r'\b(?:eval|Function)\s*\(|\bglobalThis\s*\[',chunk)))
+                      for line in chunk.splitlines():
+                          if re.search(r'getRange\s*\([^\n]{0,180},\s*22\s*\)|getRange\s*\([^\n]{0,180}\bA\d*:V\d*\b',line):
+                              if re.search(r'getRange\s*\(\s*1\s*,\s*1\s*,\s*1\s*,\s*22\s*\)\.getDisplayValues\s*\(',line):out['fixed_header']+=1
+                              elif re.search(r'\.get(?:Values|DisplayValues|Formulas)\s*\(',line):out['fixed_data']+=1
+                              else:out['unclassified_range']+=1
+                          if re.search(r'getLastColumn\s*\(\s*\)[^\n]{0,40}\b22\b',line):out['width_guard']+=1
+                  return out
+              fixture='function example(){\nvar a=s.getRange(2,1,1,22).getValues();\nif(s.getLastColumn()!==22)throw Error();\n}\nfunction header(){\nreturn s.getRange(1,1,1,22).getDisplayValues();\n}'
+              check=scan(fixture,'example()')
+              require(check['fixed_data']==1 and check['fixed_header']==1 and check['width_guard']==1 and check['outside_references']==1 and check['possible_write']==0,'classifier_fixture_failed')
+              m=runpy.run_path('tools/test-release-materializer.py')
+              for role,version,backup in [('central',59,60),('staff',35,37)]:
+                  step='observe_'+role
+                  snapshot=adapter.observe(role)
+                  expected=m['boot'].WEB_DIGEST if role=='central' else a.TEST_DIGESTS[role]
+                  require(snapshot.version==version and i.digest(snapshot.published)==expected,'baseline_drift')
+                  require(adapter.read_version(role,backup)==snapshot.editor,'editor_backup_drift')
+                  published=snapshot.published;editor=snapshot.editor
+                  delta=[(k,v) for k,v in sorted(editor.items()) if k not in published and k[1]=='SERVER_JS']
+                  require(len(delta)==(2 if role=='central' else 1),'private_delta_count_changed')
+                  for n,(key,source) in enumerate(delta,1):
+                      other='\n'.join(v for k,v in editor.items() if k!=key and k[1] in ('SERVER_JS','HTML'))
+                      print('PRIVATE_DELTA_STATIC',role,n,__import__('json').dumps(scan(source,other),sort_keys=True),flush=True)
+                  for row in b['describe_additions'](published,editor):print('PRIVATE_DELTA_INDICATORS',role,__import__('json').dumps(row,sort_keys=True),flush=True)
+                  manifest=b['describe_manifest'](published,editor)
+                  print('EXECUTION_CONTRACT',role,__import__('json').dumps(manifest,sort_keys=True),flush=True)
+                  require(adapter.observe(role)==snapshot,'editor_changed_during_review')
+              print('PRIVATE_DELTA_REVIEW_COMPLETE static only; no runtime or reachability proof; GET only',flush=True)
+          except urllib.error.HTTPError as e:
+              print('PRIVATE_DELTA_STOP',step,'HTTP',e.code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          except Exception as e:
+              code=str(e) if isinstance(e,ValueError) and re.fullmatch(r'[a-z_]{1,70}',str(e)) else type(e).__name__
+              print('PRIVATE_DELTA_STOP',step,code,'no automatic retry',flush=True)
+              raise SystemExit(1)
+          PY
