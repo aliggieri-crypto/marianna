@@ -52,6 +52,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(ctl.actions,["pause","resume"])
         self.assertEqual(len(j.read()),8)
         self.assertEqual(d.posts,14)
+        self.assertEqual(r.observations-4,31)
         self.assertEqual(r.calls,[("admin","PUT","content"),("admin","POST","versions"),("admin","PUT","content")])
     def test_no_pause_without_recovery_or_valid_evidence(self):
         r,n,j,d,ctl,ev=fixture()
@@ -88,4 +89,31 @@ class Tests(unittest.TestCase):
         self.assertEqual(d.posts,1);self.assertEqual(ctl.actions,[])
         with self.assertRaises(ValueError):self.run_stage(n,j,ctl,ev)
         self.assertEqual(d.posts,1)
+    def test_independent_final_review_detects_drift_after_last_checkpoint(self):
+        r,n,j,d,ctl,ev=fixture("admin")
+        original=j.append
+        def append(expected,entry):
+            result=original(expected,entry)
+            if entry["kind"]=="VERIFIED" and entry["seq"]==8:
+                r.snapshots["staff"].editor[("Codice","SERVER_JS")]="drift"
+            return result
+        j.append=append
+        with self.assertRaises(ValueError):self.run_stage(n,j,ctl,ev)
+        self.assertEqual(ctl.actions,["pause"])
+        self.assertEqual(len(r.calls),3)
+        self.assertEqual(len(j.read()),8)
+        self.assertEqual(d.posts,11)
+    def test_independent_final_review_detects_drift_before_resume(self):
+        r,n,j,d,ctl,ev=fixture("admin")
+        original=j.phase
+        def phase(name):
+            result=original(name)
+            if name=="publication_verified":
+                r.snapshots["staff"].editor[("Codice","SERVER_JS")]="drift"
+            return result
+        j.phase=phase
+        with self.assertRaises(ValueError):self.run_stage(n,j,ctl,ev)
+        self.assertEqual(ctl.actions,["pause"])
+        self.assertEqual(len(r.calls),3)
+        self.assertEqual(d.posts,12)
 if __name__=="__main__":unittest.main()

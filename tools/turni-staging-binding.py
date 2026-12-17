@@ -154,9 +154,13 @@ def execute_bound(native,journal,controller,evidence,recovery_ready,*,clock=lamb
         return journal.fresh() and journal.authorized()
     def stage(window_gate):
         require(window_gate() is True,"maintenance_not_ready")
-        return N["execute"](native,journal,gate,authorize,recovery_ready)["state"]=="STAGED_VERIFIED"
+        # guarded_release invokes verify_release immediately after stage.
+        # Avoid a redundant complete scan inside the checkpoint executor.
+        return N["execute"](native,journal,gate,authorize,recovery_ready,defer_final_review=True)["state"]=="STAGE_CHECKPOINTS_COMPLETE"
     def verify():
-        result=N["evaluate"]("review",plan=p,gate=gate(),entries=journal.read(),all=native.observe())
+        observed=native.observe()
+        # Check the gate and journal after the potentially slow native scan.
+        result=N["evaluate"]("review",plan=p,gate=gate(),entries=journal.read(),all=observed)
         return journal.authorized() and result["state"]=="STAGED_VERIFIED"
     def checkpoint(phase):
         # Recovery must be available before PAUSE; no blind retry/resume.

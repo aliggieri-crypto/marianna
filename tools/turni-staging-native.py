@@ -210,10 +210,11 @@ class Native:
             self.http("PUT",self.reader._base(role)+"/content",self.token,{"files":[{"name":n,"type":t,"source":v} for (n,t),v in sorted(files.items())]})
         # The response is never proof; execute() verifies native readback.
 
-def execute(native,journal,gate,authorize,recovery_ready,*,clock=time.monotonic):
+def execute(native,journal,gate,authorize,recovery_ready,*,clock=time.monotonic,defer_final_review=False):
     """Fresh, empty journal only. All steps use the existing JS transition
     evaluator. Callbacks are mandatory; no autonomous retry, recovery or
     resume. On failure retain the journal for separate authorized recovery."""
+    require(type(defer_final_review) is bool,"invalid_final_review_mode")
     p=clone(native.plan)
     require(journal.read()==[],"previous_attempt_no_replay")
     require(recovery_ready(clone(p)) is True,"recovery_not_ready")
@@ -246,9 +247,12 @@ def execute(native,journal,gate,authorize,recovery_ready,*,clock=time.monotonic)
         require(journal.append(clone(entries),clone(next_[-1])) is True,"intent_not_durable")
         require(journal.read()==next_,"journal_readback")
         entries[:]=next_
-    before,before_started=observe()
+    # A slow first scan used to be discarded and immediately repeated.
+    # Take the first complete observation directly at the first intent,
+    # applying the unchanged hard age limit at the mutation permit.
+    before,before_started=None,None
     for _ in p["steps"]:
-        if not 0<=clock()-before_started<reuse_limit:
+        if before is None or not 0<=clock()-before_started<reuse_limit:
             before,before_started=observe()
         g=verified_gate(before)
         next_=evaluate("intent",plan=p,gate=g,entries=entries,all=before)
@@ -269,6 +273,12 @@ def execute(native,journal,gate,authorize,recovery_ready,*,clock=time.monotonic)
         g=verified_gate(after)
         append(evaluate("confirm",plan=p,gate=g,entries=entries,all=after))
         before,before_started=after,after_started
+    if defer_final_review:
+        # The maintenance binding performs an independent complete review
+        # immediately after this return and again before resume. This is
+        # only a checkpoint-complete state, never final verification.
+        require(len(entries)==2*len(p["steps"]),"stage_checkpoints_incomplete")
+        return {"state":"STAGE_CHECKPOINTS_COMPLETE","executable":False,"releaseAllowed":False,"writerAllowed":False}
     final,_=observe()
     g=verified_gate(final)
     result=evaluate("review",plan=p,gate=g,entries=entries,all=final)

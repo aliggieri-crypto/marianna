@@ -347,4 +347,21 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):large("project","GET",base+suffix,None)
         with self.assertRaises(ValueError):large("project","POST",base+"/versions?pageSize=100",{})
         self.assertEqual(len(calls),2)
+    def test_slow_initial_scan_not_discarded_and_prewrite_age_preserved(self):
+        r,n,g=fixture("admin");j=Journal();now=[0]
+        original=r.observe
+        def slow(role):
+            now[0]+=16
+            return original(role)
+        r.observe=slow
+        self.assertEqual(N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True,clock=lambda:now[0])["state"],"STAGED_VERIFIED")
+        self.assertEqual(len(r.calls),3)
+        self.assertEqual(r.observations-4,39)
+    def test_deferred_review_never_claims_final_verification(self):
+        r,n,g=fixture("admin");j=Journal()
+        self.assertEqual(N["execute"](n,j,lambda:g,lambda *_:True,lambda _:True,defer_final_review=True)["state"],"STAGE_CHECKPOINTS_COMPLETE")
+        self.assertEqual(r.observations-4,19)
+        self.assertEqual(len(j.entries),8)
+        self.assertEqual(len(r.calls),3)
+        self.assertEqual(N["evaluate"]("review",plan=n.plan,gate=g,entries=j.read(),all=n.observe())["state"],"STAGED_VERIFIED")
 if __name__=="__main__":unittest.main()
