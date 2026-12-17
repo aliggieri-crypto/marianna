@@ -57,7 +57,7 @@ def fixture(stage_role=None):
     r=Reader();initial={x:r.observe(x) for x in roles};inventories={x:N["inventory"](r,x) for x in roles}
     p={"environment":"TEST","operation":"TURNI_DISABLED_STAGE","commit":"a"*40,"request":"b"*32,"archive":H("archive"),"legacyDigest":H("legacy"),"expires":2000,
        "snapshots":{x:{**N["row"](initial[x]),"latestVersion":max(inventories[x]),"headBackup":backups[x]} for x in roles},
-       "targets":{x:{"web":digest(r.candidates[x])} for x in roles},
+       "targets":{x:{"web":digest(r.candidates[x]),"units":["Codice|SERVER_JS"]} for x in roles},
        "steps":[{"role":x,"operation":op} for x in roles for op in ("STAGE_WEB_IN_EDITOR","CREATE_NATIVE_VERSION","RESTORE_ORIGINAL_HEAD","VERIFY_STAGED_ROLE")],
        "executable":False,"releaseAllowed":False,"writerAllowed":False,"requiresSeparateAuthorization":True}
     if stage_role is not None:
@@ -364,4 +364,20 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(j.entries),8)
         self.assertEqual(len(r.calls),3)
         self.assertEqual(N["evaluate"]("review",plan=n.plan,gate=g,entries=j.read(),all=n.observe())["state"],"STAGED_VERIFIED")
+    def test_staging_uses_same_scope_contract_including_other_candidates(self):
+        r,n,g=fixture("admin")
+        p=copy.deepcopy(n.plan)
+        p["targets"]["staff"]["units"]=["other|SERVER_JS"]
+        with self.assertRaisesRegex(ValueError,"unapproved_scope"):
+            N["Native"](r,n.initial,n.backups,n.inventories,n.candidates,p,"synthetic",r.http)
+        self.assertEqual(r.calls,[])
+    def test_staging_common_scope_rejects_manifest_even_if_declared(self):
+        r,n,g=fixture("admin")
+        p=copy.deepcopy(n.plan);candidate=copy.deepcopy(n.candidates)
+        candidate["admin"][("appsscript","JSON")]='{"x":1}'
+        p["targets"]["admin"]["units"].append("appsscript|JSON")
+        p["targets"]["admin"]["web"]=digest(candidate["admin"])
+        with self.assertRaisesRegex(ValueError,"manifest_change_forbidden"):
+            N["Native"](r,n.initial,n.backups,n.inventories,candidate,p,"synthetic",r.http)
+        self.assertEqual(r.calls,[])
 if __name__=="__main__":unittest.main()

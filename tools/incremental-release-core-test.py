@@ -131,4 +131,18 @@ class Tests(unittest.TestCase):
         a.create_version("admin","reviewed candidate")
         a.read_version("admin",2);self.assertEqual(a.reads,2)
 
+    def test_common_source_contract_orders_scope_and_checks_dependencies(self):
+        manifest=("appsscript","JSON");code=("Code","SERVER_JS")
+        initial={r:{manifest:"{}",code:r} for r in ("central","admin","staff")}
+        updated=copy.deepcopy(initial);updated["admin"][code]="new"
+        self.assertEqual(c.validate_source_scope(initial,updated,{"admin":{code}},("central","admin","staff")),("admin",))
+        updated["staff"][code]="drift"
+        with self.assertRaisesRegex(ValueError,"unapproved_scope"):
+            c.validate_source_scope(initial,updated,{"admin":{code}},("central","admin","staff"))
+    def test_common_source_contract_blocks_even_approved_manifest_and_removal(self):
+        manifest=("appsscript","JSON");code=("Code","SERVER_JS")
+        initial={"admin":{manifest:"{}",code:"old"}}
+        for wanted,units in (({manifest:'{"x":1}',code:"old"},{manifest}),({manifest:"{}"},{code})):
+            with self.assertRaises(ValueError):
+                c.validate_source_scope(initial,{"admin":wanted},{"admin":units},("admin",))
 if __name__=="__main__":unittest.main(verbosity=2)

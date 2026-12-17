@@ -56,21 +56,35 @@ def converge(adapter,role,old,prior,wanted,*,sleep):
 def changed_units(a,b):
     return {k for k in a.keys()|b.keys() if a.get(k)!=b.get(k)}
 
+def validate_source_scope(initial,updated,approved,order):
+    """Common source-only contract for release and staging.
+    No approval, backup, freshness, journal or mutation authority is inferred.
+    Return the changed roles in dependency order, after checking every role.
+    """
+    roles=set(order)
+    require(len(order)==len(roles) and roles and set(initial)==set(updated)==roles,"invalid_role_set")
+    require(type(approved) is dict and approved and set(approved)<=roles,"empty_or_invalid_scope")
+    for role in order:
+        old,wanted=initial[role],updated[role]
+        require(type(old) is dict and type(wanted) is dict,"invalid_source_map")
+        require(all(type(k) is tuple and len(k)==2 and all(type(x) is str and x and "|" not in x for x in k) and k[1] in ("SERVER_JS","HTML","JSON") and type(v) is str for files in (old,wanted) for k,v in files.items()),"invalid_patch_unit")
+        delta=changed_units(old,wanted)
+        require(delta==set(approved.get(role,())) and bool(delta)==(role in approved),"unapproved_scope")
+        require(("appsscript","JSON") in old and wanted.get(("appsscript","JSON"))==old[("appsscript","JSON")],"manifest_change_forbidden")
+        require(set(old)<=set(wanted),"unapproved_deletion")
+        require(all(k[1] in ("SERVER_JS","HTML") for k in delta),"invalid_patch_unit")
+    return tuple(role for role in order if role in approved)
+
 def validate_scope(initial,updated,approved,order,rows,*,metadata_digest):
     roles=set(order)
     require(len(order)==len(roles) and roles and set(initial)==set(updated)==set(rows)==roles,"invalid_role_set")
     require(type(approved) is dict and approved and set(approved)<=roles,"empty_or_invalid_scope")
     require(len({x.project_fingerprint for x in initial.values()})==len(roles) and len({x.deployment_fingerprint for x in initial.values()})==len(roles),"duplicate_target")
+    validate_source_scope({role:s.published for role,s in initial.items()},updated,approved,order)
     for role in order:
         old=initial[role];row=rows[role]
         require(type(old.version) is int and old.version>0 and old.editor==old.published,"unreconciled_editor")
         require(row["phase"]=="published_verified" and row["release"]==old.version and row["project"]==old.project_fingerprint and row["deployment"]==old.deployment_fingerprint and row["metadata"]==metadata_digest(old.deployment_metadata),"baseline_checkpoint_mismatch")
-        wanted=updated[role]
-        delta=changed_units(old.published,wanted)
-        require(delta==set(approved.get(role,())) and bool(delta)==(role in approved),"unapproved_scope")
-        require(("appsscript","JSON") in old.published and wanted.get(("appsscript","JSON"))==old.published[("appsscript","JSON")],"manifest_change_forbidden")
-        require(set(old.published)<=set(wanted),"unapproved_deletion")
-        require(all(k[1] in ("SERVER_JS","HTML") and isinstance(wanted[k],str) for k in delta),"invalid_patch_unit")
 
 def execute(adapter,initial,updated,approved,order,rows,gates,*,metadata_digest,maintenance_check,sleep=time.sleep):
     """Execute an exact approved patch using existing native backups.

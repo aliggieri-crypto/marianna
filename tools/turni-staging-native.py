@@ -15,6 +15,7 @@ import urllib.parse
 
 ROOT=Path(__file__).resolve().parents[1]
 r=runpy.run_path(str(ROOT/"tools/turni-remote-release.py"))
+release_core=runpy.run_path(str(ROOT/"tools/incremental-release-core.py"))
 require=r["require"]
 ROLES=r["ROLES"]
 BASE=r["BASE"]
@@ -154,6 +155,15 @@ class Native:
         self.reuse_verified_immutable=reuse_verified_immutable
         require(type(large_inventory) is bool,"invalid_inventory_mode")
         self.large_inventory=large_inventory
+        # The same exact unit-scope contract as incremental publication.
+        # All candidate roles are checked, but stageRole still restricts
+        # mutations and the original staging guards remain in force.
+        approved={}
+        for role in ROLES:
+            units=plan["targets"][role].get("units")
+            require(type(units) is list and units and all(type(k) is str and len(k.split("|"))==2 for k in units) and len(set(units))==len(units),"invalid_candidate_units")
+            approved[role]={tuple(k.split("|")) for k in units}
+        release_core["validate_source_scope"]({role:s.published for role,s in initial.items()},candidates,approved,ROLES)
         for role in ROLES:
             a=plan["snapshots"][role]
             require(initial[role].version==BASE[role] and a["headBackup"]==BACKUPS[role] and a["latestVersion"]==max(inventories[role]) and BACKUPS[role] in inventories[role] and BASE[role] in inventories[role],"baseline_binding")
