@@ -1,0 +1,50 @@
+name: Marianna DEV - admin manual review package
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-admin-manual-review.yml']
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Materialize admin reference files from repository fixtures only
+        run: |
+          node <<'JS'
+          const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),assert=require('node:assert/strict');
+          const C=require('./modules/turni/service-candidate');
+          const read=p=>fs.readFileSync(p,'utf8'),backend=n=>read('backend/'+n+'.gs'),k=n=>n+'|SERVER_JS',m='appsscript|JSON';
+          const sources=Object.fromEntries(C.files.map(n=>[n,read('modules/turni/'+n)]));
+          const web={central:{[k('Codice')]:backend('PonteArchivioPrivatoTest'),[m]:'{}'},admin:{'Admin|HTML':read('backend/Admin.html'),[k('PonteAdminClientTest')]:backend('PonteAdminClientTest'),[m]:'{}'},personal:{'PonteMarianna|HTML':read('backend/PonteMarianna.html'),[k('Codice')]:backend('PonteIdentitaMariannaTest'),[m]:'{}'},staff:{'AreaPersonale|HTML':read('backend/AreaPersonale.html'),[k('Codice')]:backend('Prestazioni'),[k('NotificheComuniTest')]:backend('NotificheComuniTest'),[m]:'{}'}};
+          for(const n of ['RegistrazionePrestazioniPonteTest','PagamentiCentraliPonteTest','ReportPrestazioniPonteTest','RettificheSaldateTest','CorrezioniPrestazioniTest','FlussoCorrezioniPrestazioniTest','ArchivioCorrezioniPrestazioniTest','NotificheComuniTest','NotifichePonteTest','ArchivioAdminMultiTest'])web.central[k(n)]=backend(n);
+          const head=structuredClone(web);
+          Object.assign(head.central,{[k('AttivaCorrezioniTest')]:'// owner helper fixture',[k('VerificaCanaleCorrezioniTest')]:'// review helper fixture',[m]:'{"runtimeVersion":"V8"}'});
+          head.staff[k('VerificaCanaleCorrezioniTest')]='// private staff helper fixture';
+          const r=C.prepare(web,head,sources);
+          assert.equal(r.executable,false);assert.equal(r.releaseAllowed,false);assert.equal(r.writerAllowed,false);
+          assert.deepEqual(r.changes.admin,['Admin|HTML',k('PonteAdminClientTest')]);
+          new vm.Script(r.web.admin[k('PonteAdminClientTest')]);
+          const sha=s=>crypto.createHash('sha256').update(s).digest('hex');
+          const output='admin-review-only';
+          fs.mkdirSync(output,{recursive:true});
+          const files={'Admin.html':'Admin|HTML','PonteAdminClientTest.gs':k('PonteAdminClientTest')};
+          const checks={};
+          for(const [name,key] of Object.entries(files)){
+            fs.writeFileSync(output+'/'+name+'.review.txt',r.web.admin[key]);
+            checks[name]={repositoryBaseSha256:sha(web.admin[key]),referenceCandidateSha256:sha(r.web.admin[key])};
+          }
+          fs.writeFileSync(output+'/README.txt','SOLO REVISIONE OFFLINE — NON INCOLLARE IN APPS SCRIPT.\nSorgenti GitHub, non sorgenti nativi verificati. Manifest e ruoli esterni simulati.\nNon costituisce autorizzazione, clearance, backup o candidato distribuibile.\nNessun servizio Google invocato.\n');
+          fs.writeFileSync(output+'/review.json',JSON.stringify({commit:process.env.GITHUB_SHA,reviewOnly:true,nativeBaselineVerified:false,executable:false,releaseAllowed:false,writerAllowed:false,files:checks,blockers:r.blockers},null,2));
+          console.log('ADMIN_REFERENCE_PACKAGE_OK two files; repository fixture only; not deployable');
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: admin-review-only
+          path: admin-review-only/
+          if-no-files-found: error
+          retention-days: 7
