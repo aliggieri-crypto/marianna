@@ -75,18 +75,30 @@ def validate_source_scope(initial,updated,approved,order):
         require(all(k[1] in ("SERVER_JS","HTML") for k in delta),"invalid_patch_unit")
     return tuple(role for role in order if role in approved)
 
-def validate_scope(initial,updated,approved,order,rows,*,metadata_digest):
+def validate_scope(initial,updated,approved,order,rows,*,metadata_digest,preserved_heads=None):
     roles=set(order)
     require(len(order)==len(roles) and roles and set(initial)==set(updated)==set(rows)==roles,"invalid_role_set")
     require(type(approved) is dict and approved and set(approved)<=roles,"empty_or_invalid_scope")
     require(len({x.project_fingerprint for x in initial.values()})==len(roles) and len({x.deployment_fingerprint for x in initial.values()})==len(roles),"duplicate_target")
     validate_source_scope({role:s.published for role,s in initial.items()},updated,approved,order)
+    # Only untouched dependencies may have a different HEAD, with an
+    # explicitly pinned native backup. The default remains strict.
+    pins={} if preserved_heads is None else preserved_heads
+    require(type(pins) is dict and all(type(v) is int and v>0 for v in pins.values()),"invalid_preserved_heads")
+    divergent={r for r in order if initial[r].editor!=initial[r].published}
+    require(not (divergent & set(approved)) and set(pins)==divergent,"unreconciled_editor")
     for role in order:
         old=initial[role];row=rows[role]
-        require(type(old.version) is int and old.version>0 and old.editor==old.published,"unreconciled_editor")
+        require(type(old.version) is int and old.version>0,"invalid_baseline_version")
         require(row["phase"]=="published_verified" and row["release"]==old.version and row["project"]==old.project_fingerprint and row["deployment"]==old.deployment_fingerprint and row["metadata"]==metadata_digest(old.deployment_metadata),"baseline_checkpoint_mismatch")
 
-def execute(adapter,initial,updated,approved,order,rows,gates,*,metadata_digest,maintenance_check,sleep=time.sleep):
+def verify_preserved_heads(adapter,initial,pins):
+    require(not pins or adapter.environment=="TEST","preserved_heads_test_only")
+    for role,version in pins.items():
+        require(adapter.read_version(role,version)==initial[role].editor,"preserved_head_backup_drift")
+    return True
+
+def execute(adapter,initial,updated,approved,order,rows,gates,*,metadata_digest,maintenance_check,sleep=time.sleep,preserved_heads=None):
     """Execute an exact approved patch using existing native backups.
 
     initial is a fresh, independently verified snapshot per dependency/role.
@@ -94,11 +106,18 @@ def execute(adapter,initial,updated,approved,order,rows,gates,*,metadata_digest,
     bind the gate, transport and durable checkpoint store to this same rows
     object and verify the exact candidate source against its approved commit.
     This core never supplies a live gate or derives approval from test results.
-    For divergent HEAD use the separate reviewed bootstrap procedure, not
-    this executor. Publication order must be the approved dependency order.
+    Divergent HEAD in a written role still requires separate reconciliation.
+    TEST-only untouched divergence may be preserved with explicit native
+    backup pins bound to the caller's reviewed plan and authorization.
+    Publication order must be the approved dependency order.
     """
-    validate_scope(initial,updated,approved,order,rows,metadata_digest=metadata_digest)
+    pins=copy.deepcopy(preserved_heads)
+    validate_scope(initial,updated,approved,order,rows,metadata_digest=metadata_digest,preserved_heads=pins)
+    pins={} if pins is None else pins
     require(callable(maintenance_check),"missing_maintenance_gate")
+    verify_preserved_heads(adapter,initial,pins)
+    for role in pins:
+        require(adapter.observe(role)==initial[role],"preserved_dependency_drift")
     for role in order:
         if role in approved:rows[role].update(backup=initial[role].version,release=None,phase="backup_verified")
     def gate():
@@ -135,5 +154,7 @@ def execute(adapter,initial,updated,approved,order,rows,gates,*,metadata_digest,
     # Preserve the final verification of all dependency roles, including those
     # not written. Their native content is immutable; mutable state is reread.
     for role in order:
-        require(expected(adapter.observe(role),initial[role],rows[role]["release"],updated[role],updated[role]),"final_readback_failed")
+        editor=initial[role].editor if role in pins else updated[role]
+        require(expected(adapter.observe(role),initial[role],rows[role]["release"],updated[role],editor),"final_readback_failed")
+    verify_preserved_heads(adapter,initial,pins)
     return {"status":"PUBLISHED_AWAITING_LIVE_CHECKS","journal":copy.deepcopy(rows)}

@@ -76,7 +76,7 @@ class Fixture:
         self.order=order
     def transport(self,gate=lambda *_:True):
         return b.TestTransport(self.ids,("read","write","deploy"),self.initial,self.updated,self.approved,self.rows,gate,http=self.http)
-    def run(self):
+    def run(self,*,preserved_heads=None):
         self.prepare()
         docs=b.DocsTransport("synthetic","docs",authorize=lambda:self.authorized,http=self.http)
         journal=b.j.TestJournal("synthetic",mf.REQ,"f"*40,docs)
@@ -85,7 +85,7 @@ class Fixture:
             request=mf.REQ,expires=self.f.expiry,adapter_factory=b.factory(ids=self.ids,tokens=("read","write","deploy"),initial=self.initial,updated=self.updated,approved=self.approved,rows=self.rows,verify_authorization=lambda:self.authorized,sleep=lambda _:None,http=self.http),
             initial=self.initial,updated=self.updated,approved=self.approved,order=self.order,rows=self.rows,gates=object(),metadata_digest=b.j.digest,
             verify_authorization=lambda:self.authorized,verify_guard_compatibility=lambda:True,
-            store=journal.append,read_store=journal.read,verify_live=lambda:True,clock=lambda:self.f.now,sleep=self.f.sleep)
+            store=journal.append,read_store=journal.read,verify_live=lambda:True,clock=lambda:self.f.now,sleep=self.f.sleep,preserved_heads=preserved_heads)
     def writes(self):
         return [x for x in self.calls if x[0]!="GET" and "script.googleapis.com" in x[1]]
 
@@ -136,4 +136,45 @@ class Tests(unittest.TestCase):
         with self.assertRaises(TimeoutError):x.run()
         self.assertEqual(x.writes(),[]);self.assertEqual(x.doc.posts,1)
 
+    def prepare_divergence(self,role):
+        x=self.x
+        x.editor[role][("Unpublished","SERVER_JS")]="keep"
+        x.native[role][4]=copy.deepcopy(x.editor[role])
+    def test_scoped_release_preserves_two_divergent_dependencies(self):
+        x=self.x
+        for role in ("central","staff"):self.prepare_divergence(role)
+        x.run(preserved_heads={"central":4,"staff":4})
+        self.assertEqual(len(x.writes()),3)
+        self.assertTrue(all(x.ids["admin"] in w[1] for w in x.writes()))
+        for role in ("central","staff"):
+            self.assertEqual(x.active[role],3)
+            self.assertEqual(x.editor[role],x.native[role][4])
+            self.assertEqual(x.journal.read()["journal"][role]["release"],3)
+        self.assertEqual(x.journal.read()["phase"],"resumed_verified")
+    def test_missing_or_wrong_preservation_pin_stops_before_pause(self):
+        x=self.x;self.prepare_divergence("central")
+        for pins in (None,{"central":3}):
+            with self.assertRaises(ValueError):x.run(preserved_heads=pins)
+            self.assertEqual(x.writes(),[])
+            self.assertEqual(x.f.calls.count("pause"),0)
+            self.assertEqual(x.doc.posts,0)
+    def test_changed_role_head_divergence_still_forbidden(self):
+        x=self.x;self.prepare_divergence("admin")
+        with self.assertRaisesRegex(ValueError,"unreconciled_editor"):
+            x.run(preserved_heads={"admin":4})
+        self.assertEqual(x.writes(),[])
+        self.assertEqual(x.f.calls.count("pause"),0)
+    def test_preserved_dependency_drift_after_write_blocks_resume(self):
+        x=self.x;self.prepare_divergence("central");original=x.http
+        def drift(method,url,token,body):
+            result=original(method,url,token,body)
+            if method=="PUT" and "/deployments/" in url:
+                x.editor["central"][("Unpublished","SERVER_JS")]="external edit"
+            return result
+        x.http=drift
+        with self.assertRaisesRegex(ValueError,"final_readback_failed"):
+            x.run(preserved_heads={"central":4})
+        self.assertEqual(len(x.writes()),3)
+        self.assertNotIn("resume",x.f.calls)
+        self.assertTrue(x.f.paused)
 if __name__=="__main__":unittest.main(verbosity=2)

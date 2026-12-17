@@ -14,10 +14,13 @@ def require(ok,code):
 def integrate(*,core,maintenance,controller,request,expires,adapter_factory,
               initial,updated,approved,order,rows,gates,metadata_digest,
               verify_authorization,verify_guard_compatibility,store,read_store,
-              verify_live,clock=lambda:int(time.time()*1000),sleep=time.sleep):
+              verify_live,clock=lambda:int(time.time()*1000),sleep=time.sleep,preserved_heads=None):
     require(type(request) is str and re.fullmatch(r"[a-f0-9]{32}",request),"invalid_request")
     require(type(expires) is int and expires>clock(),"window_expired")
-    core.validate_scope(initial,updated,approved,order,rows,metadata_digest=metadata_digest)
+    # Optional TEST dependency backup pins must be part of the caller's
+    # exact reviewed plan. They never authorize writing those dependencies.
+    pins={} if preserved_heads is None else copy.deepcopy(preserved_heads)
+    core.validate_scope(initial,updated,approved,order,rows,metadata_digest=metadata_digest,preserved_heads=pins)
     require(read_store() is None,"existing_release_requires_reconciliation")
     require(verify_authorization() is True,"authorization_unverified")
     require(verify_guard_compatibility() is True,"guard_compatibility_unverified")
@@ -59,7 +62,8 @@ def integrate(*,core,maintenance,controller,request,expires,adapter_factory,
 
     def verify_baseline():
         return (verify_authorization() is True and verify_guard_compatibility() is True
-                and rows==baseline and all(adapter.observe(r)==initial[r] for r in order))
+                and rows==baseline and all(adapter.observe(r)==initial[r] for r in order)
+                and core.verify_preserved_heads(adapter,initial,pins))
 
     def publish(gate):
         nonlocal current_gate,attempted
@@ -67,13 +71,14 @@ def integrate(*,core,maintenance,controller,request,expires,adapter_factory,
         require(authorized_gate(),"maintenance_or_approval_lost")
         attempted=True
         result=core.execute(adapter,initial,updated,approved,order,rows,gates,
-            metadata_digest=metadata_digest,maintenance_check=authorized_gate,sleep=sleep)
+            metadata_digest=metadata_digest,maintenance_check=authorized_gate,sleep=sleep,preserved_heads=pins)
         return result["status"]=="PUBLISHED_AWAITING_LIVE_CHECKS" and result["journal"]==rows
 
     def verify_release():
         return (attempted and authorized_gate() and verify_guard_compatibility() is True
                 and all(core.expected(adapter.observe(r),initial[r],rows[r]["release"],
-                                      updated[r],updated[r]) for r in order)
+                                      updated[r],initial[r].editor if r in pins else updated[r]) for r in order)
+                and core.verify_preserved_heads(adapter,initial,pins)
                 and verify_live() is True)
 
     def record(phase):
