@@ -1,0 +1,23 @@
+name: Marianna DEV - synthetic publication smoke
+on:
+  push:
+    branches: [dev-ottimizzazione]
+    paths: ['.github/workflows/marianna-synthetic-publication-smoke.yml']
+permissions: {}
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Generate and verify synthetic HTML
+        run: |
+          mkdir -p smoke
+          printf '%s\n' '<!doctype html><html lang="it"><meta charset="utf-8"><title>Prova sintetica</title><h1>Pubblicazione di prova</h1><p>Contenuto fittizio, nessun dato reale.</p></html>' > smoke/index.html
+          grep -q 'Pubblicazione di prova' smoke/index.html
+      - name: Publish isolated test artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-publication-smoke
+          path: smoke/index.html
+          if-no-files-found: error
+          retention-days: 1
